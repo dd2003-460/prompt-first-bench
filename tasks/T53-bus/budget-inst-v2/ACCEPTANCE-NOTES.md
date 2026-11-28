@@ -101,3 +101,12 @@
    下一步: ④b 结案 (负结果, 价值=排除了"预算直接提升覆盖"的错误解释, 导出设计规则=判分必须长度归一);
    重心转 ⑤ (gold 骨架 D1 待 D 裁) 与 cond_depth 轴 (截断对照中 cond_depth 1.143→1.1 几乎不变 = 条件深度不受长度影响,
    是唯一幸存的测量维度, 值得单独设计长度归一实验)。
+13. **负结果精炼: 体量/质量解离 (Lead 04:25, 12-run 全指标 + G6 截断对照)**:
+   12-run 三指标 Spearman (vs budget): coverage=0.806 · depth=0.834 · **cond_depth=0.271 (零趋势)**。
+   depth=Σs/42 未归一, 与 coverage 同吃长度红利 → "大效应"叙事在两轴上都塌。
+   cond_depth=Σs/(n1+n2) 长度归一: G6 截断对照 Δ=-0.04 (免疫), 但无预算趋势 (均值 1.08→1.38→1.18→1.26 非单调)。
+   **结论升级**: 不是"coverage 不可测", 是干净解离——预算买体量 (文本长→覆盖多), 不买质量 (长度归一后无效应)。
+   可发表 claim: "apparent budget effect on coverage is fully mediated by text volume; no evidence of a quality effect (cond_depth)"。
+   弱点: n=3/level, 50→100 档 coverage 持平 (0.381) 与纯长度假说不完全一致 (噪声), 截断对照是决定性证据。
+   对 goal 的意义: "预算直接控制研究深度" 在本 harness 下 = 预算控制文本体量, 不控制推理质量 →
+   ⑤ 的排序键设计 (post_acc 闭环成功率, 天然长度无关) 是对的, 不要用 coverage/depth 当排序键。
