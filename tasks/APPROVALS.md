@@ -23,6 +23,7 @@
 
 ## [2026-11-29] C5 git 卫生 5 个意图不明仓（cleanup-c5-git-hygiene-20261128.md flag 明细）
 - ① 根仓 346 D：projects/理论物理/时钟与引力波响应/GW_ORF_研究项目/ 整树删除未 staged，疑归档搬迁漏 commit（与「_旧_归档」仓并存）
+  - **核验 DONE 11-29（blob 级）：346/346 内容全在独立仓「时钟与引力波响应」的 git 历史里（新仓 848 blob 全量比对命中 346），旧归档仓 0 命中 = 搬迁到新仓而非旧归档仓。数据零丢失，性质=归档搬迁完成待 commit 删除。D 确认后 `git rm --cached` 整树 + commit 即销账。**
 - ② d1-gpt-researcher 120 M：vendor 第三方库代码 198+/54-，疑 pip 升级产物（若是→还原或单独 commit）
 - ③ 时钟与引力波响应 DU：arxiv-submission/README.md unmerged 冲突态，需人工解（HEAD 侧 ff2419e arXiv pack 提交）
 - ④ 旧归档仓 325 D：删除量大无对应新增，需 D 确认是否有意
