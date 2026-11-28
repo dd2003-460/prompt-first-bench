@@ -61,7 +61,10 @@
 **残留 [待核验]**: ① /tmp/prompts-golden.json 回归基准快照未刷新（/tmp 临时文件, 若回归脚本在跑需重建）; ② 端到端 smoke（40 节点短跑对照 k3-s1-hw.json）未跑——prompt 已变, 下一轮 Q9/Q10 run 即为天然 smoke, 单独短跑性价比低, 标降级验收。
 **OOD 线状态**: 判决+转正完成, 线收口。6 域电池（Q11-Q15）按预注册只在 transfer 判决下才跑满, 本判决=格1, 不触发; 若后续要推广验证, 另立项。
 
-## 9. [待核验] 11-28 23:16 批 K3/K4a 重跑与已判决数据的关系（11-29 00:55 发现, 未核）
+## 9. ~~[待核验]~~ 11-28 23:16 批 K3/K4a 重跑与已判决数据的关系（11-29 04:45 销账, 一手证据）
+**判决: 23:16 批 = K4a 的输入数据源, K4b 判决地基不变, OOD 线保持收口。**
+证据链: ① K4a 消费的 4 个输入文件 (sm-arm.json/s1-sm-arm.json/k3-s0-hw.json/k3-s1-hw.json) mtime 全 = 11-28 23:16, 与 checkpoint 批对齐; ② K4a 于 11-29 03:37 用该批数据重记分 (metrics-2x2.json generated_at=03:37, commit ad113fceb 验证"与 2e2cf60bf 产出逐字节一致"); ③ diff 新旧 metrics-2x2 (去时间戳) = 完全一致 → K4b 判决输入 (S0_hw 0/37, S1_hw 2/37, 气象 S1 verified 13>S0 8) 未变。
+注: /tmp 日志已清 (macOS 重启), 以上以文件 mtime + git 历史 + 数据 diff 为准, 不依赖日志。
 **现象**: k3-hw3.log/sm-arm.log/s1-sm-arm.log/k4a-run.log 全为 11-28 23:16（晚于 K4b 判决 commit 2e2cf60bf 11-27 22:51），checkpoints sm-k3-*/sm-oood-* 同批 23:16, state=rework（SM 撞 max_nodes, 非死亡, k3 日志尾部 ALL K3 DONE）。
 **待核**: 这批是无检索口径重跑（消 11-27 判决注记 4 的检索混淆）还是 K5 转正后验证？若前者 → K4b 判决地基数据可能被更新, 需重记分重判；若后者 → 仅验收留痕, 判决不变。
 **不凭时间戳断言**（红队: 地基结论要一手证据）。CC Q9 重标定验收完后再核（本子项与④正交, 不阻塞）。
