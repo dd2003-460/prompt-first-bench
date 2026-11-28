@@ -11,7 +11,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 AB = os.path.dirname(BASE)
 sys.path.insert(0, AB)  # ablation_harness
 
-GOLD = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/gold-q9-units.json"
+ROOT = os.path.abspath(os.path.join(BASE, "..", "..", ".."))  # pfb repo root
+GOLD = os.path.join(ROOT, "modules", "B-pipeline-ablation", "data", "gold-q9-units.json")
 OUT = os.path.join(BASE, "metrics-2x2.json")
 CACHE_DIR = os.path.join(BASE, ".k4a-llm-cache")
 
@@ -171,6 +172,7 @@ def run_llm_phase(arms, units):
                 c = json.load(open(cache_f, encoding="utf-8"))
                 if c.get("ok"):
                     parsed = (c["scores"], c["reasons"])
+                    n_calls += 1  # 缓存命中也计入: llm_calls_made=支撑该批判决的判分次数(稳定=12)
             if parsed is None:
                 raw = None
                 for attempt in (1, 2):  # 解析失败重试1次
