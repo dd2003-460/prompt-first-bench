@@ -22,7 +22,7 @@
 ## ✅ AI 披露已补（2026-11-29）
 paper-tmlr.tex 末尾加 `\section*{AI Assistance Disclosure}`，重编译 PDF（MD5 37e495cec8f18a352600feefc8e157f0，commit 267e8f93c）。
 - 披露文案：*"This work was assisted by AI in drafting and computational analysis. Direction, content decisions, and final approval are the author's."*
-- **注意**：OSF 上当前挂的 v1 仍是无披露的旧 PDF（d5205ae6...）。moderation 过后用 OSF Update 把 37e495ce 版传上去，或批准前若允许编辑直接替换。
+- **注意**：OSF 上 PDF v1 仍是无披露的旧版（d5205ae6...），pending 状态换不了文件。但 **abstract 已补披露句并落库**（2026-11-29，description 字段 1968 字符，API 读回确认，date_modified 18:46）。送审版本现带 AI 披露（abstract 层）；PDF 正文披露段待审核过后用 Update 换 37e495ce 版。
 
 ## 账号
 - OSF 账号：xyifeng81@gmail.com（已激活，经密码重置流程）
