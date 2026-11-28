@@ -487,18 +487,63 @@ def call_llm(prompt, max_tokens=LLM_MAX_TOKENS, timeout=LLM_TIMEOUT, retries=2, 
     pad = " ".join(_rnd.choice(["\u200b", "\u200c", " ", "\u200d", "\u200e", "\u200f"]) for _ in range(16))
     payload_dict["messages"][0]["content"] = content + pad
     payload = json.dumps(payload_dict).encode()
+    import time as _llm_t  # 2026-11-20: 调用边界计时（提到循环外，except 路径也安全）
     for attempt in range(retries + 1):
         try:
-            req = urllib.request.Request(LLM_URL, data=payload, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = json.loads(resp.read())
+            # 2026-11-20: 调用边界日志（卡死诊断：LLM 调用是唯一能静默 10min+
+            # 的操作，打 start/end 后看最后一行即可区分"在跑长调用"与"卡死"）。
+            _t0 = _llm_t.time()
+            print(f"  [LLM] call start attempt={attempt} timeout={timeout}s prompt_len={len(prompt)}", flush=True)
+            # 2026-11-20 修复：urllib 的 timeout 不覆盖内部 read/select 路径，
+            # 长 LLM 调用期间可能无限挂死（bench runner 同坑实证：A1_T2_r1 卡 7min
+            # 超时未触发）。改用 curl -m 硬超时（OS 级，必触发）。
+            # 2026-11-20 根因修复（r02 型卡死实锤，nat_formula_r05 活体 sample 栈）：
+            # capture_output=True 走 pipe，curl 被 -m 杀死退出后，CPython 3.9 的
+            # communicate() 进入"子进程已退出→stdout.read()"分支，该分支不受
+            # timeout 参数保护（timeout 只覆盖 select 等待阶段），pipe EOF 丢失时
+            # read() 无限阻塞——特征：CPU 0%、无子进程、无 TCP、日志停在 LLM 调用
+            # 前一行、0 条 retry 记录（还没走到 retry 逻辑就被卡死）。
+            # 改用临时文件替代 pipe：无 pipe 即无死锁，curl -m 仍是唯一超时源。
+            import subprocess as _sp, tempfile as _tf
+            _tmp = _tf.NamedTemporaryFile(prefix="t53llm_", suffix=".out", delete=False)
+            _tmp.close()
+            try:
+                proc = _sp.run(
+                    ["curl", "-s", "-m", str(timeout), "-X", "POST", LLM_URL,
+                     "-H", "Content-Type: application/json", "-d", payload.decode(),
+                     "-w", "\n%{http_code}", "-o", _tmp.name],
+                    capture_output=True, timeout=timeout + 15,
+                )
+                if proc.returncode != 0:
+                    raise ConnectionError(f"curl rc={proc.returncode} {proc.stderr[:100]}")
+                # -w 的输出在 stdout（-o 只接管 body），文件里只有 body
+                _code = proc.stdout.decode().strip()
+                with open(_tmp.name, "rb") as _f:
+                    _body = _f.read().decode()
+                if not _code.isdigit():
+                    raise ConnectionError(f"curl -w 异常输出: {proc.stdout[:100]!r}")
+                _code = int(_code)
+            finally:
+                try:
+                    os.unlink(_tmp.name)
+                except OSError:
+                    pass
+            if _code >= 400:
+                # 构造带 .code 的异常，保持下方 4xx 直抛 / 5xx 无限重试的分支语义
+                import io as _io
+                import urllib.error as _ue
+                raise _ue.HTTPError(LLM_URL, _code, f"HTTP {_code}", None,
+                                    _io.BytesIO(_body.encode()))
+            data = json.loads(_body)
             content = data["choices"][0]["message"]["content"]
             usage = data.get("usage", {})
+            print(f"  [LLM] call done in {_llm_t.time()-_t0:.1f}s out_len={len(content)}", flush=True)
             return content, {
                 "in": usage.get("prompt_tokens", 0),
                 "out": usage.get("completion_tokens", 0),
             }
         except Exception as e:
+            print(f"  [LLM] call FAIL after {_llm_t.time()-_t0:.1f}s: {type(e).__name__}: {str(e)[:120]}", flush=True)
             # E9 (2026-11-11): HTTPError 按状态码分策略——5xx 是服务端抖动，指数退避重试；
             # 4xx（除 429）是请求本身有问题，重试无意义直接抛。
             import urllib.error as _ue
@@ -512,8 +557,25 @@ def call_llm(prompt, max_tokens=LLM_MAX_TOKENS, timeout=LLM_TIMEOUT, retries=2, 
             if isinstance(e, (TimeoutError, ConnectionError)) or "timed out" in str(e):
                 if timeout < 600:
                     raise
+            # E17 (2026-11-19): 5xx 抖动窗口加长——5+10+20+40s（75s）盖不住
+            # 8787→上游的 burst（2026-11-19 19:41-19:47 / 21:00-21:13 两波，
+            # 实测持续 6-12min，SM 侧 retries=3-4 全部耗尽 → 连丢 7 个 run）。
+            # 退避 15·2^n 封顶 120s：retries=3 总窗口 315s，retries=4 总窗口 435s。
+            # 只影响重试等待时长，不改快速失败语义（4xx 仍直接抛）。
+            # E18 (2026-11-19 诊断员): 5xx 抖动再兜底——E17 窗口（≤435s）仍盖不住
+            # 实测 6-12min 的 burst（21:00-21:13 波：nat_formula_r01 26 节点树
+            # FATAL 丢 23min 进度）。5xx 是服务端抖动，重试语义上就该一直试到恢复：
+            # 5xx 路径退避 30·2^n 封顶 300s、不设次数上限（每次失败都重试，
+            # burst 一过即恢复）；4xx 仍直接抛、超时仍按 E15 语义。
+            # 代价：上游真宕机时 run 会挂住（由 watchdog 60s 巡检 + batch 前台
+            # 阻塞兜底，不会静默丢数据）。
+            if code is not None and 500 <= code < 600:
+                wait = min(30 * (2 ** attempt), 300)
+                print(f"  retry {attempt+1} (wait {wait}s, 5xx unlimited): {e}", file=sys.stderr)
+                time.sleep(wait)
+                continue
             if attempt < retries:
-                wait = 5 * (2 ** attempt)
+                wait = min(15 * (2 ** attempt), 120)
                 print(f"  retry {attempt+1} (wait {wait}s): {e}", file=sys.stderr)
                 time.sleep(wait)
             else:

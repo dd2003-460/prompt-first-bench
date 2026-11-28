@@ -110,8 +110,16 @@ _SITE_RESTRICT = (" ".join(f"site:{d}" for d in [
 
 
 
+# 2026-11-23: rep 独立性修复 — cache key 原来只含 qid+question，同题多 rep
+# 在 TTL 内共享 source 缓存 → rep 方差被压低（见 q6-budget-scan partial-analysis）。
+# Q6_REP 环境变量非空时 key 含 rep 标识（各 rep 独立检索）；不设 = 行为与旧版完全一致
+# （不影响在跑队列和已有缓存条目）。队列脚本重跑 rep 时 export Q6_REP=<rep> 即可。
+_REP_TAG = os.environ.get("Q6_REP", "").strip()
+
+
 def _cache_path(qid, question):
-    h = _hashlib.sha256(f"{qid}\x00{question}".encode()).hexdigest()[:24]
+    key = f"{qid}\x00{question}" + (f"\x00rep:{_REP_TAG}" if _REP_TAG else "")
+    h = _hashlib.sha256(key.encode()).hexdigest()[:24]
     return os.path.join(_CACHE_DIR, f"{h}.json")
 
 
@@ -139,38 +147,10 @@ def _cache_put(qid, question, sources):
 
 
 
-def _inject_finish(js_code):
-    """给 ego-browser JS 代码注入 try/finally + task.finish({keep: []}) 自动清理。
-    把 `const task = await taskSpace(...)` 提升到 IIFE 顶层，
-    用 try/finally 包裹主体，确保即使内部 return/throw 也能关闭 space。"""
-    if "taskSpace(" not in js_code or "task.finish" in js_code:
-        return js_code
-    js_code = js_code.strip()
-    prefix = "(async () => {"
-    suffix = "})();"
-    if not (js_code.startswith(prefix) and js_code.endswith(suffix)):
-        return js_code
-    inner = js_code[len(prefix):len(js_code)-len(suffix)].strip()
-    # 把 `const task = await taskSpace(...)` 改成赋值（去掉 const）
-    inner = inner.replace("const task = await taskSpace", "task = await taskSpace", 1)
-    return (
-        "(async () => {\n"
-        "let task;\n"
-        "try {\n"
-        f"{inner}\n"
-        "} finally {\n"
-        "  try { if (task) await task.finish({ keep: [] }); } catch(e) {}\n"
-        "}\n"
-        "})();"
-    )
-
-
 def _run_ego_browser(js_code, timeout=120):
-    """执行 ego-browser nodejs 脚本，返回 stdout。失败抛异常。
-    自动注入 task.finish({keep: []}) 关闭 taskSpace，防止堆积。"""
+    """执行 ego-browser nodejs 脚本，返回 stdout。失败抛异常。"""
     if not os.path.exists(EGO_BROWSER):
         raise ResearchHookUnavailable(f"ego-browser not found at {EGO_BROWSER}")
-    js_code = _inject_finish(js_code)
     result = subprocess.run(
         [EGO_BROWSER, "nodejs", "-e", js_code],
         capture_output=True, text=True, timeout=timeout,
@@ -180,17 +160,52 @@ def _run_ego_browser(js_code, timeout=120):
     return result.stdout + "\n" + result.stderr
 
 
+def _http_get(url, timeout=30, user_agent="Mozilla/5.0 (pfb-research)"):
+    """curl 硬超时 HTTP GET（覆盖 DNS/TCP/SSL/传输全过程）。
+    urllib 的 timeout 不覆盖 SSL 握手内部 select（CPython PySSL_select），
+    代理半死时请求可无限卡（2026-11-20 三路并行实测 nat/soc 卡 7890 31min）。
+    curl -m 是进程级硬超时，到点必杀。失败返回 None。
+    2026-11-20 根因修复（同 ablation_harness.call_llm 的 pipe read 卡死）：
+    capture_output=True 走 pipe，curl 被 -m 杀死退出后 CPython 3.9 的
+    communicate() 进入"子进程已退出→stdout.read()"分支，该分支不受
+    timeout 参数保护，pipe EOF 丢失时 read() 无限阻塞。
+    改用临时文件替代 pipe：无 pipe 即无死锁。"""
+    import tempfile as _tf
+    _tmp = _tf.NamedTemporaryFile(prefix="t53http_", suffix=".out", delete=False)
+    _tmp.close()
+    try:
+        r = subprocess.run(
+            ["curl", "-s", "-m", str(timeout), "-A", user_agent,
+             "--compressed", "-L", "--max-redirs", "3", "-o", _tmp.name, url],
+            capture_output=True, text=True, timeout=timeout + 5)
+        if r.returncode != 0:
+            return None
+        with open(_tmp.name, "r", errors="replace") as _f:
+            return _f.read()
+    except Exception:
+        return None
+    finally:
+        try:
+            os.unlink(_tmp.name)
+        except OSError:
+            pass
+
+
 def _wiki_extract(title, max_chars=900, lang="en"):
     """取 wiki 页面 intro 段全文（比 search snippet 长 5-10 倍，含具体数值/公式）。
     lang: 'en'/'zh'——中文题走 zh.wikipedia.org（2026-11-12 drb-1 r2 诊断：
     en-wiki 对"中国中产/九阶层"类查询零命中，DDG/cn.bing 全是垃圾源，
     zh-wiki 是中文事实检索的主力通道）。失败静默返回 ''。"""
     import urllib.request
+    if not _probe_network():
+        return ""
     try:
         url = (f"https://{lang}.wikipedia.org/w/api.php?action=query&prop=extracts"
                f"&titles={quote_plus(title)}&exintro=1&explaintext=1&format=json")
-        req = urllib.request.Request(url, headers={"User-Agent": "pfb-research/1.0"})
-        d = json.load(urllib.request.urlopen(req, timeout=15))
+        txt = _http_get(url, timeout=15, user_agent="pfb-research/1.0")
+        if txt is None:
+            return ""
+        d = json.loads(txt)
         pages = d.get("query", {}).get("pages", {})
         for p in pages.values():
             ext = p.get("extract", "")
@@ -208,7 +223,9 @@ def _wiki_search(query, max_results=3):
     双语言策略（2026-11-12 drb-1 r2）：中文题 en-wiki 零命中且 DDG/cn.bing 垃圾源，
     zh.wikipedia.org 是中文事实的主力通道——先查含 CJK 字符则 zh-first+en-supplement，
     否则 en-first（保持 GPU 等英文题原有行为不变）。"""
-    import urllib.request, urllib.error, time as _time
+    import urllib.request, time as _time
+    if not _probe_network():
+        return []
     has_cjk = bool(re.search(r'[\u4e00-\u9fff]', query))
     langs = ["zh", "en"] if has_cjk else ["en"]
     results = []
@@ -219,16 +236,10 @@ def _wiki_search(query, max_results=3):
         try:
             url = (f"https://{lang}.wikipedia.org/w/api.php?action=query&list=search"
                    f"&srsearch={quote_plus(query)}&format=json&srlimit={max_results}")
-            req = urllib.request.Request(url, headers={"User-Agent": "pfb-research/1.0"})
-            try:
-                d = json.load(urllib.request.urlopen(req, timeout=15))
-            except urllib.error.HTTPError as he:
-                if he.code == 429:
-                    # rate limit: backoff 5s 重试一次
-                    _time.sleep(5)
-                    d = json.load(urllib.request.urlopen(req, timeout=15))
-                else:
-                    raise
+            txt = _http_get(url, timeout=15, user_agent="pfb-research/1.0")
+            if txt is None:
+                continue
+            d = json.loads(txt)
             for h in d.get("query", {}).get("search", []):
                 title = h["title"]
                 if title in seen_titles or len(results) >= max_results:
@@ -303,10 +314,13 @@ def _bing_search(query, max_results=3):
     返回 [{title, url, snippet}, ...]
     """
     import urllib.request, html as _html, base64
+    if not _probe_network():
+        return []
     try:
-        url = ("https://www.bing.com/search?q=" + quote_plus(query) + "&setlang=en&mkt=en-US&count=" + str(max_results))
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (pfb-research)"})
-        html_txt = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
+        url = ("https://www.bing.com/search?q=" + quote_plus(query) + "&setlang=en&count=" + str(max_results))
+        html_txt = _http_get(url, timeout=15)
+        if html_txt is None:
+            return []
         results = []
         # Bing 结果在 <li class="b_algo"> 里
         for mm in re.finditer(r'<li class="b_algo"[^>]*>(.*?)</li>', html_txt, re.DOTALL):
@@ -330,12 +344,7 @@ def _bing_search(query, max_results=3):
             if title and real_url and len(results) < max_results:
                 results.append({"title": _html.unescape(title)[:200], "url": real_url, "snippet": snippet})
         return results
-    except Exception as e:
-        # 2026-11-16: 不再静默吞异常——解析失败/网络错误都打日志，
-        # 否则 except: return [] 把"通道挂了"伪装成"通道无结果"，
-        # 下游 degraded 节点无法区分"真没来源"和"通道故障"。
-        import sys
-        print(f"[RESEARCH-HOOK] _bing_search FAILED: {type(e).__name__}: {e} | query={query[:80]}", file=sys.stderr, flush=True)
+    except Exception:
         return []
 
 
@@ -344,8 +353,21 @@ def _ddg_search(query, max_results=3):
     lite.duckduckgo.com/lite/ 对 GPU 价格/功耗/TCO 这类非学术事实有效。
     有 anomaly 限流——重试一次（间隔 4s），仍被拦则静默返回 []。
     D34: 长 query 先瘦身再查（_slim_query），失败退回原 query 再试一轮。
-    返回 [{title, url, snippet}, ...]"""
+    返回 [{title, url, snippet}, ...]
+    2026-11-20: 快失败（同 _webllm 的 WEBLLM-BROKEN 模式）——DDG lite 在
+    TLS 层拒连（rc=35，2026-11-20 实测直连+7890代理都死，同代理下
+    wikipedia/arxiv 正常=站级封锁非代理问题）时，每次调用白烧
+    ~40s（2 query × 2 次 × 8s SSL 失败 + sleep）。连续 2 次失败后
+    本进程内跳过 DDG，不再重试。"""
+    global _ddg_fail_streak, _ddg_half_open_at
+    if _ddg_fail_streak >= 2:
+        import time as _t2
+        if _t2.time() < _ddg_half_open_at:
+            return []
+        _ddg_half_open_at = _t2.time() + _DDG_HALF_OPEN_TTL  # 放行一次探针, 设下次探针时间
     import urllib.request, time as _time, html as _html
+    if not _probe_network():
+        return []
     # D34 (2026-11-12): P1H_INDEX 生成的 search_query 是完整事实陈述（degraded 节点
     # 英文 query 中位 9 词、最长 14 词），塞进 DDG lite 等于多条件 AND → 零结果，
     # 这是上一轮 gpu 跑 43/86 degraded 全是 "all 5 failed" 的主因之一。
@@ -361,8 +383,11 @@ def _ddg_search(query, max_results=3):
         for attempt in range(2):
             try:
                 url = ("https://lite.duckduckgo.com/lite/?q=" + quote_plus(q_try))
-                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (pfb-research)"})
-                html_txt = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
+                html_txt = _http_get(url, timeout=15)
+                if html_txt is None:
+                    if attempt == 0:
+                        _time.sleep(2)
+                    continue
                 if "anomaly" in html_txt.lower():
                     if attempt == 0:
                         _time.sleep(4)
@@ -386,51 +411,49 @@ def _ddg_search(query, max_results=3):
                     _time.sleep(2)
         if results:
             break
+    if results:
+        if _ddg_fail_streak >= 2:
+            print(f"  [DDG-RECOVERED] half-open probe succeeded, DDG re-enabled", file=sys.stderr)
+        _ddg_fail_streak = 0
+    else:
+        _ddg_fail_streak += 1
+        if _ddg_fail_streak == 2:
+            import time as _t3
+            _ddg_half_open_at = _t3.time() + _DDG_HALF_OPEN_TTL
+            print(f"  [DDG-BROKEN] consecutive failures, skipping DDG (half-open probe every {_DDG_HALF_OPEN_TTL//60}min)", file=sys.stderr)
     return results
 
 def _webfetch_page(url, title_hint="", timeout=20):
     """纯 HTTP GET 抓取页面文本（stdlib urllib，不依赖 ego-browser）。
     适用于文档站/规格页等无 JS 渲染需求的站点。
-    返回 {title, url, snippet, alive}。
-    2026-11-16: 优先提取 <article> / content-main-detail 等正文容器，
-    避免 sohu/zhihu 等站点的导航/JS 配置污染 snippet。"""
+    返回 {title, url, snippet, alive}。"""
     import urllib.request
+    if not _probe_network():
+        return {"title": title_hint or url, "url": url, "snippet": "", "alive": False}
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (pfb-research)"})
-        html = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", errors="replace")
+        html = _http_get(url, timeout=timeout)
+        if html is None:
+            return {"title": title_hint or url, "url": url, "snippet": "", "alive": False}
         # 提取 <title>
         tm = re.search(r'<title[^>]*>(.*?)</title>', html, re.DOTALL | re.I)
         title = (tm.group(1).strip() if tm else title_hint or url)[:200]
-        # 优先提取正文容器（<article> / content-main-detail / article-content）
-        text = ""
-        for pat in [r'<article[^>]*>(.*?)</article>',
-                    r'class="content-main-detail"[^>]*>(.*?)(?=<div|</div)',
-                    r'class="article-content[^"]*"[^>]*>(.*?)(?=<div|</div)']:
-            m = re.search(pat, html, re.DOTALL | re.I)
-            if m:
-                text = re.sub(r'<[^>]+>', ' ', m.group(1))
-                text = re.sub(r'\s+', ' ', text).strip()
-                if len(text) > 100:
-                    break
-        if not text:
-            # 回退：去标签取全文
-            text = re.sub(r'<script[^>]*>.*?</script>', ' ', html, flags=re.DOTALL | re.I)
-            text = re.sub(r'<style[^>]*>.*?</style>', ' ', text, flags=re.DOTALL | re.I)
-            text = re.sub(r'<[^>]+>', ' ', text)
-            text = re.sub(r'\s+', ' ', text).strip()
+        # 去标签取正文
+        text = re.sub(r'<script[^>]*>.*?</script>', ' ', html, flags=re.DOTALL | re.I)
+        text = re.sub(r'<style[^>]*>.*?</style>', ' ', text, flags=re.DOTALL | re.I)
+        text = re.sub(r'<[^>]+>', ' ', text)
+        text = re.sub(r'\s+', ' ', text).strip()
         # 关键词窗口抽取（同 _fetch_page 逻辑）
         kw_pat = re.compile(
             r"(HBM\d?e?\s*\d|GB/s|TB/s|PCIe\s*Gen?\s*\d|SXM|watt|W\b|memory bandwidth|显存|"
             r"\$\d+[\.,]\d*/?(GB|TB|month|year|request)|¥\d+[\.,]\d*/?(GB|TB|月|年)|"
             r"per (GB|TB|month|year|request)|price[d]?|pricing|cost per|"
-            r"VRAM|bandwidth|throughput|latency|cache hit|Pareto|Zipf|"
-            r"\d+\.?\d*万辆|出口量|产量|销量|渗透率|出口额|新能源汽车|中汽协|海关)",
+            r"VRAM|bandwidth|throughput|latency|cache hit|Pareto|Zipf)",
             re.I
         )
         hits = list(kw_pat.finditer(text[:20000]))
         if hits:
             windows, seen_starts = [], set()
-            for h in hits[:15]:
+            for h in hits[:6]:
                 s0 = max(0, h.start() - 300)
                 s1 = min(len(text), h.end() + 300)
                 key = s0 // 200
@@ -449,8 +472,45 @@ def _webfetch_page(url, title_hint="", timeout=20):
 
 # ── 本地语料通道 ──────────────────────────────────────────────────────────
 _LOCAL_CORPUS_DIRS = [
+    # 2026-11-19: 本地硬件知识库（17 卡/19 变体，含 TPU/Groq/Cerebras/Apple Silicon）。
+    # 放最前：grep 取前 8 文件，KB 必须优先否则被 D1-gpu 大目录占满。
+    # 硬件规格 query 先命中 KB（~0.1s，零网络），减少公网检索依赖。
+    "/Users/a1-6/Desktop/workspace/pfb/knowledge-base/hardware",
     "/Users/a1-6/Desktop/workspace/projects/decomp/archive/D1-gpu-research-2026",
 ]
+
+# ── 网络健康探测（2026-11-20）─────────────────────────────────────────
+# r06/r07/r08 三次卡死在 SSL 握手（urlopen timeout=15 不覆盖 CPython
+# PySSL_select 内部的 select，代理上游 TLS 握手中断时进程无限 poll）。
+# curl -m 8 是硬超时（含 DNS/TCP/SSL/传输），不受 Python SSL bug 影响。
+# 探测结果缓存 60s，不健康时跳过所有公网通道（降级到 KB + 本地语料）。
+_network_healthy = True
+_network_probe_at = 0.0
+_ddg_fail_streak = 0  # 2026-11-20: DDG 快失败计数（连续失败≥2 本进程内跳过）
+_ddg_half_open_at = 0.0  # 2026-11-23: half-open 探针下次放行时间（熔断打开后每 10min 探一次）
+_DDG_HALF_OPEN_TTL = 600  # 秒
+_NETWORK_PROBE_TTL = 60  # 秒
+
+def _probe_network():
+    global _network_healthy, _network_probe_at
+    now = time.time()
+    if now - _network_probe_at < _NETWORK_PROBE_TTL:
+        return _network_healthy
+    _network_probe_at = now
+    try:
+        r = subprocess.run(
+            ["curl", "-s", "-m", "8", "-o", "/dev/null", "-w", "%{http_code}",
+             "https://en.wikipedia.org"],
+            capture_output=True, text=True, timeout=10,
+        )
+        code = r.stdout.strip()
+        _network_healthy = code.startswith(("2", "3"))
+    except Exception:
+        _network_healthy = False
+    if not _network_healthy:
+        print("  [NET-PROBE] 代理不健康，跳过公网检索通道（降级 KB+本地）", file=sys.stderr)
+    return _network_healthy
+
 
 GPU_QUERY_MARKERS = ("gpu", "显卡", "rtx", "a100", "h100", "h200", "b200", "b300",
                      "nvidia", "amd", "intel", "显存", "vram", "kv cache",
@@ -520,94 +580,6 @@ def _local_corpus_search(query, max_results=3, qid=None):
     return results[:max_results]
 
 
-# GPU 规格页映射（Wikipedia 有完整规格表，ego-browser 可解析 HTML 表格）
-_GPU_SPEC_PAGES = {
-    "rtx 40": "https://en.wikipedia.org/wiki/GeForce_RTX_40_series",
-    "rtx 50": "https://en.wikipedia.org/wiki/GeForce_RTX_50_series",
-    "rtx 30": "https://en.wikipedia.org/wiki/GeForce_RTX_30_series",
-    "a100": "https://en.wikipedia.org/wiki/Ampere_(microarchitecture)",
-    "h100": "https://en.wikipedia.org/wiki/Hopper_(microarchitecture)",
-    "mi300": "https://en.wikipedia.org/wiki/AMD_Radeon_Graphics",
-}
-
-
-def _gpu_spec_search(query, max_results=3):
-    """通道 1.5：GPU 规格表（ego-browser 解析 Wikipedia HTML 表格，~15s）。
-
-    纯 HTTP 拿不到 Wikipedia 的规格表（API 只返回 intro 段），但 ego-browser
-    可以解析完整的 HTML 表格 DOM。对 GPU 硬件规格类查询（带宽/TFLOPS/TDP/价格）
-    比 DDG/Bing 精确得多。
-
-    2026-11-17: DDG TLS 阻断 + Bing 日语垃圾 + TechPowerUp Cloudflare 拦截后，
-    这是 GPU 规格数据最稳定的免费通道。
-    """
-    import subprocess as _sp
-    q_lower = query.lower()
-    # 匹配 GPU 型号 → 对应 Wikipedia 页面
-    target_urls = []
-    for key, url in _GPU_SPEC_PAGES.items():
-        if key in q_lower:
-            target_urls.append(url)
-    # 通用 GPU 查询 → 默认 RTX 40 series
-    if not target_urls and any(k in q_lower for k in ['gpu', '显卡', 'vram', 'bandwidth', 'tdp']):
-        target_urls = [_GPU_SPEC_PAGES["rtx 40"]]
-    if not target_urls:
-        return []
-
-    results = []
-    for url in target_urls[:2]:  # 最多 2 个页面控制时间
-        if len(results) >= max_results:
-            break
-        js = f'''
-(async () => {{
-  const task = await taskSpace("pfb-gpu-specs-" + Date.now());
-  const page = task.page("p1");
-  await page.goto("{url}", {{waitUntil: "domcontentloaded", timeout: 30000}});
-  await page.waitForTimeout(3000);
-  const result = await page.evaluate(() => {{
-    const table = document.querySelector("table.wikitable");
-    if (!table) return null;
-    const rows = table.querySelectorAll("tr");
-    const data = [];
-    rows.forEach(row => {{
-      const cells = Array.from(row.querySelectorAll("th, td")).map(c => c.innerText.trim().replace(/\\n/g, " "));
-      if (cells.length >= 8 && cells[0].includes("RTX")) data.push(cells);
-    }});
-    return data.length > 0 ? data : null;
-  }});
-  if (!result) {{ console.log("===NO_DATA==="); return; }}
-  console.log("===GPU_SPECS===");
-  result.forEach(row => console.log(row.join(" | ")));
-}})();
-'''
-        try:
-            r = _sp.run(
-                [EGO_BROWSER, "nodejs", "-e", _inject_finish(js)],
-                capture_output=True, text=True, timeout=60,
-            )
-            out = r.stdout + r.stderr
-            if "===GPU_SPECS===" in out:
-                lines = out.split("===GPU_SPECS===")[1].strip().splitlines()
-                # 把每行规格数据作为一个 source
-                for line in lines[:max_results]:
-                    parts = [p.strip() for p in line.split("|")]
-                    if len(parts) >= 8:
-                        gpu_name = parts[0][:50]
-                        # 提取关键数字
-                        snippet_parts = [f"GPU: {gpu_name}"]
-                        for i, p in enumerate(parts):
-                            if any(kw in p for kw in ['GB/s', 'W', 'TFLOPS', 'TOPS', '$', '¥', 'GB']):
-                                snippet_parts.append(p)
-                        results.append({
-                            "title": f"GPU Specs: {gpu_name}",
-                            "url": url,
-                            "snippet": " | ".join(snippet_parts[:8])[:600],
-                        })
-        except Exception:
-            continue
-    return results[:max_results]
-
-
 def _webllm_search(query, max_results=3):
     """通道 6：网页 AI 信源（多端点 fallback via ego-browser，已登录会话）。
 
@@ -630,9 +602,6 @@ def _webllm_search(query, max_results=3):
         ("chatgpt", "https://chatgpt.com/"),
         # deepseek 2026-11-15 实测登录墙（/a/chat 弹验证码注册页）→ 摘除；恢复需先登录
         # ("deepseek", "https://chat.deepseek.com/a/chat"),
-        # GLM (2026-11-17): 实测需登录才能输入，不可用。Kimi 同样无输出。
-        # 恢复需先登录 chatglm.cn 会话。
-        # ("glm", "https://chatglm.cn/main/csqa"),
     ]
     results = []
     for name, url in endpoints:
@@ -666,38 +635,27 @@ const input = await page.evaluate(() => {{
 if (!input) {{ console.log(JSON.stringify({{ error: "NO_INPUT" }})); return; }}
 await page.waitForTimeout(300);
 
-// 用 page.fill 输入（2026-11-18 实测：evaluate 设 textContent 对 Lexical contenteditable 不触发
-// 内部状态更新，Perplexity 输入框为空；page.fill 走 Playwright 的 fill API 能正确触发）
+// 读取 query 文件，用 evaluate 输入（ego-browser 的 page.fill 对 contenteditable 不可靠）
+const fs = require('fs');
 const inputResult = await page.evaluate((q) => {{
   const sel = ['[role="textbox"]', 'textarea', '[contenteditable="true"]', 'input[type="text"]'];
   for (const s of sel) {{
     const el = document.querySelector(s);
-    if (el) {{ el.focus(); return s; }}
+    if (el) {{
+      el.focus();
+      el.textContent = q;
+      el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+      return s;
+    }}
   }}
   return null;
-}});
+}}, {json.dumps(query)});
 if (!inputResult) {{
   console.log(JSON.stringify({{ error: "NO_INPUT_SEL" }}));
   return;
 }}
-await page.fill(inputResult, {json.dumps(query)});
 await page.waitForTimeout(300);
-
-// 点击提交按钮（aria-label=提交）而不是 Enter（2026-11-18 实测：Enter 对 Perplexity
-// Lexical contenteditable 不触发提交，点击提交按钮才有效）
-const clicked = await page.evaluate(() => {{
-  const btns = document.querySelectorAll('button');
-  for (const b of btns) {{
-    if (b.getAttribute('aria-label') === '提交') {{
-      b.click();
-      return true;
-    }}
-  }}
-  return false;
-}});
-if (!clicked) {{
-  await page.keyboard.press("Enter");
-}}
+await page.keyboard.press("Enter");
 
 // 轮询等待响应（最多 40s，DeepSeek 思考模式需要 25-35s）
 let resp = '';
@@ -716,11 +674,6 @@ for (let i = 0; i < 8; i++) {{
     }}
     return body;
   }});
-  // 检测额度耗尽（Perplexity 免费版用完后显示"您已达到免费搜索次数上限"）
-  if (/您已达到免费搜索次数上限|free (search )?(limit|allowance)|sign in to continue/i.test(resp)) {{
-    console.log(JSON.stringify({{ error: "QUOTA_OR_LOGIN", body: resp.slice(0, 200) }}));
-    return;
-  }}
   if (resp.length > 800) break;
 }}
 
@@ -729,13 +682,10 @@ const links = await page.evaluate(() => {{
   const domain = window.location.hostname;
   const seen = new Set();
   const out = [];
-  // 1. 常规 <a> 标签（2026-11-18 修复：ChatGPT 引用链接带 utm_source=chatgpt.com，
-  // 被 !h.includes(domain) 误过滤；改为只过滤 chatgpt.com/c/ 和 chatgpt.com/g/ 的导航链接）
+  // 1. 常规 <a> 标签
   for (const a of document.querySelectorAll("a")) {{
     const h = a.href;
-    if (h && !h.startsWith("#") && !h.startsWith("javascript:") && /^https?:/.test(h) && !seen.has(h)) {{
-      // 过滤 chatgpt.com 的导航/会话链接
-      if (h.includes(domain) && (/\/c\//.test(h) || /\/g\//.test(h))) continue;
+    if (h && !h.includes(domain) && !h.startsWith("#") && !h.startsWith("javascript:") && /^https?:/.test(h) && !seen.has(h)) {{
       seen.add(h);
       out.push(h);
     }}
@@ -754,9 +704,7 @@ const links = await page.evaluate(() => {{
   const textUrls = bodyText.match(urlRegex) || [];
   for (const u of textUrls) {{
     const clean = u.replace(/[).,;!?]+$/, '');
-    // 同样过滤 chatgpt.com 的导航/会话链接
-    if (clean.includes(domain) && (/\/c\//.test(clean) || /\/g\//.test(clean))) continue;
-    if (!seen.has(clean)) {{
+    if (!clean.includes(domain) && !seen.has(clean)) {{
       seen.add(clean);
       out.push(clean);
     }}
@@ -765,6 +713,7 @@ const links = await page.evaluate(() => {{
 }});
 const uniq = [...new Set(links)].slice(0, {max_results});
 console.log(JSON.stringify(uniq));
+try {{ await task.finish({{ keep: [] }}); }} catch (e) {{}}
 }})();
 '''
             out = _run_ego_browser(js, timeout=90 if name == "deepseek" else 60)
@@ -836,6 +785,7 @@ def _arxiv_search(query, max_results=5):
         'await new Promise(r => setTimeout(r, 3000));\n'
         'let xml2 = await page.evaluate(() => document.body.innerText);\n'
         'console.log("===TITLE===" + xml2);\n'
+        'try { await task.finish({ keep: [] }); } catch (e) {}\n'
         '})();'
     )
     stdout = _run_ego_browser(js, timeout=90)
@@ -1038,7 +988,8 @@ def _fetch_page(url, title_hint, timeout=30):
         "} catch(e) {\n"
         "  console.log(JSON.stringify({error: e.message}));\n"
         "}\n"
-        "})();"
+        "try { await task.finish({ keep: [] }); } catch (e) {}\n"
+        "})()"
     )
     try:
         stdout = _run_ego_browser(js, timeout=timeout)
@@ -1113,22 +1064,10 @@ def research_hook(qid, question, max_results=8, enable_local=True):
     # 对非 GPU 题 grep 出的"命中"是无关文档，会污染下游 P3 核验。
     try:
         if enable_local:
-            for r in _local_corpus_search(question, max_results=4, qid=qid):
+            for r in _local_corpus_search(question, max_results=2, qid=qid):
                 _add(r, "local_corpus")
     except Exception:
         pass
-
-    # ── 1.5 GPU 规格表（ego-browser 解析 Wikipedia HTML 表格，~15s）──
-    # 2026-11-17: DDG TLS 阻断 + Bing 日语垃圾 + TechPowerUp Cloudflare 拦截后，
-    # Wikipedia 规格表是 GPU 硬件数据最稳定的免费通道。
-    if qid == "gpu" or _query_is_gpu_related(question):
-        remaining = max_results - len(sources)
-        if remaining > 0:
-            try:
-                for r in _gpu_spec_search(question, max_results=min(3, remaining)):
-                    _add(r, "gpu_specs")
-            except Exception:
-                pass
 
     # ── 2. Wikipedia API（~1.5s，教科书/规格）──
     remaining = max_results - len(sources)
@@ -1143,9 +1082,6 @@ def research_hook(qid, question, max_results=8, enable_local=True):
     # 中英文查询都走 DDG lite（2026-11-15 修正：中文 query 走 arXiv 无效——
     # arXiv 只索引英文论文，中文 query 匹配到 β-Pictoris/LaFeAsO 等无关物理论文。
     # DDG lite 支持中文搜索，对 cache invalidation 等学术概念也有效。）
-    # 2026-11-17: DDG lite 被 TLS 阻断（ERR_CONNECTION_CLOSED，本机网络环境变化），
-    # 实测 bing 国际版纯 HTTP 1.3s 返回 3 条干净中文结果（sohu/eet-china）。
-    # 双通道：DDG 优先（保留原行为），DDG 空 → bing 兜底。
     remaining = max_results - len(sources)
     if remaining > 0:
         try:
@@ -1153,25 +1089,6 @@ def research_hook(qid, question, max_results=8, enable_local=True):
                 _add(r, "ddg")
         except Exception:
             pass
-        if len(sources) < max_results:
-            try:
-                for r in _bing_search(question, max_results=min(3, max_results - len(sources))):
-                    _add(r, "bing")
-            except Exception:
-                pass
-
-    # ── 2.6 来源深抓（~2-5s/source，为 DDG/wiki 返回的源补充 snippet）──
-    # 2026-11-16: DDG lite 被 anomaly 限流时返回的源 snippet 为空，
-    # verify LLM 只看到 title+URL 无法核验 → 全 degraded。
-    # 对 snippet 为空的源做 HTTP fetch 提取正文窗口，补上 snippet。
-    for src in sources:
-        if not src.get("snippet", "").strip() and src.get("url"):
-            try:
-                pf = _webfetch_page(src["url"], title_hint=src.get("title", ""))
-                if pf["alive"] and pf.get("snippet"):
-                    src["snippet"] = pf["snippet"]
-            except Exception:
-                pass
 
     # ── 2.7 Web-LLM（Perplexity via ego-browser，~15-25s；仅当前面通道 <3 条时兜底）──
     # 用户指令 2026-11-08：网页 AI 信源作为独立验证通道，不限预算。
@@ -1183,19 +1100,11 @@ def research_hook(qid, question, max_results=8, enable_local=True):
             print(f"  [WEBLLM-SKIP] {qid}: {str(e)[:100]}", file=sys.stderr)
 
     # ── 3. arXiv API（~12s/query，学术文献）──
-    # v3.2 (2026-11-17): s5-node 用 slim query 查 arXiv（不再跳过）。
-    # 节点 query 是 L2/L3 子维度（如 "GPU depreciation rate"），slim 后 ≤6 词，
-    # arXiv 能匹配到相关论文。之前跳过是因为长 query 捞回无关论文，slim 解决了这个问题。
+    # v3.1 (2026-11-09): s5-node 通道不再走题级预设查询词——节点 query 是 L2/L3 子维度
+    # （如 "GPU depreciation rate"），用它查 arXiv 只会捞回无关论文；而本地语料/百科/DDG
+    # 已覆盖规格与定义类事实。只有题级 qid（Q1-Q8/S5-*）才用预设查询词。
     if qid == "s5-node":
-        # 中文 query 的 slim 结果可能全是中文（arXiv 只索引英文），
-        # 此时用原始 question 的前 5 个英文词（如果有）
-        _slimmed = _slim_query(question, max_words=5)
-        if re.search(r'[\u4e00-\u9fff]', _slimmed):
-            # 提取英文词
-            _en_words = re.findall(r'[A-Za-z0-9]{3,}', question)
-            queries = [' '.join(_en_words[:5])] if _en_words else [_slimmed]
-        else:
-            queries = [_slimmed]
+        queries = []  # skip arxiv for node-level queries
     else:
         queries = ARXIV_QUERIES.get(qid, [question])
     n_arxiv_relevant = 0
@@ -1212,7 +1121,7 @@ def research_hook(qid, question, max_results=8, enable_local=True):
         except (ResearchHookUnavailable, Exception):
             continue
 
-    if n_arxiv_relevant < 2:
+    if n_arxiv_relevant < 2 and qid != "s5-node":
         print(f"  [RESEARCH-GAP] {qid}: arXiv returned only {n_arxiv_relevant} result(s); "
               f"other channels compensate", file=sys.stderr)
 
@@ -1270,9 +1179,6 @@ def research_hook(qid, question, max_results=8, enable_local=True):
     # D 指令 (2026-11-12): 结果侧域名白名单过滤——广告/垃圾站从源头掐掉。
     # 策略：若过滤后仍有 ≥2 条白名单源，只用白名单；否则保留全部（宁缺毋滥但别空手）。
     def _wl_match(url):
-        # Local corpus files (file paths) are always trusted — skip domain whitelist
-        if url.startswith("/") or url.startswith("~"):
-            return True
         return any(d in url for d in _SOURCE_WHITELIST)
     wl_sources = [s_ for s_ in sources if _wl_match(s_.get("url", ""))]
     if len(wl_sources) >= 1:

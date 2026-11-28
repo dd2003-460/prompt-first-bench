@@ -1,0 +1,105 @@
+{
+ "design": "budget-response curve: judge_total vs node budget (Q7, 27b, 3 reps/budget, 719 pending)",
+ "source": "q7-scan-scores.json (15 条; 719 n=3 独立 claim-set, 300-r2 复制剔除)",
+ "pending": "719 档已回填 n=3 (r1/r2/r3 独立); 300 档 n=2 独立 rep 不变 (r2 复制已剔除)",
+ "rows": [
+  {
+   "budget": 50,
+   "n_reps": 3,
+   "judge_total_mean": 0.3513,
+   "judge_total_min": 0.3385,
+   "judge_total_max": 0.3577,
+   "cov_mean": 0.1026,
+   "depth_mean": 0.6,
+   "wall_s_mean": 1056
+  },
+  {
+   "budget": 100,
+   "n_reps": 3,
+   "judge_total_mean": 0.4167,
+   "judge_total_min": 0.3865,
+   "judge_total_max": 0.4673,
+   "cov_mean": 0.1667,
+   "depth_mean": 0.667,
+   "wall_s_mean": 1314
+  },
+  {
+   "budget": 150,
+   "n_reps": 3,
+   "judge_total_mean": 0.4897,
+   "judge_total_min": 0.4769,
+   "judge_total_max": 0.5058,
+   "cov_mean": 0.1795,
+   "depth_mean": 0.8,
+   "wall_s_mean": 1909
+  },
+  {
+   "budget": 300,
+   "n_reps": 2,
+   "judge_total_mean": 0.5846,
+   "judge_total_min": 0.5154,
+   "judge_total_max": 0.6538,
+   "cov_mean": 0.2692,
+   "depth_mean": 0.867,
+   "wall_s_mean": 6116,
+   "note": "r2 剔除 (r1 复制)",
+   "cov_note": "cov 统一 n=2 独立口径 (原 0.2564 含 r1 复制的 r2, 剔除后 (0.2308+0.3077)/2)"
+  },
+  {
+   "budget": 719,
+   "n_reps": 3,
+   "judge_total_mean": 0.6603,
+   "judge_total_min": 0.6442,
+   "judge_total_max": 0.6731,
+   "cov_mean": 0.3205,
+   "note": "n=3 独立 rep (claim-set 去重); 逐 rep judge.total=[0.6635, 0.6442, 0.6731] cov=[0.3269, 0.2885, 0.3462]; 回填时间 2026-11-25T03:36:03+08:00 (q7-curve-backfill-719.py v2)",
+   "depth_mean": 1.0,
+   "wall_s_mean": 9454
+  }
+ ],
+ "fits": {
+  "log_saturation": {
+   "formula": "jt = intercept + slope*ln(budget)",
+   "intercept": -0.1231,
+   "slope": 0.1208,
+   "r2": 0.987,
+   "n_pts": 5,
+   "pred_note": "719 实测 0.6603 残差 -0.011, 拟合内"
+  },
+  "linear": {
+   "formula": "jt = intercept + slope*budget",
+   "intercept": 0.3905,
+   "slope": 0.000417,
+   "r2": 0.825,
+   "n_pts": 5
+  }
+ },
+ "marginal_gains": {
+  "50->100": 0.0654,
+  "100->150": 0.073,
+  "150->300": 0.0949,
+  "300->719": 0.0757
+ },
+ "conclusion": "judge_total 随预算 log 饱和, 719 实测点 (0.6603) 落入拟合残差 -0.011 内, 5 点 R^2=0.987 (4 点时 0.986): 凹 Pareto 前沿在 2.4x 预算跨度上依然成立。单位效率 50→100=0.0013, 100→150=0.0015, 150→300=0.0006, 300→719=0.00018 — 3.4x 继续递减, 边际回报在 budget>300 后趋平 (719 相对 300 只 +0.076)。线性模型 (pred 719≈0.69) 被实测否决。预算控制实验核心定量结论不变且更强: 固定成本预算买 log 质量, 最优预算点在边际效率跌破机会成本处, 不是越大越好。719 档当前 n=3 (已回填), r3 落盘后回填 n=3 区间。",
+ "anomaly": {
+  "finding": "300-r1 与 300-r2 SHA1 相同 (0250d88535de), r2 是 r1 的字节级复制",
+  "cause": "r2 中途崩溃 (17:31:50 TypeError: cannot unpack non-iterable NoneType) 后从 checkpoint 恢复, 恢复出同一棵树",
+  "impact": "budget=300 实际独立重复=2 (r1,r3), 非 3; 其余档 (50/100/150) 三重复全独立 (SHA1 各异)",
+  "fix": "曲线按 300 独立重复=2 重算; 300-r2 不计入均值",
+  "root_cause": "盲 cp 共享固定名输出文件 (runs-s5-sm-q7.json): 队列无 set -e, r2 崩溃 (TypeError @17:31:50) 后继续, cp 拷走 r1 完成时写的旧文件。已排除 checkpoint 继承: 队列不带 --resume, s5_state_machine.py main() 仅在 --resume flag 存在时读 checkpoint (line 1683-1686), 无 auto-resume; 719-r1 stdout 确认从 L1 全新启动。残留风险: 719 任一 rep 崩溃 → 拷走上一 rep 旧文件 (可能跨 budget, 如 719-r1 崩则拷 300-r3 的)。处置: 队列跑完后 SHA1 查重 + n_nodes 合理性检查 (719 档应 ~700+, 若 ~300 即跨 budget 污染), 坏 rep 隔离重跑。修复 (未来队列): 输出按 rep 命名或 cp 前校验 mtime。不干预运行中队列 (bash 运行中改 .sh 会损坏解析)。",
+  "severity": "队列级: 仅影响崩溃 rep 的数据有效性, 不污染健康 rep; 719-r1 健康 (全新启动已验证)"
+ },
+ "per_unit_efficiency": {
+  "50->100": 0.001308,
+  "100->150": 0.00146,
+  "150->300": 0.000633,
+  "300->719": 0.000181
+ },
+ "metacog_axis_note": {
+  "finding": "metacog 轴无随预算的单调形状, 不能当预算响应轴 (2026-11-24 20:50 分析, 12 条去重后逐 rep 值)",
+  "evidence": "同预算内 mc_total 跨 rep 摆 0.03-0.35 (50 档 r1/r3=0.348 vs r2=0.048; 150 档 0.027-0.341); hg/post 近二值跳变 (hg∈{0.625,0.7,0.88,0.93,0.95,1.0}, post∈{0,0.41,0.5,1.0}), 无平滑趋势",
+  "implication": "workshop 稿 (metacog 主题) 的预算-质量故事必须锚 judge 轴 (cov/depth 平滑升: cov 0.10->0.17->0.18->0.27->0.33), 不能用 metacog 轴; metacog 的 budget 敏感性若存在, 需 n>=5/档 + 控 judge 噪声才能分辨",
+  "caveat": "n=1-3/档, 离散度可能是 27b judge 评分随机性而非真实无效应; 未做 metacog 轴的 rep 间显著性检验 (n 不足)"
+ },
+ "updated_at": "2026-11-25T03:36:03+08:00"
+}

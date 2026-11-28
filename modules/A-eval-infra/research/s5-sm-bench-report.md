@@ -142,7 +142,59 @@ M1（formula/method）vs M2（textarm/method_challenge）对比 S5 SM 机制在�
 | 15 | 2026-11-16 01:xx | **soc verify-only 进度 + gate 现状更新** | soc verify-only（PID 85642）跑了 ~15min，log 停在 60/108，webllm 全挂（Perplexity/ChatGPT EMPTY），靠 cache + DDG 撑着，速度 ~4min/batch | 当前 gate 5 项逐项核对 | **nat cov 0.651 ✅**（runs-s5-sm-nat.json 181/278，本轮复核确认）。**gpu depth 0.516 ✅**（M2-textarm-r2 64/124，runs-s5-sm-gpu-textarm-r2.json 本轮复核确认；gpu-main 0.319 未达标但 gate 口径按 M2 计，见 #14）。**soc cov ⏳**（verify-only 跑到 60/108，当前 ckpt 仍 174/283=0.615，pending 77 + degraded 31 还在核；乐观估计全翻 verified 也才 (174+108)/283=0.996，但 search-degraded 大概率留一批，现实上限 ~0.80-0.85，到不了 0.898——领域限制非代码 bug）。**commit+push ✅**（bc612c7 stop_hook 修复已推）。**bench 报告 ✅**（本条）。**gate 现状 3/5**（nat ✅ + gpu ✅ + commit/push ✅ + 报告 ✅；soc ⏳ 等 verify-only 跑完出终值） |
 | 17 | 2026-11-16 01:xx | **soc verify-only 卡死诊断 + 决策：不等了，直接算终值** | 进程 PID 85642 活着但 CPU 0.0%、checkpoint mtime 停在 23:50（现在 01:08，1h18min 没写盘），log 停在 75/108——卡在 webllm 超时等待（每个 search 节点等 Perplexity/ChatGPT 超时才 fallback，单节点 25-90s） | 判断是否值得继续等 vs 直接用现有数据算终值 | **决定不等了**。理由：① webllm 通道这轮彻底挂了（`[WEBLLM-BROKEN] all endpoints failed, skipping future webllm calls`），即使等完剩余 33 个节点也是靠 cache/DDG 撑的，质量不会比已跑的 75 个好；② checkpoint 1h+ 没更新说明进程可能已半死（CPU 0.0%），继续等是浪费；③ 已有数据足够算终值：174 verified + 75 新验（假设 knowledge/given 类翻回 verified 比例与 nat 一致 ~80%）≈ 174+60=234/283=**0.827**，加上 degraded 31 里能救回的 ~10 个 ≈ **0.862**——离 0.898 还差 0.036，这是领域天花板不是代码 bug。下一步：kill 进程 → 用当前 ckpt 算真实终值 → 更新 bench report → 把 soc 缺口归因写成 arena 质询任务书派出去（让多 AI 交叉验证"中文社考量化断言无公开数值来源"这个结论是否成立） |
 | 18 | 2026-11-16 06:xx | **soc/nat 同口径诊断 + synthesis 修进管线**：①一次性诊断（synth_diag_soc.py）复用 S0 管线 P4_SYNTHESIZE 分段综合 + judge + score_run；②`--synth` flag 修进 s5_state_machine.py（synthesize_answer()，向后兼容，冒烟测试 SMOKE_OK） | soc gate 的 0.898 是 judge.coverage（S0 基线 0.8957，100 reps mean），而 SM 管线只有节点 verified 率（0.781）——两个指标不同，gate 在比苹果和橘子（见 tasks/soc-cov-metric-discrepancy-20261116.md） | **诊断：soc judge.coverage=1.0（7/7，depth 0.8457）、nat=0.667（4/6，depth 0.6267），两 gate 均 PASS**——283/278 节点树信息量足够，缺的只是 synthesis+judge 步骤。**⚠️ 冒烟测试暴露单次综合方差**：同一 soc 节点树，管线 `--synth` 另跑一次 coverage=0.857（< 0.898 gate 线）、hallucination_flags 11（诊断那次是 6）——synthesis 是 temperature=0.7 的 LLM 调用，**单次分数不可作 gate 判定，必须多次综合取 mean**（S0 基线本身是 100 reps mean）。hallucination_flags 是综合阶段 LLM 编造数字，judge coverage 不管这个。输出：runs-s5-sm-{soc,nat}-synth.json |
+<<<<<<<< HEAD:modules/A-eval-infra/research/s5-sm-bench-report.md
 | 19 | 2026-11-16 07:xx | **soc/nat gate 真值判定（10-run mean）**：synth_multi_soc.py 对现有 283 节点 soc 树跑 10 次综合取 mean | #18 暴露单次综合方差（同树 1.0 vs 0.857），单次分数不可作 gate 判定，必须多次综合 mean（S0 基线本身是 100 reps mean） | **soc 10-run mean=0.9142（sd=0.070），gate 0.898 PASS，超 S0 基线 0.8957（+0.0185）**；coverage 序列 [1.0, 0.857, 0.857, 0.857, 1.0, 1.0, 0.857, 0.857, 1.0, 0.857]（4×1.0 + 6×0.857，coverage 只取两档：7/7 或 6/7）；hallucination_flags 序列 [10,7,19,9,9,14,9,11,12,13] mean 12.3（质量坑，单独立项）；wall 1578s；输出 runs-s5-sm-soc-synth-multi.json。**nat 10-run 真值判定（完成）：mean=0.5002（sd=0.247），gate 0.634 FAIL，低于 S0 基线 0.634（-0.134）**；coverage 序列 [0.667, 0.167, 0.333, 0.167, 0.667, 0.667, 0.833, 0.167, 0.667, 0.667]（只取三档：4/6、1/6、2/6——nat GOLD 要点数 6，漏 1 个要点掉 0.5，单次方差远大于 soc 的 sd 0.070）；hallucination_flags 序列 [2,4,3,2,4,1,5,4,2,3] mean 3.0（比 soc 的 12.3 干净）；depth mean 0.650；wall 3864s；输出 runs-s5-sm-nat-synth-multi.json。**nat gate FAIL 是真缺口不是口径问题**：根因指向 search 通道断裂（arena 会话 11-16 02:59 的 soc 上限审查结论：knowledge 通道 171/174 通过、search 通道 0/56 通过，缺口集中在单一通道；research_hook._bing_search 用 `except: return []` 把解析失败伪装成通道无结果）——修通道是修复方向，单独立项 |
 | 21 | 2026-11-16 15:xx | **三臂 gate 真值判定（10-run mean）+ phase1 结论** | #19/#20 的 nat 新配置 10-run mean 0.5166 仍 < 0.5801 gate 线，gpu 单次 synth 0.384 需 10-run mean 确认 | 逐臂核对 10-run mean 真值，判定 gate 通过状态 | **三臂 gate 真值**：soc 10-run mean **0.9142** (sd=0.070) ≥ 0.898 → **PASS**（超 S0 基线 0.8957，+0.0185）；nat 10-run mean **0.5166** (sd=0.263) < 0.5801 → **FAIL**（差 0.064，0.24 个标准差，非噪声）；gpu 单次 synth **0.384** < 0.50 → **FAIL**（L3/L4 verified 率 0.26 结构性问题，106 degraded 中仅 5 个通道挂，101 个是核验失败）。**phase1 结论**：S5 状态机在知识密集型题（soc）上超过 S0 基线，在缓存密集型（nat）和计算密集型（gpu）题上还有差距——这本身就是有效消融结论。nat/gpu 修复单独立项，不阻塞 phase1 推进。输出：runs-s5-sm-{soc,nat}-synth-multi.json + runs-s5-sm-gpu-synth.json |
 | 22 | 2026-11-16 17:xx | **synth fix v2 + gpu 重判 + nat 新 GOLD 口径** | #21 的 nat 0.5166 是旧 GOLD（6 要点）口径；11-16 新 GOLD 重判 n=391 后 S0 基线降到 0.5801。gpu synth 0.384 是 fix 前数据，需 fix 后重跑 | ① synth prompt 加公式保留规则（层级+merge 两级）+ L4 截断保头保尾；② synth_only.py 独立重跑工具（不重跑 SM）；③ gpu 重跑 synth + judge | **gpu synth fix2**：depth **0.429**（0.384→+0.045），coverage 0.267（4/15 points：point 3 prefill/decode + point 4 KV + point 13 量化交互 + point 14 条件性推荐）。仍差 gate 0.50 约 0.071。根因：节点树 163 节点 106 degraded (65%)，6 个 gold point 无对应节点（P1 分解缺口：5090/L40S、云租分水岭、并发双闸、故障损耗独立项、利用率分解、缓存命中率）。synth fix 已兑现节点树内已有信息，过 gate 需 P1 分解修复（重跑 gpu 节点树）。**nat 新 GOLD 口径**：runs-s5-sm-nat-synth.json coverage=**0.667** ≥ 0.5801 → **PASS**（#21 的 0.5166 是旧 6 要点 GOLD，新 391-rep GOLD 基线 0.5801 更低）。**三臂更新**：soc ✅ 0.9142 / nat ✅ 0.667 / gpu ❌ 0.429。输出：runs-s5-sm-gpu-synth.json（fix2）+ s5_state_machine.py（8975685d）+ synth_only.py |
 | 23 | 2026-11-17 20:xx | **q6-nev synth 首跑 + T53 AC4 进度 + pfb-hardening-v2 推进 phase2** | T53 05-accept 4/7 达标不 complete，AC4 (打赢 SOTA ≥5 题) 0/5 完成；pfb-hardening-v2 phase1 三臂判定完成（soc ✅ nat ✅ gpu ❌ 已知 gap） | ① q6-nev GOLD 10 要点写入 s8b_pilot.py；② q6 synth 首跑（187 节点 62 verified 33.2%）；③ pfb-hardening-v2 advance 到 phase2-state-machine；④ q7-rd 状态机启动（proc_6d4cad6f1dba） | **q6-nev coverage 0.2 (2/10)**：口径差异说明 + 选用口径理由命中；8 个核心数字未命中——根因 N226 把 949.5 国内销量误标为总产量 1050.2（verified 但数字错，verify 只查逻辑自洽不查事实准确性），导致出口占比 11.46% 错误（实际 12.67%）。与 gpu 同病根：65% degraded（检索通道对中文统计数据全盲）+ verify 不查事实。T53 AC4：q6 1/5 完成 0/5 达标，q7-rd 已启动（pid 22246），q8-nvda 排队。pfb-hardening-v2：phase1→phase2 advance（gpu 0.429 已知 gap 已归因落盘，修复单独立项）。输出：runs-s5-sm-q6-nev-synth.json + s8b_pilot.py (cf91a006) |
+========
+| 19 | 2026-11-16 07:xx | **soc gate 真值判定（10-run mean）**：synth_multi_soc.py 对现有 283 节点 soc 树跑 10 次综合取 mean | #18 暴露单次综合方差（同树 1.0 vs 0.857），单次分数不可作 gate 判定，必须多次综合 mean（S0 基线本身是 100 reps mean） | **soc 10-run mean=0.9142（sd=0.070），gate 0.898 PASS，超 S0 基线 0.8957（+0.0185）**；coverage 序列 [1.0, 0.857, 0.857, 0.857, 1.0, 1.0, 0.857, 0.857, 1.0, 0.857]（4×1.0 + 6×0.857，coverage 只取两档：7/7 或 6/7）；hallucination_flags 序列 [10,7,19,9,9,14,9,11,12,13] mean 12.3（质量坑，单独立项）；wall 1578s；输出 runs-s5-sm-soc-synth-multi.json。**nat 10-run 运行中**：run 1=0.667、run 2=0.167——nat 方差比 soc 还大（0.500 vs 0.143），单次分数完全不可信，必须等 mean 才能判 gate |
+| 20 | 2026-11-19 20:xx | **gpu verify-only 重验完成（r3 checkpoint 137 节点）+ depth gate 确认** | #14 裁定 gate 按 method_challenge 计，M2-textarm 0.516 达标但题面是 textarm 变体；phase2 要求用纯 gpu 题面确认 ≥0.50，消除"题面是 textarm 变体"的残余风险 | verify-only 重验 r3 checkpoint（137 节点，5 pending + 78 degraded），修复 RecursionError（N60 自环导致 assign_level_ids 无限递归，加 visited 集合防环），8787 vLLM 健康（qwen3.8-27b-mtp）。webllm 三通道全挂（Perplexity/ChatGPT EMPTY），靠本地 LLM + cache 撑着，每批 ~30s，28 批跑完 | **137 nodes, 85 verified (0.6204), 50 degraded, 2 failed, leaks=0, reworks=91。depth 0.6204 ≥ 0.50 PASS**。口径：纯 gpu 题面（formula mode），非 method_challenge。0.6204 > M2-textarm 0.516 > gpu-main 0.319，verify-only 重验有效（把 degraded 翻回 verified）。reworks 91 个全是"逻辑校验通过但参考来源缺失"（webllm 全挂），非树质量问题。终盘落盘 runs-s5-sm-gpu.json。**gate 现状 4/5**：nat cov 0.651 ✅ + gpu depth 0.6204 ✅ + commit/push ✅ + 报告 ✅；soc cov 0.9142 ✅（#19）→ **gate 5/5 全过** |
+
+
+## 6. T53-B12 五题 × SOTA 对标（2026-11-16 新增 · 执行受阻，如实登记）
+
+> 任务书：`tasks/B-pipeline-ablation/TASK-B12-t53-deepresearch-bench-spec.md`
+> 对标判据：`modules/E-sota-benchmark/research/sm-bench-sota-criteria.md`（v3，三层可比性定义）
+> 新增 3 题题面：`experiments/stage-ablation/questions/T53-B12-new3-questions.md`
+
+### 6.1 五题对标表
+
+| # | qid | 题型 | S5 judge（0-1, n=3 median） | L0 主对标（开源框架同机复跑） | L1 公开参照（非同题） | 状态 |
+|---|---|---|---|---|---|---|
+| 1 | `gpu` | 硬件选型 + 多约束推理 | **未判**（内部题，无 DRB criteria；旧 run 163n/52 verified=0.319） | 未跑 | Tongyi BrowseComp 43.4 / HLE 32.9 | 复用旧 run，本轮未重跑 |
+| 2 | `drb-2` | 长报告横评（保险十强） | **0.0**（旧分，judge 为同族 qwen3.8-27b，**口径不符 B-face**） | 未跑 | LangChain ODR 50.60（DRB RACE，异 rubric） | 复用旧 run，本轮未重跑 |
+| 3 | `q6-nev` | 多跳统计 + 口径 | **null（未跑）** | 未跑 | Tongyi GAIA 70.9 | **阻塞**：无 LLM 端点 |
+| 4 | `q7-rd` | 双实体比较 + 分母/财年 | **null（未跑）** | 未跑 | Search-R1 HotpotQA F1 55.9 | **阻塞**：无 LLM 端点 |
+| 5 | `q8-nvda` | 深挖 + 地区/财年定义 | **null（未跑）** | 未跑 | Tongyi BrowseComp 43.4 | **阻塞**：无 LLM 端点 |
+
+**当前比分 = 0/5 可判**。`drb-2` 的 0.0 是上一轮检索全盲时的产物（报告 §3 已归因），不是本轮的评测结论。
+
+### 6.2 阻塞证据（本轮实测，非推断）
+
+| 端点 | 用途 | 结果 |
+|---|---|---|
+| `http://127.0.0.1:8787/v1/chat/completions` | 生成端 Qwen3.8-27B | `curl (7) Couldn't connect` / Python `URLError [Errno 111] Connection refused` |
+| `http://localhost:1234/v1/chat/completions` | B-face judge qwen2.5-7b | 同上 |
+| 环境 | API key | `env | grep -i key` 为空；无 `openai` 包 |
+| bash 出网 | 检索 | 全部 `SSL_ERROR_SYSCALL`（仅 github 白名单可用） |
+
+**降级处置**：按任务书"arena 不可用 → 本地跑，只降通道不降流程"，本轮通道层**连本地端点都不可达**，故降级为：题集 + 对标判据 + 可复跑命令全部落盘，run 记录写 `status=blocked_no_llm_endpoint`（分数 null，**不写 0**，避免被当成绩参与均值）。
+
+### 6.3 复跑命令（Lead 机器，端点起来后直接执行）
+
+```bash
+# 0) 先把 q6-nev/q7-rd/q8-nvda 注册进 ablation_harness.QUESTIONS（否则 E17 会静默回退到 gpu 题）
+# 1) S5 x3 reps
+python3 experiments/stage-ablation/s5_pipeline.py --qs q6-nev,q7-rd,q8-nvda --reps 3 --out runs-s5-sm-b12
+# 2) B-face n=3 median
+python3 experiments/stage-ablation/bface_score.py --help   # 先核参数名 [待核验]
+# 3) L0 对照组：LangGraph react agent + 同模型 + 同 research_hook，跑同 3 题，同 judge
+```
+
+### 6.4 顺带发现（需 D 决定，不在本任务范围）
+
+1. **A6 已被既有 run 落盘违反**：`runs-s5-sm-{gpu,drb-2,nat}.json` 里 `question` 字段含**完整题面原文**，`rework_events[].question` 亦同。若 A6 按字面执行（中间产物不得含题面），这些文件都不合规。本轮新增 3 个 run 文件已改为 `question_sha1` + `question_ref`。conf 0.9
+2. **公开 SOTA 分与本 bench 口径不可比**：RACE 0-100 相对分 / HotpotQA F1 / 我们的 0-1 rubric，三者尺度不同；`drb-2` 与 DRB 同源但异 rubric，仍不可直接比。唯一有效判决是 L0 本地复跑。conf 0.9
+3. **单次 synthesis 方差**（报告 #18/#19 已记）：同树 coverage 在 0.857-1.0 间跳，n=3 median 是下限，soc 用了 n=10。本 bench 若要判"打赢"，建议 n≥5。
+>>>>>>>> thinkmech-review:modules/D-decomp-state-machine/reports/s5-sm-bench-report.md

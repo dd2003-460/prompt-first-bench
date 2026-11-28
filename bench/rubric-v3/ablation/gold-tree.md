@@ -1,8 +1,8 @@
 # 全树一页
 
-31 个节点，主干深度 4，叶子 13 个。所有数字来自 [`../tasks/T0-local-27b/reference/calc.py`](../tasks/T0-local-27b/reference/calc.py)，赢家配置 3090×4 / W4 / n=2。
+37 个节点（★F-D 新增 6 个微架构诊断叶子），主干深度 5，叶子 17 个。所有数字来自 [`../tasks/T0-local-27b/reference/calc.py`](../tasks/T0-local-27b/reference/calc.py)，赢家配置 3090×4 / W4 / n=2。
 
-长出这棵树的过程见 [`L0`](L0-root.md) → [`L1`](L1.md) → [`L2`](L2.md) → [`L3`](L3.md) → [`L4`](L4.md) → [`L5`](L5-blackbox.md)。
+长出这棵树的过程见 L 系列：`L0-root.md` → `L1.md` → `L2.md` → `L3.md` → `L4.md` → `L5-blackbox.md`（**实际位置 `projects/decomp/bench/gold/`**，本目录无此系列文件，2026-11-26 勘误）。**版本注意**：L 系列对应**旧版 35 节点树**（`projects/decomp/bench/gold/tree.md`：35 节点/深度 4/13 叶）的生长记录；本 37 节点版（F-D 新增 6 微架构诊断叶子，深度 5/17 叶）是在其上的扩展，F-D 增量部分无 L 系列对应章节。
 
 ---
 
@@ -38,13 +38,29 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 │  │  │    = prefill_FLOPs / (卡数 × 峰值TFLOPS × MFU × tp_eff)
 │  │  ├─ N-3.1.1  prefill 计算量 prefill_flops .30           leaf S-a  594 TFLOP
 │  │  ├─ N-3.1.2  峰值算力       tf_peak       .25           leaf S-a
-│  │  └─ N-3.1.3  MFU            mfu           .45  B2 1.20x leaf S-b
+│  │  └─ N-3.1.3  MFU            mfu           .45  B2 1.20x split ★F-D
+│  │     │    = (T_kernel/T_step) × Σ_k (T_k/T_step × F_k/(T_k×C_peak))  [恒等式]
+│  │     │    微架构诊断视图（2609.12923 式，每个钉死 NCU counter）：
+│  │     ├─ N-3.1.3.1  SM 占用率        sm_occupancy  .?  leaf S-b
+│  │     │  └─ NCU: sm__warps_active.avg.pct_of_peak_sustained_active
+│  │     ├─ N-3.1.3.2  TensorCore 利用率 tensor_util   .?  leaf S-b
+│  │     │  └─ NCU: DCGM_FI_PROF_PIPE_TENSOR_ACTIVE
+│  │     └─ N-3.1.3.3  L2 命中率        l2_hit        .?  leaf S-b  [SHARED→N-3.2.4.2]
+│  │        └─ NCU: lts__t_sector_hit_rate.pct
 │  └─ N-3.2  decode 时间         59.9%                       ★F-A    split
 │     │    = 输出tok × (W + n×KV) / (卡数 × 峰值BW × η_bw × tp_eff)
 │     ├─ N-3.2.1  权重字节       w_bytes       .25           leaf S-a  14/27/54 GB
 │     ├─ N-3.2.2  每流 KV 字节   kv_per_stream .20  B7 2.0x  leaf S-b  ★ 2倍分歧
 │     ├─ N-3.2.3  峰值带宽       bw_peak       .25           leaf S-a
-│     └─ N-3.2.4  有效带宽系数   eta_bw        .30  B3 1.43x leaf S-b
+│     └─ N-3.2.4  有效带宽系数   eta_bw        .30  B3 1.43x split ★F-D
+│        │    = (T_mem-kernel/T_wall) × (kernel 内 HBM bytes/s / B_HBM,peak)  [恒等式]
+│        │    微架构诊断视图（每个钉死 NCU counter）：
+│        ├─ N-3.2.4.1  HBM 带宽利用率  hbm_sol    .?  leaf S-b
+│        │  └─ NCU: dram__bytes.sum.per_second / B_HBM,peak
+│        ├─ N-3.2.4.2  L2 命中率       l2_hit     .?  leaf S-b  [SHARED→N-3.1.3.3]
+│        │  └─ NCU: lts__t_sector_hit_rate.pct；命中率高→HBM 流量低→SOL 低（非性能差）
+│        └─ N-3.2.4.3  launch gap     launch_gap .?  leaf S-b
+│           └─ NCU: Nsight Systems timeline gap（wall time − kernel 时间）
 │     └─ (并发数 n  → 由 N-5 决定, S-c, SHARED)
 │
 ├─ N-4  任务通过率  G_pass [—]        nuisance              .25  B1 1.57x  stopped S-b  ■瓶颈#2
@@ -56,7 +72,7 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
    └─ N-5.3  缓存命中率     cache_hit_rate  nuisance  B8  7.6x       leaf S-b
 ```
 
-**图例**　`.25` SHARE（对父节点的弹性份额）｜`2.2x` BOUND｜`B4` 黑盒编号（见 [`L5`](L5-blackbox.md)）｜`S-a/b/c` 停止依据（见 [`README`](README.md)）｜`★` 本次分解订正的地方
+**图例**　`.25` SHARE（对父节点的弹性份额）｜`2.2x` BOUND｜`B4` 黑盒编号（见 [`L5`](L5-blackbox.md)）｜`S-a/b/c` 停止依据（见 [`README`](README.md)）｜`★F-D` 微架构显式分解订正（2026-11-19，MFU/η_bw 从黑盒 leaf 改 split，见 [`research/mfu-microarch-decomposition.md`](../../../tasks/gpu-gold-tree-completion/research/mfu-microarch-decomposition.md)）｜`★` 本次分解订正的地方
 
 > **停止判据声明（2026-11-26 D 定）**：本树的停止判据是**可测量性收口**，不是纯可分解性。典型：`N-3.2.4 η_bw`（1.43x 经验系数）把 L2 访存、SM 带宽等微架构效应吸收进黑盒——带宽结构上仍可继续分解（显存/L2/SM 多层传输），但本树有意停在"可查表 + 实测拟合"的边界，用系数代替继续分解。这是**有意收口，非不可分解**。
 > **对 judge 的含义**：模型输出若把收口处继续拆到更深的正确结构（如带宽 → 显存带宽 + L2 + SM），**记为加分项，不记为"没拆到"**。加分项 = 超出 gold 深度的正确分解，单独计数，不进 cov 分母。
@@ -66,13 +82,35 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 
 ---
 
-## 三处 `SHARED`
+## 四处 `SHARED`
 
 | 参数 | 出现在 | 符号 | 后果 |
 |---|---|---|---|
 | `gpu_price` | `N-1.1.1`、`N-1.3.2` | 同号 | 真实弹性 0.275，比只看摊销高 17% |
 | `quant` | `N-3.2.1`、`N-5.1`、`N-4` | **前两条降成本，第三条升成本** | W4 不是无条件最优；`ΔG > 0.08` 时输给 W8 |
 | `n` 并发数 | `N-3.2`、`N-5.1`、`N-5.2` | — | 不是自由量，`n = min(n_speed, n_cap)`，S-c |
+| `l2_hit` | `N-3.1.3.3`、`N-3.2.4.2` | 同号 | MFU 和 η_bw 共享同一个 L2 命中率；命中率高→HBM 流量低→η_bw 低（非性能差） |
+
+---
+
+## 候选硬件扩展（★F-D · 2026-11-19）
+
+原候选 4 类（3090 / M2 Ultra / L40S / A100），新增 3 类。数据来源：`knowledgebase/hardware/`（V100 官方页 + TPU 官方文档 + 片上内存系统）。
+
+| 候选 | 峰值算力 (FP16/BF16) | 峰值带宽 | 显存 | 公式适用性 |
+|---|---|---|---|---|
+| V100×8 (SXM2) | 125 TFLOPs/卡 | 900 GB/s/卡 | 32 GB HBM2/卡 | ✅ 完全适用（第一代 Tensor Core，无 TF32/FP8） |
+| TPU v5p×4 (host) | 459 TFLOPs/卡 | 2765 GB/s/卡 | 95 GB HBM/卡 | ⚠️ 部分适用：N-3.1.3.1 SM 占用率无对应概念（TPU 无 SM，用 TensorCore 活跃周期替代） |
+| TPU v5e×8 (host) | 197 TFLOPs/卡 | 800 GB/s/卡 | 16 GB HBM/卡 | ⚠️ 同上；单芯片仅 1 TensorCore |
+| Groq LPU (GroqChip 1) | [待核验] | SRAM 80 TB/s（官方口径） | 230 MB/芯片 SRAM | ❌ 不适用：无 HBM，η_bw 公式（N-3.2.4）失效；纯推理定位，无训练路径 |
+| Cerebras WSE-3 (CS-3) | [待核验] | 片上 SRAM（带宽未公开） | 44 GB/晶圆 SRAM | ❌ 同上；整片晶圆=一个芯片，卡数概念不适用 |
+| SambaNova RDU (SN40L) | [待核验] | 混合 SRAM+HBM2e | 64 MB SRAM/芯片 + HBM2e | ⚠️ 混合架构，η_bw 需拆 SRAM 路径 + HBM 路径两条 |
+
+**关键约束**：
+- TPU 的 N-3.1.3.1（SM 占用率）无对应 NCU counter，需改用 XLA profiler 的 TensorCore 活跃周期 [待核验：XLA profiler 具体指标名]
+- 片上内存系统的 N-5.2 带宽准入下限公式需重写（SRAM 带宽 80 TB/s 远超 HBM，原公式的"带宽瓶颈"假设不成立）
+- V100 是 2017 年规格，无 TF32/FP8，W4/W8 量化路径需确认 cuBLASLt 支持 [待核验]
+- **INT8/INT4 精度路径**：不作为 MFU/η_bw 的独立子节点（物理上精度是选择项，不是 MFU 的因子），通过 `quant` SHARED 参数显式体现——N-3.1.2 峰值算力（FP16→INT8 翻倍，如 V100 125→250 TOPS）+ N-3.2.1 权重字节（W4/W8/W16 = 14/27/54 GB）。INT8/INT4 的影响未被藏进黑盒，而是作为跨节点 SHARED 参数显式可见。
 
 ---
 

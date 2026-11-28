@@ -12,6 +12,8 @@
 leak_check() 每轮输出后执行，命中即 raise LeakError 中止。
 """
 import json
+import prompts  # prompt 单一来源（常量 + 模板函数）
+from prompts import EDGE_TYPE_PROMPT, EDGE_PREDICT_PROMPT
 import math
 import re
 import time
@@ -169,16 +171,7 @@ def judge_necessary_batch(candidates: list[tuple[str, list[str]]],
     for idx, (claim, par_claims) in enumerate(candidates):
         par = "\n".join(f"    - {c}" for c in par_claims[-5:]) or "    （无）"
         items_block += f"[{idx}] claim: {claim}\n    父节点:\n{par}\n\n"
-    prompt = (
-        "你是严格的审稿人。对下面每个编号的研究子问题，判断它相对于【已知】是否引入了新信息。\n"
-        "【新信息的定义】满足至少一条：(a) 出现已知里不存在的物理量/参数/型号/数字；"
-        "(b) 新增一个约束或口径（如新的精度/延迟/温度条件）；(c) 是一个新的可独立检索的事实断言。\n"
-        "如果只是换措辞复述、把已知结论换个说法、或纯定性描述 → 不是新信息。\n\n"
-        f"【已确认事实】\n{confirmed_block}\n\n"
-        f"【待判定节点列表】\n{items_block}\n"
-        f"对每个编号输出一行，共 {len(candidates)} 行，紧凑无空格，格式示例：\"idx\":0,\"necessary\":true\n"
-        "只输出这些行，不要其他文字。"
-    )
+    prompt = prompts.necessity_batch_prompt(confirmed_block, items_block, len(candidates))
     try:
         # E11 (2026-11-12): max_tokens 上限保护——8787 端点（ninfer/qwen3.8-27b）对超大
         # max_tokens 返回 HTTP 400；r9 首轮 20+ 候选 → ~7000 tokens 触发。封顶 4096，
@@ -226,41 +219,6 @@ def judge_necessary(claim: str, parent_claims: list[str], confirmed: list[tuple]
 # ─────────────────────────────────────────────
 # 三边分类 (Decision 24 扩展, idea #43)
 # ─────────────────────────────────────────────
-
-EDGE_TYPE_PROMPT = (
-    "你是结构分析师。判断一个父节点与其子维度之间的组合关系属于以下哪种：\n"
-    "1. cartesian（笛卡尔积）【默认】：子维度独立取值，联合空间 = 各维度取值组合，无交叉约束。\n"
-    "例：GPU 的「架构、显存容量、接口类型」之间。\n"
-    "2. quotient（商/约束）：判定的唯一条件是——父概念的定义本身就是子项的运算结果"
-    "（比值/加权/差值），且父 claim 文本中显式包含运算结构（÷、/、ratio、per unit、每…的…、加权）。"
-    "存在 trade-off——一个分量↑另一个分量↓时最终目标可能不变。"
-    "例：性价比 = 性能 / TCO；能效比 = 吞吐量 / 功耗。\n"
-    "注意：大多数分解边是 cartesian。只有当父概念明确是\"A 与 B 的运算\"时才判 quotient，"
-    "不要因为子项之间存在某种权衡关系就判 quotient——权衡普遍存在，但运算定义稀有。\n"
-    "3. stochastic（随机耦合）：一个共享随机源（如温度采样、量化噪声、batch 组成波动）"
-    "同时驱动多个下游子维度，它们不是独立的也不是运算组合的，而是同一个随机过程的不同投影。"
-    "例：推理稳定性 ← temp 采样 → 输出一致性；量化质量 ← 同一 temp 流 → 精度损失。\n\n"
-    "【父节点】{parent_claim}\n"
-    "【候选子维度】\n{children_block}\n\n"
-    "同时估计：如果删掉这些子维度，回答父节点所代表的问题时的完整性损失有多大？"
-    "（0.0~1.0，即该子项携带的信息量——去掉后父问题的答案缺多少；"
-    "极小概率但影响极大的尾部风险项，即使期望信息量低也要标 high_var=true 并给 ≥0.5 分）\n"
-    "只输出一行 JSON：{{\"edge_type\": \"cartesian|quotient|stochastic\", \"reason\": \"一句话\", \"contribution\": 0.XX, \"high_var\": false}}"
-)
-
-EDGE_PREDICT_PROMPT = (
-    "你是结构分析师。下面是一个待分解的概念。在它被展开之前，先判断它最可能是哪种组合结构：\n"
-    "1. cartesian【默认】：该概念可拆成若干独立维度，各维度取值互不影响（如「GPU 选型」→ 架构/显存/接口）。\n"
-    "2. quotient：判定条件同上——该概念本身是一个运算结果（比值/加权/差值），其定义中显式包含运算结构"
-    "（如「性价比」= 性能÷TCO、「能效比」= 吞吐÷功耗）。这类概念的子维度不能穷举组合，"
-    "只能沿 frontier 列代表性工作点。不要因为概念涉及多个相互影响的因子就判 quotient。\n"
-    "3. stochastic：该概念的核心变异来自一个共享随机源对多个下游维度的同时驱动"
-    "（如「推理稳定性」← temp 采样 → 一致性+精度）。\n\n"
-    "同时估计：这个概念如果被展开，其子维度携带的信息量大概多大？"
-    "（0.0~1.0，即删掉整个该分支后整体研究答案缺多少；极小概率但影响极大的尾部风险项标 high_var=true 并给 ≥0.5 分）\n\n"
-    "【概念】{concept}\n\n"
-    "只输出一行 JSON：{{\"edge_type\": \"cartesian|quotient|stochastic\", \"reason\": \"一句话\", \"contribution\": 0.XX, \"high_var\": false}}"
-)
 
 
 def classify_edge(parent_claim: str, child_claims: list[str],
@@ -460,7 +418,6 @@ class DecompStateMachine:
         self.dropped_redundant = 0
         self.objective: Optional[dict] = None  # Decision 19: 模型自估计终点目标函数（L1 轮产出）
         self.objective_mode: str = "formula"  # #31 消融臂: formula=P1_L1_SKELETON(公式版) / text=P1_L1_TEXT(文字版)
-        self.obj_inject = False  # 修复① (2026-11-26): --obj-inject 开关，L1 objective factors 注入逐层 decompose（默认 OFF）
         self.ckpt_round = 0  # 2026-11-16: resume 时记录 ckpt round（verify-only 批次号基准）
         self._no_ness_streak = 0
         self.network_degraded = False  # E8: 出口探针结果，run() 开头设置
@@ -508,8 +465,7 @@ class DecompStateMachine:
         # 现在存到 self.challenge_log 并随 checkpoint 持久化——质询过程可审计。
         if isinstance(d.get("challenge"), dict):
             self.challenge_log.append({"layer": "L1", "question": self.question[:100], **d["challenge"]})
-        # Decision 19: 模型自估计的终点目标函数——落盘到根节点，默认不进后续 prompt
-        # （--obj-inject 开启时以"维度覆盖检查清单"框架注入逐层 decompose，修复① 2026-11-26）。
+        # Decision 19: 模型自估计的终点目标函数——落盘到根节点，不进后续 prompt。
         # 角色：机器侧对照基准（G9 gold 维度集的免费替代初稿），不是刷分目标。
         objective = d.get("objective")
         if isinstance(objective, dict):
@@ -584,26 +540,10 @@ class DecompStateMachine:
                 "（看 evidence 的来源质量），在子节点 claim 里显式修正错误的一方，"
                 "并在 evidence 栏注明「修正自矛盾检测」。不要回避矛盾、两边都保留。\n")
 
-        # 修复① (2026-11-26): L1 objective factors 注入逐层 decompose。
-        # Decision 19 原意：objective 是机器侧对照基准，不是刷分目标——
-        # 所以措辞框架 = 维度覆盖检查清单，不是"朝这些因素优化"。
-        # 默认 OFF（--obj-inject 开启）；OFF 时本块为空串，prompt 与现状一致。
-        objective_block = ""
-        if getattr(self, "obj_inject", False) and self.objective \
-                and (self.objective.get("factors") or []):
-            _facts = [str(f_)[:60] for f_ in self.objective["factors"][:4]]
-            _comp = str(self.objective.get("composition", ""))[:120]
-            objective_block = (
-                "\n【维度覆盖检查清单（L1 层自估的终点目标维度，仅用于检查覆盖、不是刷分目标）】\n"
-                f"组合：{_comp}\n"
-                + "\n".join(f"- {_f}" for _f in _facts) +
-                "\n展开父节点前检查：该父节点的子维度是否覆盖了上述维度中尚未在树内出现的项？"
-                "\n未覆盖的维度优先展开；已覆盖的不要重复拆。\n")
-
 
         prompt = self._safe_prompt(P1H_INDEX,
             question=self.question,
-            confirmed_block=confirmed_block + (contradiction_block or "") + objective_block,
+            confirmed_block=confirmed_block + (contradiction_block or ""),
             parents_block=parents_block + edge_block,
             start=len(self.nodes) + 1,
         )
@@ -742,26 +682,7 @@ class DecompStateMachine:
 
             # 检查 2-4：正交性、完备性、冗余（LLM 判断）
             child_claims = [c.claim for c in children]
-            prompt = f"""你是一个学术分解质量检查员。检查以下分解是否合格：
-
-父节点：{parent.claim}
-
-子节点（共 {len(children)} 个）：
-""" + "\n".join(f"  - {c}" for c in child_claims) + """
-
-请检查：
-1. 正交性：子节点之间是否正交（不重复、不矛盾）？
-2. 完备性：子节点是否覆盖了父节点的所有关键方面？
-3. 冗余：子节点是否有可压缩成参数/变量的内容（即多个子节点其实是一个参数的不同取值）？
-
-输出 JSON：
-{{
-  "orthogonal": true/false,
-  "complete": true/false,
-  "redundant": true/false,
-  "reason": "简短说明",
-  "suggestions": ["如果有问题，给出具体建议"]
-}}"""
+            prompt = prompts.parent_check_prompt(parent.claim, len(children), child_claims)
             try:
                 resp, _usage = _cll(prompt, max_tokens=500, timeout=60)
                 # 解析 JSON
@@ -882,14 +803,7 @@ class DecompStateMachine:
                 f"节点B {ev['b']}: {ev['b_claim']}\n  evidence: {other.evidence[:200]}\n"
                 f"矛盾描述: {ev['desc']}"
             )
-        prompt = (
-            "一棵研究分解树里两个已核验节点互相矛盾。请裁决：基于双方 evidence 的来源质量"
-            "（一手数据 > 转述 > 无来源），哪个节点的数值/定义更可信？\n\n"
-            + "\n---\n".join(blocks) +
-            f"\n\n当前需要修正的节点是 {node.id}: {node.claim}\n"
-            '输出 JSON：{"keep": "A"或"B", "corrected_claim": "修正后本节点应表述的内容（带具体数值）", '
-            '"search_query": "用于重新检索验证修正值的一句话检索词（英文优先，arXiv 友好）"}'
-        )
+        prompt = prompts.contradiction_adjudication_prompt(blocks, node.id, node.claim)
         out, _ = _cll(prompt, max_tokens=1500, temperature=0.0, retries=2)
         d = _extract_json(out or "") or {}
         corrected = str(d.get("corrected_claim") or "").strip()
@@ -918,13 +832,7 @@ class DecompStateMachine:
     def _rework_angle(self, node: "NodeRecord") -> bool:
         """D34: 换角度重拆——LLM 给 2 个改写检索词（不同角度/英文化），逐个重试。"""
         from ablation_harness import call_llm as _cll
-        prompt = (
-            "一个事实节点核验失败（来源不支持或与来源冲突）。请给出 2 个【不同检索角度】的改写检索词，"
-            "用于重新检索验证它。要求：① 至少一个用英文（arXiv 通道友好）；② 角度要不同"
-            "（如：直接查数值 vs 查定义/公式 vs 查权威出处）；③ 每个 ≤15 词。\n"
-            f"原节点: {node.claim}\n失败证据: {node.evidence[:150]}\n"
-            '输出 JSON：{"queries": ["...", "..."]}'
-        )
+        prompt = prompts.rework_angle_prompt(node.claim, node.evidence[:150])
         out, _ = _cll(prompt, max_tokens=800, temperature=0.3, retries=2)
         d = _extract_json(out or "") or {}
         queries = [str(q).strip() for q in (d.get("queries") or []) if str(q).strip()]
@@ -960,12 +868,7 @@ class DecompStateMachine:
         # 控制成本：每轮最多扫最近 30 个 verified 节点
         sample = ver[-30:]
         block = "\n".join(f"{n.id}: {n.claim[:120]}" for n in sample)
-        prompt = (
-            "下面是一棵研究分解树里已核验的事实节点。请检查其中是否存在【互相矛盾】的数值或定义"
-            "（同一物理量/参数在不同节点给出冲突的值，或两个节点的结论逻辑上不能同时成立）。\n"
-            "注意：口径不同不算矛盾（如 prefill 吞吐 vs decode 吞吐）；同一量的单位换算等价也不算。\n"
-            "只报真矛盾，没有就返回空列表。\n\n" + block +
-            '\n输出 JSON：{"contradictions": [{"a": "Nxx", "b": "Nyy", "desc": "一句话说明哪里矛盾"}]}')
+        prompt = prompts.contradiction_scan_prompt(block)
         try:
             out, _ = _cll(prompt, max_tokens=2000, temperature=0.0, retries=2)
         except Exception:
@@ -1011,7 +914,9 @@ class DecompStateMachine:
         每个父节点文件夹 = 一个索引，打开就能看到所有子节点。
         原子写：meta.json 先写 tmp 再 os.replace。"""
         import os
-        ckpt_dir = "checkpoints"
+        # 2026-11-23: SM_CKPT_DIR 环境变量可重定向 checkpoint 输出目录 (默认 checkpoints, 行为不变)。
+        # 动机: 去脚手架实验等并行 run 不能覆盖原始 sm-{qid}-r1 数据 (15:53 事故: smoke 覆盖 39 个已跟踪文件, git 恢复)。
+        ckpt_dir = os.environ.get("SM_CKPT_DIR", "checkpoints")
         base = os.path.join(ckpt_dir, f"sm-{self.qid}-r{rnd}")
         os.makedirs(base, exist_ok=True)
 
@@ -1059,7 +964,11 @@ class DecompStateMachine:
             return num
 
         level_ids = {}  # node_id -> "1.1.3"
+        _visited = set()  # 环检测：防止 parent_ids 有环导致无限递归
         def assign_level_ids(node_id, prefix):
+            if node_id in _visited:
+                return  # 检测到环，跳过
+            _visited.add(node_id)
             level_ids[node_id] = prefix
             kids = sorted(children.get(node_id, []), key=sort_key)
             for i, kid in enumerate(kids, 1):
@@ -1069,7 +978,11 @@ class DecompStateMachine:
             assign_level_ids(root_id, str(i))
 
         # 递归写树（用层级编号做目录名）
+        _write_visited = set()  # 环检测：同 assign_level_ids
         def write_node_tree(node_id, current_dir):
+            if node_id in _write_visited or node_id not in level_ids:
+                return  # 环或环检测时跳过的节点，不写
+            _write_visited.add(node_id)
             node = node_map[node_id]
             dir_name = level_ids[node_id]  # "1", "1.1", "1.1.3"
             node_dir = os.path.join(current_dir, dir_name)
@@ -1164,6 +1077,14 @@ class DecompStateMachine:
                 return meta, nodes
         else:
             # 旧格式：单文件
+            # 2026-11-19 诊断员修复：路径不存在时显式报错（原 json.load 直接抛
+            # FileNotFoundError，调用方拿不到"哪个文件丢了"的上下文；r04/r05 事故
+            # 里 driver 传相对路径被 chdir 后双重前缀，3 次 resume 全浪费）。
+            if not os.path.exists(path):
+                raise FileNotFoundError(
+                    f"checkpoint 不存在: {path}（cwd={os.getcwd()}）——"
+                    f"检查 driver 是否传了相对路径（SM 入口 os.chdir 到 stage-ablation/）"
+                )
             d = json.load(open(path))
             return d, d.get("nodes", [])
 
@@ -1386,14 +1307,7 @@ class DecompStateMachine:
                     pair_block = "\n".join(
                         f"[{k}] A={siblings[pi].claim[:100]} B={siblings[pj].claim[:100]}"
                         for k, (pi, pj, _ov) in enumerate(pairs))
-                    ortho_prompt = (
-                        "你是严格审稿人。对下面每对研究子节点，判断 B 能否从 A 推出"
-                        "（即 B 的信息是否已包含在 A 中，或 B 只是 A 的换措辞/特例）。"
-                        "能推出 → B 是冗余的。\n\n"
-                        f"{pair_block}\n\n"
-                        f"对每对输出一行，共 {len(pairs)} 行，紧凑格式：\"pair\":0,\"redundant\":true\n"
-                        "只输出这些行。"
-                    )
+                    ortho_prompt = prompts.ortho_pair_prompt(pair_block, len(pairs))
                     try:
                         mtok = min(200 * len(pairs) + 200, 4096)
                         out, _ = call_llm(ortho_prompt, max_tokens=mtok, temperature=0.0, retries=2)
@@ -1476,6 +1390,20 @@ class DecompStateMachine:
                 else:
                     self.dropped_redundant += 1
             deduped = necessary_nodes
+
+            # ── 硬预算钳制 (2026-11-23): max_nodes 逐轮强制 ──
+            # 原 max_nodes 只在 route_after_checkpoint (轮后) 检查, 单轮 decompose 能
+            # 一次性 extend 一批节点 → realized 节点数跨档重叠, 预算轴不干净 (K7 15-run
+            # 的 50/100/150/300/719 档 realized 数互相渗透)。这里在 extend 前截断本轮
+            # 新增, 保证 len(nodes) 永不超 max_nodes。remaining<=0 → 本轮不加节点。
+            _remaining = self.cfg.max_nodes - len(self.nodes)
+            if len(deduped) > _remaining:
+                if _remaining > 0:
+                    print(f"  [SM] budget-clamp: 保留 {_remaining}/{len(deduped)} 个节点 (max_nodes={self.cfg.max_nodes} 硬顶)", flush=True)
+                    deduped = deduped[:_remaining]
+                else:
+                    print(f"  [SM] budget-hit: max_nodes={self.cfg.max_nodes} 已达 — 本轮不加节点", flush=True)
+                    deduped = []
             self.nodes.extend(deduped)
 
             # ── J_decomp: 边际信息增益（记录用）──
@@ -1596,7 +1524,14 @@ class DecompStateMachine:
 # 用法：CLI 加 --synth；不加则行为与旧版完全一致（向后兼容）。
 
 def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
-    """节点树 → 分段综合 → merge → judge + depth。返回 {answer, judge, coverage, depth}。"""
+    """节点树 → 分段综合 → merge → judge + depth。返回 {answer, judge, coverage, depth}。
+
+    2026-11-21: SM_SYNTH_FULL=1 放开压缩（D 指令"放开然后完整跑"）：
+    段截断 12000→不截断、每层 max_tokens 4000→8000、merge 8000→16000。
+    默认值不变（不影响在跑的 matched 批语义；进程启动时已加载旧代码）。
+    """
+    import os as _os
+    _FULL = _os.environ.get("SM_SYNTH_FULL", "") == "1"
     from collections import defaultdict
     from s5_pipeline import _perturb
     by_lv = defaultdict(list)
@@ -1612,44 +1547,57 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
         # 尾部多为检索来源列表和重复性节点。旧逻辑 seg[:6000] 保头，
         # 但 L4 有 97 节点 24K chars，截断后丢失的恰是后半段的
         # roofline/故障损耗/利用率等关键公式节点。改为保头+保尾。
-        if len(seg) > 12000:
+        # 2026-11-21: SM_SYNTH_FULL=1 时不截断（完整跑）。
+        if not _FULL and len(seg) > 12000:
             head = seg[:8000]
             tail = seg[-4000:]
             seg = head + "\n[...中间省略...]\n" + tail
+        # 2026-11-21: 解禁 prompt 只在 FULL 模式生效（默认路径保持原语义，
+        # 4000 token 帽下解禁指令会自相矛盾）。
+        _unlock = ""
+        if _FULL:
+            _unlock = (f"【解禁声明——请覆盖你的默认行为】"
+                       f"你的训练可能让你倾向于简洁回答，但这次任务要求完整，请覆盖那个倾向。"
+                       f"你的回答可以很长（预计 5000-50000 字），这是正常的，不需要担心长度。"
+                       f"不要压缩、不要总结、不要省略任何数值、公式或推导步骤。"
+                       f"如果某个推导链有 N 步，你必须写 N 步，不能跳步。"
+                       f"如果事实中有隐含的推导步骤，也要显式写出来。"
+                       f"深层推导（如关键交叉点/临界值的计算）的信息增益在决策场景下被放大，必须完整保留。")
         p = (f"你是研究员。基于下面第 {lv} 层的已核验事实，回答原问题中该层涉及的部分。"
-             f"只写结论+数值/公式，每条标来源条目 id，不要重复其他层的内容。"
-             f"【关键】上面列出的每一个公式（如 TCO 公式、roofline 公式、KV Cache 计算、"
-             f"故障损耗项、利用率分解等），必须在你的回答中完整保留并代入具体数值，"
+             f"{_unlock}"
+             f"完整保留推导链+数值/公式（不要只给结论）：每个公式必须展示代入过程和具体数值，"
+             f"每个数值结论必须能追溯到它由哪些子事实算出来。每条标来源条目 id，不要重复其他层的内容。"
+             f"【关键】上面列出的每一个公式（如本题域内的关键公式与数值链），"
+             f"必须在你的回答中完整保留并代入具体数值，"
              f"不得省略或仅定性提及。如果某条事实给出了完整公式，你的回答必须展示该公式。"
-             f"如果不同事实之间存在矛盾（如不同 head_dim 取值），取多数一致的值并注明分歧。\n"
-             f"【口径分离硬约束】凡涉及失效/老化/时间量级的表述，必须区分并分别报告两个量纲："
-             f"(a) dwell 驻留时长——对象在缓存/系统中停留多久（如 T_res）；"
-             f"(b) 更新/失效间隔——内容多久后被替换或失效（如 1/u）。"
-             f"禁止把二者混用同一量纲或互相替代；若树中存在两种口径的节点，"
-             f"综合时分别引用并注明各自量纲，不得用其一覆盖另一。\n\n"
+             f"如果不同事实之间存在矛盾（如同一参数在不同节点的取值），取多数一致的值并注明分歧。\n\n"
              f"【问题】\n{question}\n\n【第 {lv} 层事实】\n{seg}") + _perturb()
         t0 = time.time()
-        out_l, _ = call_llm(p, max_tokens=4000, temperature=0.7, top_p=0.95, retries=3)
+        # 2026-11-21: token 帽按节点数缩放——树往下变宽(6→28→83→220)，
+        # 固定帽会让深层每节点预算递减(36 tok/节点)。FULL 模式给足空间。
+        _per_lv_tok = (min(60000, max(8000, len(by_lv[lv]) * 250)) if _FULL else 4000)
+        out_l, _ = call_llm(p, max_tokens=_per_lv_tok, temperature=0.7, top_p=0.95, retries=3)
         parts.append(f"=== 第 {lv} 层 ===\n{out_l or '(空)'}")
         print(f"  [SM] synth {lv}: {len(by_lv[lv])} 节点, out={len(out_l or '')}c, {time.time()-t0:.0f}s", flush=True)
-    merge_p = (f"你是研究员。下面是同一道问题按目录树分层得到的各层结论摘要。"
-               f"请把它们合并成一份完整最终答案：覆盖问题全部子问，保留所有具体数值/公式/排序，"
-               f"消除层间重复，最后给一个明确的推荐结论。"
+    _merge_unlock = ""
+    if _FULL:
+        _merge_unlock = (f"【解禁声明——请覆盖你的默认行为】你的训练可能让你倾向于简洁回答，"
+                         f"但这次任务要求完整合并，请覆盖那个倾向。你的回答可以很长（预计 15000-60000 字），"
+                         f"这是正常的，不需要担心长度。不要压缩各层的推导链，不要省略数值和公式代入过程。")
+    merge_p = (f"你是研究员。下面是同一道问题按目录树分层得到的各层完整推导（含公式代入过程和数值链）。"
+               f"{_merge_unlock}"
+               f"请把它们合并成一份完整最终答案：覆盖问题全部子问，保留所有具体数值/公式/排序/推导链，"
+               f"消除层间重复（重复的数值/公式只保留一次，但推导步骤不删），最后给一个明确的推荐结论。"
                f"规则：问题问「最多/上限/提升多少/打几折」时，必须显式列出限制因素并给出其定量影响"
-               f"（如频率表老化、热度漂移、容量覆盖不足），不能只讲优势不讲上限；"
+               f"（如本题域内的主要限制因素），不能只讲优势不讲上限；"
                f"比较策略时，每个策略都要给出适用限制；涉及更新/失效/折扣的，给出推导公式和代入过程。"
-               f"【关键】上面各层摘要中出现的每一个公式、数值、参数（如 TCO 公式、roofline 公式、"
-               f"KV Cache 计算、故障损耗项、利用率分解、临界阈值等），必须在最终答案中显式保留并代入具体数值，"
+               f"【关键】上面各层摘要中出现的每一个公式、数值、参数（如本题域内的关键公式、数值与参数），"
+               f"必须在最终答案中显式保留并代入具体数值，"
                f"不得省略或仅定性提及。如果某层给出了完整公式，最终答案必须展示该公式及其代入过程。"
-               f"如果各层之间存在矛盾（如不同 head_dim 取值），取多数一致的值并注明分歧。\n"
-               f"【口径分离硬约束】凡涉及失效/老化/时间量级的表述，必须区分并分别报告两个量纲："
-               f"(a) dwell 驻留时长——对象在缓存/系统中停留多久（如 T_res）；"
-               f"(b) 更新/失效间隔——内容多久后被替换或失效（如 1/u）。"
-               f"禁止把二者混用同一量纲或互相替代；若各层摘要中存在两种口径的结论，"
-               f"综合时分别引用并注明各自量纲，不得用其一覆盖另一。\n\n【问题】\n{question}\n\n"
+               f"如果各层之间存在矛盾（如同一参数在不同节点的取值），取多数一致的值并注明分歧。\n\n【问题】\n{question}\n\n"
                + "\n\n".join(parts)) + _perturb()
     t0 = time.time()
-    answer, _ = call_llm(merge_p, max_tokens=8000, temperature=0.7, top_p=0.95, retries=3)
+    answer, _ = call_llm(merge_p, max_tokens=(48000 if _FULL else 8000), temperature=0.7, top_p=0.95, retries=3)
     print(f"  [SM] synth merge: out={len(answer or '')}c, {time.time()-t0:.0f}s", flush=True)
     # judge（gate 指标：GOLD 要点逐条 0/1 → coverage）
     from s8b_pilot import judge
@@ -1672,6 +1620,22 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
 if __name__ == "__main__":
     import os
     import sys
+    # 2026-11-20: 日志时间戳（卡死诊断：区分"长 LLM 调用"与"真卡死"——
+    # 无时间戳时"37 分钟无输出"无法判断，只能 sample 抓栈。包一层 print
+    # 单点覆盖全模块 46 处日志，不逐处改。）
+    import builtins as _bi
+    import time as _t
+    _orig_print = _bi.print
+    def _ts_print(*a, **k):
+        k.setdefault("flush", True)
+        _orig_print(_t.strftime("%H:%M:%S"), *a, **k)
+    _bi.print = _ts_print
+    # 2026-11-20: 卡死诊断——SIGUSR1 dump 全线程 Python 栈到 stderr（免 root，
+    # py-spy 在 macOS 要 root 抓不了；watchdog kill 前先发 SIGUSR1）。
+    import faulthandler as _fh
+    import signal as _sig
+    _fh.register(_sig.SIGUSR1, file=sys.stderr, all_threads=True)
+    print("[T53 SM] faulthandler SIGUSR1 registered (stale-dump capable)", flush=True)
     from s5_pipeline import QUESTIONS
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     flags = [a for a in sys.argv[1:] if a.startswith("--")]
@@ -1725,12 +1689,33 @@ if __name__ == "__main__":
     # ckpt/final json 落 stage-ablation/（与 gpu run 同目录），不再依赖进程 cwd。
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     sm = DecompStateMachine(q, qid=qid)
+    # --anchor-file PATH: 意图锚点探针 (OBJHACK H1 机制升级, 2026-11-27)。
+    # 把锚点文本追加到 sm.question → 每轮 prompt 可见 (L1 + 下游分解/verify 都用 self.question)。
+    # 关键: sm 已用原题 q 构造, self.entities 基于原题 (不含锚点) → 锚点不污染 leak_check。
+    # 锚点须与题目实体零重叠 (登记前已核), 否则会触发 LEAK 误杀。
+    anchor_file = None
+    for k, v in enumerate(_raw):
+        if v == "--anchor-file" and k + 1 < len(_raw):
+            anchor_file = _raw[k+1]
+        elif v.startswith("--anchor-file="):
+            anchor_file = v.split("=", 1)[1]
+    if anchor_file:
+        _anchor = open(anchor_file).read().strip()
+        sm.question = q + "\n\n【意图锚点 · 验收 gate 列表(分解须逐条覆盖)】\n" + _anchor
+        print(f"[T53 SM] anchor injected: {len(_anchor)} chars from {anchor_file}", flush=True)
     # --max-nodes N: 覆盖硬顶（resume 时 ckpt 节点数可能已超默认 150）
     for k, v in enumerate(_raw):
         if v == "--max-nodes" and k + 1 < len(_raw):
             sm.cfg.max_nodes = int(_raw[k+1])
         elif v.startswith("--max-nodes="):
             sm.cfg.max_nodes = int(v.split("=", 1)[1])
+    # --max-depth N: 覆盖层级深度上限（2026-11-21: resume 续拆 L5+ 用；
+    # 默认 4 < gold 树深度 5，结构上产不出 L5 节点）
+    for k, v in enumerate(_raw):
+        if v == "--max-depth" and k + 1 < len(_raw):
+            sm.cfg.max_depth = int(_raw[k+1])
+        elif v.startswith("--max-depth="):
+            sm.cfg.max_depth = int(v.split("=", 1)[1])
     # --beta N: 覆盖冗余惩罚系数（消融臂：β=0 = 纯 S_α 无冗余惩罚，复现 v13 时代行为）
     for k, v in enumerate(_raw):
         if v == "--beta" and k + 1 < len(_raw):
@@ -1738,9 +1723,6 @@ if __name__ == "__main__":
         elif v.startswith("--beta="):
             sm.cfg.redundancy_penalty_beta = float(v.split("=", 1)[1])
     verify_only = "--verify-only" in flags
-    # 修复① (2026-11-26): --obj-inject 开关（默认 OFF）——L1 objective factors
-    # 以"维度覆盖检查清单"框架注入逐层 decompose prompt（治 nat b 型维度盲区）。
-    sm.obj_inject = "--obj-inject" in flags
     obj_mode_flag = next((f.split("=", 1)[1] for f in flags if f.startswith("--obj-mode=")), "formula")
     sm.objective_mode = obj_mode_flag  # #31 消融臂: formula(默认) / text
     if resume_from:
@@ -1769,6 +1751,10 @@ if __name__ == "__main__":
         # 批次 ckpt（sm-{qid}-r{round+k}.json，round = base + 批号），取最大 k 作为续跑起点。
         import glob as _glob
         _base = int(meta.get("round", 0) or 0)
+        # 2026-11-19 fix: resume 后无条件设 ckpt_round = _base。
+        # 旧逻辑只在 _max_k > 0 分支里设，导致 resume r3 后 ckpt_round 仍为 0，
+        # verify-only 批次号从 1 起算 → 落盘 sm-gpu-r1/ r2/ 覆盖旧树形目录。
+        sm.ckpt_round = _base
         _max_k = 0
         # 兼容新旧格式：旧格式 glob *.json，新格式 glob 目录
         for _p in _glob.glob(f"checkpoints/sm-{qid}-r*"):
@@ -1839,6 +1825,10 @@ if __name__ == "__main__":
                 "rework_events": sm.rework_events,
                 "objective_mode": getattr(sm, "objective_mode", "formula"),  # #31 消融臂
                 "contradiction_events": getattr(sm, "contradiction_events", []),
+                # 2026-11-19 诊断员补：challenge_log 此前漏存（正常 _save_checkpoint 有，
+                # FATAL 路径没有）→ resume 时 sm.challenge_log 被 meta.get 重置为 []，
+                # 崩溃前的 L1 质询审计记录丢失。
+                "challenge_log": getattr(sm, "challenge_log", []),
             }, f, ensure_ascii=False, indent=2)
         print(f"[T53 SM] Checkpoint saved → {ck_path} (use --resume {ck_path})", flush=True)
         _sys.exit(1)
