@@ -25,7 +25,9 @@
 - ① 根仓 346 D：projects/理论物理/时钟与引力波响应/GW_ORF_研究项目/ 整树删除未 staged，疑归档搬迁漏 commit（与「_旧_归档」仓并存）
   - **核验 DONE 11-29（blob 级）：346/346 内容全在独立仓「时钟与引力波响应」的 git 历史里（新仓 848 blob 全量比对命中 346），旧归档仓 0 命中 = 搬迁到新仓而非旧归档仓。数据零丢失，性质=归档搬迁完成待 commit 删除。D 确认后 `git rm --cached` 整树 + commit 即销账。**
 - ② d1-gpt-researcher 120 M：vendor 第三方库代码 198+/54-，疑 pip 升级产物（若是→还原或单独 commit）
+  - **核验 DONE 11-29：198 行 added 全是 `from __future__ import annotations`，54 行 removed 全是 match/case（Py3.10+ 语法）= 版本兼容性升级特征（新 vendor 版本 backport future import + 替换 match/case）。非人为逻辑改动。处置二选一：`git checkout -- .` 还原 / 单独 commit 锁定新版，待 D 定。**
 - ③ 时钟与引力波响应 DU：arxiv-submission/README.md unmerged 冲突态，需人工解（HEAD 侧 ff2419e arXiv pack 提交）
 - ④ 旧归档仓 325 D：删除量大无对应新增，需 D 确认是否有意
+  - **核验 DONE 11-29：325 D 全在该仓自己 git HEAD 里（工作树删除未 commit，`git checkout` 可恢复，数据零丢失）；与根仓 346 D 零交集（不同批次文件）。文件为 Iteration 过程稿（01-clarification/Iteration6-7 类），仓名「_旧_归档_20260818」。待 D 确认：删=commit / 不删=restore。**
 - ⑤ bh-mass-spectrum 2 代码文件：empirical_catalog.py + test，diff 数行，与 3930fe4 功能相关未随 commit
 - 状态：待 D 逐项拍板（均未 commit，现状冻结无数据丢失）
