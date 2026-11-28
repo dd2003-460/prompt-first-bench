@@ -274,7 +274,15 @@ research-agi-budget（D 硬件条件下，预算控制 AI 在 Pareto 边界上�
 **协调冲突（本轮）**：nodepth 批被另一会话越序并发启动（违反 vLLM 不并发前提），已 kill + relay log 留痕（K7 报告有记录）。
 
 ## T-REPAIR-1 repair loop 实验（2026-11-24 22:40 设计）
-- **状态**：🚀 已 arm（11-25 10:50, PID 15606 proc_51a33a51c46b），Gate 等 post-pilot 队列 PID 1892 退出 + vLLM 就绪后自动串跑 4 臂
+- **状态**：✅ 12-run 完成 + 终判落盘（11-25 22:21 分析 json 落盘, 11-28 Lead 终判）
+- **终判（2026-11-28, 判断-Lead, 数据=t-repair1-analysis.json @ modules/B-pipeline-ablation/data/t-repair1/）**：
+  - 节点级修复率: baseline 5.18% / fixA 3.42% / fixAB 1.61% / fixB 5.56%。
+  - **实质结论: 两个 fix 都没带来有意义提升, A+B 次可加(subadditive, 1.61% < max(A,B)=5.56%, 反而低于任一单 fix)**。fixB 名义 +0.37pp 但 TOST 等效于 baseline(不显著); fixA 直接降。
+  - **机械判别未干净触发**: prereg 规则"A、B 都不升→瓶颈在 fixer 能力"要求 both_not_up=true, 实际 both_not_up=false(B_up 技术性为真)。但 B_up 是 TOST 等效的假阳性, 实质=两 fix 均无净增益。
+  - **对 goal 的含义**: repair 杠杆(workshop §5 implication-1 标为"唯一还开着的高杠杆 3.7%")在当前两 fix 设计下**不成立**——directed 可达(Fix-A)解决了路由缺陷(中期指纹 n=2 已确认 directed>0), 但节点级净效应未兑现; re-entry(Fix-B)无效。瓶颈指向 **fixer 改写能力 / contradiction 证据质量**(prereg 预判方向), 非路由可达性。
+  - **caveat(继承分析 json)**: ①P-A 主判别 Q6 域分母=0 不可直接测, 正式测需 gpu 域补 4 臂(follow-up); ②fixA/fixB rep 间 spread 超池化 CI 一半, 节点级 bootstrap 低估不确定性, TOST/显著性读法降权, 以 rep 级方向一致性为准(方向: A 不升, B 不升, AB 降)。
+  - **下一步(不阻塞主线)**: 若要继续挖 repair, 方向=修 fixer 改写质量(非再加路由/re-entry 变体); 否则 repair 杠杆关闭, 资源转 ⑤ AGI 实验本体。
+- **（原）状态**：🚀 已 arm（11-25 10:50, PID 15606 proc_51a33a51c46b），Gate 等 post-pilot 队列 PID 1892 退出 + vLLM 就绪后自动串跑 4 臂
 - **设计**：（2×2 析因 Fix-A directed可达 × Fix-B re-entry, budget=300 Q6, n=3/臂, 预测 P-A/P-B/P-A+B）
 - **依据**：workshop §5 implication-1（repair 是唯一还开着的高杠杆, 当前 3.7%）
 - **执行器**：t-repair1-4arm.sh（commit 71c3c5358+481fb91c7）——序列 baseline→A→A+B→B（每步 commit 留痕, 审计链 H0(0,0)→H_A(1,0)→H_AB(1,1)→H_B(0,1)→restore(0,0)）；每臂独立 SM_CKPT_DIR 防陈旧子树；同 SM_SEED=42；marker 校验 + py_compile 门禁 + 失败即中止；收尾 restore-commit 保审计链线性。临时 repo 干跑验证：终态 SM 逐字节还原（md5 44f6c4b5）。
