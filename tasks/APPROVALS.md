@@ -14,3 +14,9 @@
 - 内容：新增 stage_gate/mechanisms/{registry.json,check.py} + gate 推进前活性检查 + project-tidy 巡检接线
 - 性质：新增模块（不改现有 hook 行为），回滚点=改动前 stage-gate HEAD
 - 状态：按 T1/T4 先例执行（新增模块可逆，git revert 可回滚），改完告知 D
+
+## [2026-11-24] #53 paper.md 投 arXiv（红线：对外发布 + D 账号）
+- 内容：#53 paper 已可投稿（8 节 3111 词，数字独立复算全过，3 防御加固）
+- 来源：#53 cross-gradient 收口
+- 红线：对外发布 + 用 D 的 arXiv 账号，需 D 明确"投"才执行
+- 状态：待 D 批准（merge 2026-11-28 采 main 侧时丢失，2026-11-29 从 thinkmech 侧 69738a3ea 恢复）
