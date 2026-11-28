@@ -19,11 +19,10 @@
 - **Subject**：Physical Sciences and Mathematics / Computer Sciences / Other Computer Sciences
 - **Assertions**：COI=No, Public Data=Not Applicable, Prereg=Not Applicable
 
-## ⚠️ 待办：AI 披露未进论文
-提交用的 paper-tmlr.pdf（匿名版）**不含 AI 协助披露段**。ECSarXiv 表单无专门 AI 声明字段，披露必须落在论文正文。
-- 拟披露文案：*"This work was assisted by AI in drafting and computational analysis. Direction, content decisions, and final approval are the author's."*
-- 动作：moderation 期间或通过后，用 OSF 的 Edit/Update 更新 PDF（补披露段），或等正式投稿渠道时补。
-- 学术诚信红线：AI 披露不能漏，这是 D 明确要求的。
+## ✅ AI 披露已补（2026-11-29）
+paper-tmlr.tex 末尾加 `\section*{AI Assistance Disclosure}`，重编译 PDF（MD5 37e495cec8f18a352600feefc8e157f0，commit 267e8f93c）。
+- 披露文案：*"This work was assisted by AI in drafting and computational analysis. Direction, content decisions, and final approval are the author's."*
+- **注意**：OSF 上当前挂的 v1 仍是无披露的旧 PDF（d5205ae6...）。moderation 过后用 OSF Update 把 37e495ce 版传上去，或批准前若允许编辑直接替换。
 
 ## 账号
 - OSF 账号：xyifeng81@gmail.com（已激活，经密码重置流程）
