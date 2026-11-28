@@ -35,3 +35,8 @@
 - **不 push。不重跑任何 run。不碰 quarantine-20261127/。不修改 12 个 run 原始文件。**
 - 预期结果大概率是「cov 轴无效」（negative_control 已示分布重叠），但必须走完 prereg 流程落盘，不许跳过直接宣布——判决的可防御性靠流程留痕。
 - 卡住 >2 轮 → 写 `tasks/T53-bus/budget-q9-recalib/cc-to-lead.md` 说明卡点，不要硬猜。
+
+## 后续决策（2026-11-29 01:00, Lead 拍板）
+**不换 cov 仪器，先扩预算下界**。理由: 条件 2 (B*=50 落 [100,719] 外) 卡在 inst 轴自身, 换 cov 仪器救不了总判决; 扩下界是唯一新信息源 (单调贯穿全域 vs 真拐点在低预算端)。
+**执行**: `experiments/stage-ablation/q9_lower_bound_queue.sh` (10/20/30 × 3 rep, 继承 v2 队列幂等/独立ckpt/mtime防STALE, 路径改 main worktree), Hermes 后台追踪 proc_0b08a426f23c, 完成通知。
+**跑完后**: 并入 analysis 重算 inst 全 7 档曲线 + B* 位置 → 若 10 档仍单调升 → 「预算单调控制细节深度」全域成立, 收口; 若 10/20 出现饱和/回落 → 真拐点定位, 机制形状细化。
