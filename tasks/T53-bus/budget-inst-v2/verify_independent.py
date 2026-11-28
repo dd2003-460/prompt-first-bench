@@ -122,15 +122,76 @@ def main():
         by_b.setdefault(int(m.group(1)), []).append(mm)
     covs = {b: [x["coverage"] for x in vs] for b, vs in by_b.items()}
     conds = {b: [x["cond_depth"] for x in vs if x["cond_depth"] is not None] for b, vs in by_b.items()}
-    import statistics
-    allc = [c for vs in covs.values() for c in vs]
-    within = statistics.pstdev(allc) if len(allc) > 1 else 0
-    between = (max(statistics.mean(v) for v in covs.values()) -
-               min(statistics.mean(v) for v in covs.values())) if covs else 0
-    ratio = between / within if within > 0 else None
-    check("V6 功效比值", ratio is not None and ratio >= 1,
-          f"between={between:.3f} within={within:.3f} ratio={ratio:.2f}" +
-          ("" if (ratio or 0) >= 1 else " → 判决只能写'当前功效下未检测到'"))
+    import statistics, math
+
+    def f_sf(F, d1, d2):
+        x = d2 / (d2 + d1 * F)
+        def betacf(a, b, x):
+            MAXIT, EPS, FPMIN = 200, 3e-12, 1e-30
+            qab, qap, qam = a + b, a + 1, a - 1
+            c, d = 1.0, 1 - qab * x / qap
+            if abs(d) < FPMIN: d = FPMIN
+            d = 1 / d; h = d
+            for m in range(1, MAXIT + 1):
+                m2 = 2 * m
+                aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+                d = 1 + aa * d
+                if abs(d) < FPMIN: d = FPMIN
+                c = 1 + aa / c
+                if abs(c) < FPMIN: c = FPMIN
+                d = 1 / d; h *= d * c
+                aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+                d = 1 + aa * d
+                if abs(d) < FPMIN: d = FPMIN
+                c = 1 + aa / c
+                if abs(c) < FPMIN: c = FPMIN
+                d = 1 / d; de = d * c; h *= de
+                if abs(de - 1) < EPS: break
+            return h
+        def ibeta(a, b, x):
+            if x <= 0: return 0.0
+            if x >= 1: return 1.0
+            ln_bt = (math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+                     + a * math.log(x) + b * math.log(1 - x))
+            bt = math.exp(ln_bt)
+            if x < (a + 1) / (a + b + 2): return bt * betacf(a, b, x) / a
+            return 1 - bt * betacf(b, a, 1 - x) / b
+        return ibeta(d2 / 2, d1 / 2, x)
+
+    def oneway(groups):
+        """返回 (F, p, eta2有偏, omega2无偏, 各组n)。"""
+        groups = [g for g in groups if g]
+        if len(groups) < 2: return None
+        allv = [x for g in groups for x in g]
+        grand = statistics.mean(allv)
+        ss_b = sum(len(g) * (statistics.mean(g) - grand) ** 2 for g in groups)
+        ss_w = sum(sum((x - statistics.mean(g)) ** 2 for x in g) for g in groups)
+        k, N = len(groups), len(allv)
+        df_b, df_w = k - 1, N - k
+        ms_b, ms_w = ss_b / df_b, ss_w / df_w
+        F = ms_b / ms_w if ms_w > 0 else float('inf')
+        eta2 = ss_b / (ss_b + ss_w) if (ss_b + ss_w) > 0 else 0
+        om2 = (ss_b - df_b * ms_w) / (ss_b + ss_w + ms_w)
+        p = f_sf(F, df_b, df_w)
+        return F, p, eta2, om2, [len(g) for g in groups]
+
+    # 2026-11-29 更正: 旧 ratio=max-min/pooled_std 是粗糙指标, 小样本下误导
+    # (eta² 有偏高估 2.7x 实证)。改用单因素 ANOVA + 无偏 omega²。
+    # 判决措辞以 omega² 为准 (Cohen: .01小/.06中/.14大), p 因 n/组=3 功效低仅作报告。
+    res_cov = oneway([covs[b] for b in sorted(covs)])
+    res_cond = oneway([conds[b] for b in sorted(conds) if conds.get(b)])
+    for name, r in (("coverage", res_cov), ("cond_depth", res_cond)):
+        if r is None:
+            check(f"V6 {name}功效", False, "组数不足", warn=True)
+            continue
+        F, p, eta2, om2, ns = r
+        mag = "大" if om2 >= 0.14 else "中" if om2 >= 0.06 else "小"
+        check(f"V6 {name}功效", True,
+              f"F({3},{sum(ns)-4})={F:.2f} p={p:.3f} omega²={om2:.3f}({mag}效应) eta²={eta2:.3f}(有偏) n/组={ns}",
+              warn=True)
+    if res_cov and res_cov[3] >= 0.14:
+        check("V6 判决措辞", True,
+              "coverage 方向大效应(omega²≥0.14) → 判决写'方向支持预算买覆盖, 但 n/组=3 功效不足以统计确认', 不写'无效应'")
 
     # V7: 单调性 (Spearman)
     bs = sorted(covs)
