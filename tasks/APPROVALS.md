@@ -27,7 +27,9 @@
 - ② d1-gpt-researcher 120 M：vendor 第三方库代码 198+/54-，疑 pip 升级产物（若是→还原或单独 commit）
   - **核验 DONE 11-29：198 行 added 全是 `from __future__ import annotations`，54 行 removed 全是 match/case（Py3.10+ 语法）= 版本兼容性升级特征（新 vendor 版本 backport future import + 替换 match/case）。非人为逻辑改动。处置二选一：`git checkout -- .` 还原 / 单独 commit 锁定新版，待 D 定。**
 - ③ 时钟与引力波响应 DU：arxiv-submission/README.md unmerged 冲突态，需人工解（HEAD 侧 ff2419e arXiv pack 提交）
+  - **核验+解决 DONE 11-29：unmerged stages 仅 base(成璐) vs theirs(D)，唯一差异=11-15 全局改名；已采 D 版 commit 92c8ebb。销账。**
 - ④ 旧归档仓 325 D：删除量大无对应新增，需 D 确认是否有意
   - **核验 DONE 11-29：325 D 全在该仓自己 git HEAD 里（工作树删除未 commit，`git checkout` 可恢复，数据零丢失）；与根仓 346 D 零交集（不同批次文件）。文件为 Iteration 过程稿（01-clarification/Iteration6-7 类），仓名「_旧_归档_20260818」。待 D 确认：删=commit / 不删=restore。**
 - ⑤ bh-mass-spectrum 2 代码文件：empirical_catalog.py + test，diff 数行，与 3930fe4 功能相关未随 commit
+  - **核验 DONE 11-29：diff 全是注释/docstring 同步「IMF 约定 factor 1.4 未决→方案 A 已定案 2026-10-17」（+11/-10，无逻辑行改动；test 1 行断言同步）。与 3930fe4 同批工作漏提交。处置：随下次该仓 commit 带上即可，无风险。**
 - 状态：待 D 逐项拍板（均未 commit，现状冻结无数据丢失）
