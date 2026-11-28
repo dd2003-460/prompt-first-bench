@@ -273,7 +273,7 @@ B\*（θ_pareto=0.01/节点）：B\*_cov = B\*_inst = B\*_gate = 50（首段即�
 |---|---|
 | `972fd55c9` | 03-exec：补评分 4 run（150-r3/300-r1/r2/r3）→ analysis.json 12/12 + analysis-curves-20261128.json（三轴曲线+B\*+约束绑定+单调性）+ analyze_q9_budget_curves.py（薄 wrapper，复用 analyze_q9e_scan 管线 + SIG 机械判分） |
 | `977593e6f` | 04-verify：verify.md 对照表（档100/300 三轴复算一致 + inst 12 run 独立重算一致 + gate 44 格交叉一致 + 口径齐全 + caveat 6 条逐条标注） |
-| （本节 commit） | 05-accept：本「判决执行记录」节 + accept.md |
+| `1581083bb` | 05-accept：本「判决执行记录」节 + accept.md + cc-state history |
 
 数据 handle：`modules/B-pipeline-ablation/data/q9-budget-scan/analysis.json`、
 `analysis-curves-20261128.json`（脚本生成不手抄）、`formula-instantiation-probe-20261127.json`（inst 轴 10 run 落盘源）。
