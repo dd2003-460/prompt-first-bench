@@ -10,10 +10,10 @@
 - **状态**：Pending — ECSarXiv 用 pre-moderation，moderator 批准后才公开可检索并分配 DOI
 - **提交时间**：November 29, 2026
 - **Version**：1
-- **文件**：paper-tmlr.pdf（匿名版，MD5 d5205ae6811632c7ef43ca437e2e6495）
+- **文件**：paper-tmlr.pdf（匿名版；上传版 MD5 d5205ae6811632c7ef43ca437e2e6495；本地新版含 AI Disclosure 节 + 短标题，MD5 1bd6766cb7d2344e7dcd80f8597688c2，待审核通过后替换上传）
 
 ## 元数据
-- **Title**：A Precomputable Scoring Standard for Open Problems: A Negative-Controlled Conditional-Information Criterion (First Instantiation: GPU Bottleneck Diagnosis)
+- 标题：A Precomputable Scoring Standard for Open Problems（2026-11-29 从 150 字符长标题缩短，OSF 已改并 API 验证；旧标题：...Negative-Controlled Conditional-Information Criterion (First Instantiation: GPU Bottleneck Diagnosis)）
 - **Author**：yifeng xiao（Administrator, Bibliographic）
 - **License**：CC-BY 4.0 International
 - **Subject**：Physical Sciences and Mathematics / Computer Sciences / Other Computer Sciences
