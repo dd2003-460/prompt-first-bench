@@ -5,7 +5,7 @@
 #       modules/B-pipeline-ablation/reports/t53b/e-synth-pareto-synthesis-20261126.md（推荐操作点 budget=300）
 #       tasks/stage-ablation/q9-agi-question-v0.md（题面 v1 冻结 11-26：150 节点/5 因子/排序键 post_acc）
 #       modules/B-pipeline-ablation/data/gold-q9-units.json（gold 骨架 37 units，事后评分用）
-# 状态: 设计冻结（prereg）。本文是评分与判决的唯一标准；判决执行时不得改本文规则（改=新实验）。
+# 状态: 设计冻结（prereg；2026-11-28 23:25 补 §3.4 约束绑定分布——D 质疑上界归属后、评分执行前加入，此后冻结）。本文是评分与判决的唯一标准；判决执行时不得改本文规则（改=新实验）。
 
 ## §0 范围与既有资产（关键发现：decompose 数据已在盘）
 
@@ -109,6 +109,21 @@
   台账 §6 量化定义；三轴分别判，报告 B*_cov / B*_inst / B*_gate 三个值）。
 - 判决输出 = B\* 与两锚点的相对位置：B\* ≤ 150（冻结点在拐点内，150 够用）/
   150 < B\* ≤ 300（冻结点欠预算，操作点对）/ B\* > 300（两锚点都欠预算，上调）。
+
+### 3.4 约束绑定分布 constraint_binding（一等输出，2026-11-28 23:25 D 质疑后补强）
+
+**动机**：D 质疑「上界是不是 AI 认为的预算」——若高档 run 实际被 max_depth=4 墙或模型提前
+停止拦住，x 轴量的就不是预算，Pareto 边界高度由能力而非预算定。GPU 域已实证 719 档
+depth-ceiling-bound（claim-inventory L257/260），Q9 域未核。
+
+- **每 run 记录 stop_reason**：budget_cap（realized==max_nodes）/ depth_ceiling（realized<cap
+  且末节点 depth==4）/ model_stop（SM 自行判完成，realized<cap 且 depth<4）。
+  来源 = run json 的 realized 节点数 + 节点 depth 字段（零 LLM，脚本可算）。
+- **档级输出**：5 档 × 3 reps 的 stop_reason 分布表。
+- **判决含义**：某档 ≥2/3 reps 非 budget_cap → 该档的 cov 读数**不反映预算效应**，
+  从 §4.1 单调性比较中剔除该档（预注册剔除规则，防事后挑数据）。
+  若 719 档全非 budget_cap → 上限档失效，主判决降级为「预算在 [50,300] 区间内控制」，
+  上界归属（能力 vs 预算）转 §4.3 诊断分支裁决。
 
 ## §4 Prereg（判决规则，跑分前冻结）
 
