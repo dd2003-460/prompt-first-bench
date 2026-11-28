@@ -89,7 +89,7 @@ def main():
                 if a != b:
                     mism.append(f"{t}.{k}")
                 continue
-            if abs(a - b) > 1e-6:
+            if abs(a - b) > 1e-3:  # CC 落盘 round(x,4), 舍入误差 ≤5e-5, 容差 1e-3
                 mism.append(f"{t}.{k}:{a:.4f}vs{b:.4f}")
     check("V3 三指标复算", not mism, "; ".join(mism[:5]) if mism else f"{len(runs)} run 全一致")
 
