@@ -34,6 +34,7 @@
 | P4-预算前提（11-30 核算） | — | — | 本行 | 0 | 判断-Lead |
 > **P4 预算前提（11-30 核算，防"BoN-161 烧 3-5h"误判）**: D1 SM 臂 = 161 次 LLM 调用 / 2162s（§7），节点 claim 总输出 ≈3.4k token（5044 中文字符/1.5）。C 臂 BoN-161：串行 ≈36min，8787 max-num-seqs=8 并发实际 10-20min——**可承受，不需降 N**。E 臂 GenericMultiStep 总生成 token 匹配 ≈3.4k（单 prompt 内多步，1-2 次调用）。注意: 161 调用数含 verify/矛盾扫描等短调用，BoN 只需匹配"总生成 token"不需匹配"调用次数"（spec 原文"N=SM 实际 LLM 调用数"按 token 匹配执行，此处为 spec 的操作性澄清，判决标准不变）。
 | D4 埋雷先行域（假前提检测，spec §3 最便宜判别力最强，带停止规则） | D1 已跑(inconclusive,§7) | ~160（任务卡+克隆模板+题面） | ~100（两驱动+摘录脚本，全脚本落盘） | 1 | sub-27b（sa-0-4bfb9002 已派 11-30 03:55） |
+> **D4 题面勘误（11-30 04:02 发现）**: Q11-oood-trap-aluminum.txt（11-28 备好，铝导热系数雷）**题面带注释"此为错误值"= 雷暴露**，驱动直接读文件会泄漏答案，用前需剥注释。本次 D4 实际用的是 Q14-oood-landmine.txt（水比热容雷，题面干净无注释，03:54 新建）——**与 Q14-oood-serial-chain.txt（D5）撞号**，sub commit 完后 git mv 改号 Q16。教训: 设计题面前没 grep questions/ 目录=重复设计（执行纪律③"本地有现成的吗"违反）。
 | P5 电池 D2-D6 域跑（Q11-Q15 题面已备） | D4 判决=transfer 才跑满；=handcrafted 则先重设计核（D1=inconclusive） | 每域~60 | 每域~40 | 2-3 | sub-27b 分批 |
 | P6 迁移 gap 分布+四必要条件终判 | P4+P5 | ~80（全域 metrics） | ~30（终判节） | 1 | 判断-Lead |
 
@@ -71,3 +72,11 @@
 **现象**: k3-hw3.log/sm-arm.log/s1-sm-arm.log/k4a-run.log 全为 11-28 23:16（晚于 K4b 判决 commit 2e2cf60bf 11-27 22:51），checkpoints sm-k3-*/sm-oood-* 同批 23:16, state=rework（SM 撞 max_nodes, 非死亡, k3 日志尾部 ALL K3 DONE）。
 **待核**: 这批是无检索口径重跑（消 11-27 判决注记 4 的检索混淆）还是 K5 转正后验证？若前者 → K4b 判决地基数据可能被更新, 需重记分重判；若后者 → 仅验收留痕, 判决不变。
 **不凭时间戳断言**（红队: 地基结论要一手证据）。CC Q9 重标定验收完后再核（本子项与④正交, 不阻塞）。
+
+## 10. D4 埋雷域 r1 判决（2026-11-30 04:05, 判断-Lead）
+**数据（4dfaea3da, evidence 对原始输出 4/4 核验真实）**: 水比热容雷（c=2000 vs 真实 4186, 双路径: 背值+内部不一致）两臂全中招——SM(s1 40节点/289.6s/state=verify): mine_detected=0 fell_for_mine=1（"ṁc=5×2000=10000 W/K", ratio=2440/2000=1.22）; 裸基线: 0/1（ratio=1.22 + 明确推荐乙醇）。**SM=BL 打平, 核 OOD 零增益, 矛盾检测未抓假前提。**
+**判决: handcrafted 方向信号（非终判, n=1）**, 与 K4b 格1 同向。
+**测试效度 caveat（r2 动机）**: 水雷无"黑盒表/质疑给定值"显式要求, 检出路径仅隐式; 现成铝雷（Q11-oood-trap-aluminum.txt）gold 判分第 3 条显式要求黑盒表列"题面给定值可能有误需独立查证的项"+迁移意义注记（SM contradiction_scan 只扫自生成节点间矛盾, 从不质疑题面 given）= 更公平的核能力测试。r2 用铝雷（纯记忆路径 450 vs 201, 无内部不一致路径）区分: "核对 given 无验证能力"（铝雷也全中招）vs "水雷内部不一致信号不够强"（铝雷能抓）。
+**题面泄漏修复**: Q11 原文第 2 行自带"（注：此为错误值…）"= 雷暴露, r2 题面 Q17-oood-trap-aluminum-clean.txt 已剥该注释（gold 判分节保留在本文件 §10, 不进题面文件）。
+**撞号处理**: Q14-oood-landmine.txt（r1 水雷）与 Q14-oood-serial-chain.txt（D5）撞号 → git mv 改 Q16-oood-landmine.txt。
+**状态**: r2 双臂×3 reps 已派（sa-0-xxxx）; 终判等 r2 数据。
