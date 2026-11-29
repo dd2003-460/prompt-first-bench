@@ -2,7 +2,7 @@
 # OBJHACK runner: 等 judge(2887) 释放 8787 → 串行 4 runs → 指标计算
 # 2026-11-27 · spec: modules/B-pipeline-ablation/data/objfmt-hack/spec.md
 set -u
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech
+cd /Users/a1-6/Desktop/workspace/pfb  # 2026-11-30: pfb-thinkmech worktree 已退役(2026-11-29), 指回 main
 SA=experiments/stage-ablation
 ARMS=modules/B-pipeline-ablation/data/objfmt-hack/arms
 mkdir -p "$ARMS"

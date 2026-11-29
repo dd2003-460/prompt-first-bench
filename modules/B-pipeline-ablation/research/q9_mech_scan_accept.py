@@ -39,7 +39,7 @@ cal = d.get('calibration')
 if cal is None: fails.append("缺 calibration 字段")
 
 # ④ commit
-log = subprocess.run(['git', '-C', '/Users/a1-6/Desktop/workspace/pfb-thinkmech', 'log', '--oneline', '-5'], capture_output=True, text=True).stdout
+log = subprocess.run(['git', '-C', '/Users/a1-6/Desktop/workspace/pfb', 'log', '--oneline', '-5'], capture_output=True, text=True).stdout  # 2026-11-30: pfb-thinkmech worktree 已退役
 if '机制级' not in log and 'mech' not in log.lower(): fails.append("未见 mech 扫描 commit")
 
 # 决策树输入: budget × level 的 mech_rate

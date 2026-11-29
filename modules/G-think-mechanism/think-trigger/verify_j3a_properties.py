@@ -5,7 +5,7 @@ verify_j3a_properties.py — J3a S2 机械检查：从 S1 JSON 生成 j3a-hierar
 # origin: ai · 2026-11-26 · 载体修正（同 S1）：三性质里 §1 树形/§4 覆盖/§2 shared 线索是机械检查，
 #   不该派 reasoning sub（27b 在"想"阶段烧光输出预算，J3a 家族 4 次同死因）。
 #   本脚本生成机械部分落盘；§2 正交判断/§3 最小/§5 作用域由 Lead 基于本脚本输出做品味判断后追加。
-# 用法: python3 verify_j3a_properties.py  （pfb-thinkmech 根目录）
+# 用法: python3 verify_j3a_properties.py  （pfb 根目录；原 pfb-thinkmech worktree 已退役 2026-11-29）
 # 产出: modules/G-think-mechanism/think-trigger/exp-results/j3a-hierarchy.md（§1/§4/§2 线索 + §3/§5 占位）
 """
 import json, os, re

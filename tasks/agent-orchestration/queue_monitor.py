@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-WS = "/Users/a1-6/Desktop/workspace/pfb-thinkmech"
+WS = "/Users/a1-6/Desktop/workspace/pfb"  # 2026-11-30: pfb-thinkmech worktree 已退役(2026-11-29)
 TABLE = os.path.join(WS, "modules/G-think-mechanism/think-trigger/decomposition.md")
 REC_DIR = os.path.join(WS, "tasks/agent-orchestration/receipts")
 STALE_SECS = 45 * 60
