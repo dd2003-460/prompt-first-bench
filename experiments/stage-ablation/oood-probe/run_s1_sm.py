@@ -1,11 +1,11 @@
 import sys, os, json, time
-S1 = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1"
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 # s1 副本必须最先解析（shadow 生产 s5_state_machine/prompts）
 # 注意: insert(0,...) 后插的先解析，故 S1 必须最后插入（任务卡原序会让 AB 抢先，干跑 assert 已证）
 sys.path.insert(0, AB)
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts")
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 sys.path.insert(0, S1)
 os.chdir(AB)
 import s5_state_machine, prompts

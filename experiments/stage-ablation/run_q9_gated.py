@@ -9,9 +9,9 @@
 import sys, os, runpy
 # 布局迁移 7283ae153 (2026-11-27 18:03) 把 s5_pipeline/prompts/judge_v2_depth 搬进 D,
 # s8b_pilot 搬进 A; s5_state_machine.py 原地裸 import 无 sys.path 处理 → 须把三目录都入 path.
-_D = '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts'
-_A = '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts'
-_E = '/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation'
+_D = '/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts'
+_A = '/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts'
+_E = '/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation'
 for _p in (_D, _A, _E):
     sys.path.insert(0, _p)
 import prompts
@@ -32,6 +32,6 @@ s5_pipeline.P1H_INDEX = s5_pipeline.P1H_INDEX + GATE
 s5_pipeline.P15B_GAP_FILL = s5_pipeline.P15B_GAP_FILL + GATE
 assert "相关性门禁" in s5_pipeline.P1H_INDEX and "相关性门禁" in s5_pipeline.P15B_GAP_FILL, "GATE INJECT FAILED"
 
-os.chdir('/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation')
+os.chdir('/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation')
 sys.argv = ['s5_state_machine.py'] + sys.argv[1:]  # 透传 --question-file/--qid/--max-nodes/--max-depth
-runpy.run_path('/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/s5_state_machine.py', run_name='__main__')
+runpy.run_path('/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/s5_state_machine.py', run_name='__main__')

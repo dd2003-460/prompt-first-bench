@@ -7,10 +7,10 @@
 set -u
 # 2026-11-27 22:20 修: 干净 shell 无继承 PYTHONPATH → 裸 import prompts/s5_pipeline/s8b_pilot 全挂 (5 run 秒败).
 # 照抄生产 wrapper run_q9_gated.py L12-16 三目录 (D/scripts + A/scripts + stage-ablation).
-export PYTHONPATH="/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts:/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts:/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q9-agi-pure.txt
-OUT=/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan
+export PYTHONPATH="/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts:/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts:/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
+QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt
+OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan
 LOG=/tmp/q9-budget-scan-queue.log
 mkdir -p "$OUT"
 echo "=== q9-budget-scan RESUME started $(date '+%F %T') (300-r2/3 + 719-r1/2/3) ===" | tee -a "$LOG"

@@ -1,7 +1,7 @@
 #!/bin/bash
 # q9 队列 detached 启动器 (2026-11-27): double-fork + setsid → PPID=1, 存活于 Hermes 会话重建
 # 纪律来源: q9_budget_scan_resume.sh 头部注释 (长跑进程用 setsid nohup); 今晚第 4 次被 SIGTERM (proc_f06dfc56a00e)
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation || exit 1
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation || exit 1
 python3 - <<'EOF'
 import os, sys
 pid = os.fork()

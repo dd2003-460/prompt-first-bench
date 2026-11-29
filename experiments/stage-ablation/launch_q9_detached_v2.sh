@@ -1,6 +1,6 @@
 #!/bin/bash
 # q9 队列 v2 detached 启动器: double-fork + setsid → PPID=1
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation || exit 1
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation || exit 1
 python3 - <<'EOF'
 import os, sys
 pid = os.fork()

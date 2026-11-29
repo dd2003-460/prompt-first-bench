@@ -5,7 +5,7 @@
 
 ## 执行 (单命令, 脚本已参数化 commit 76b28a2b0)
 ```bash
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation
+cd /Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation
 GATED=data/q9-budget-scan-gated
 python3 research/q9_mech_level_scan.py "$PWD/$GATED" "$PWD/$GATED/mech-level-scan-gated-20261127.json"
 ```

@@ -4,7 +4,7 @@
 Q9 budget-scan 10 个 run 共 1198 节点 (L1=57/L2=260/L3=586/L4=295)。此前用关键词扫描判"微架构内容"被判据坏掉: 命中的全是规格级 (带宽多少/容量多少/支不支持某指令), 不是机制级。D 定义的"微架构" = 访存+计算的每一步, 参数变化→影响什么→影响多大。本任务用 LLM 按三要素判据重扫全部 1198 节点, 回答: 机制级内容有多少, 分布在哪些深度, 样例是什么。
 
 ## 输入
-10 个 run JSON: `/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan/q9-{50,100,150,300}-r{1,2,3}-*.json` (300 只有 r1)。
+10 个 run JSON: `/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan/q9-{50,100,150,300}-r{1,2,3}-*.json` (300 只有 r1)。
 每个节点字段: `id`, `claim`, `evidence`, `status`, `level`。只判 `claim` 文本。
 
 ## 判据 (三要素, 全有 = 机制级)
@@ -19,7 +19,7 @@ Q9 budget-scan 10 个 run 共 1198 节点 (L1=57/L2=260/L3=586/L4=295)。此前�
 注意: ②"影响机制"要求真正的因果解释 ("因为 L2 命中率下降导致 HBM 访问次数增加, 带宽利用率从 X 降到 Y"), 不是泛泛的"会影响"。③"影响量"可以是公式推导 (如 27B×2B/4=13.5GB 这类算术) 或数值估计。
 
 ## 方法
-- 写脚本 `/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/research/q9_mech_level_scan.py`
+- 写脚本 `/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/research/q9_mech_level_scan.py`
 - LLM endpoint: `http://127.0.0.1:8787/v1/chat/completions`, `model=qwen3.8-27b`, `temperature=0`
 - 每批 8 个节点送 LLM, 严格 JSON 输出: `{"<node_id>": ["mech"|"spec"|"other"], ...}` (每节点一个标签; 如需细分三要素可加 `"e": [b,b,b]` 字段, 可选)
 - 失败重试 3 次; 全部批次完成后聚合

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """K3 watcher: 轮询直到 ALL K3 DONE / Traceback / 200min 上限。前台跑（由 terminal background=true 托管）。"""
 import os, time, subprocess, sys
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 LOG = f"{AB}/oood-probe/k3-hw3.log"
 PIDF = f"{AB}/oood-probe/k3-hw3.pid"
 pid = open(PIDF).read().strip()

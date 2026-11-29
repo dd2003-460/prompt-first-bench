@@ -5,9 +5,9 @@
 ## S0 步骤
 ### S1 建副本
 ```bash
-mkdir -p /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1
-cp /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/s5_state_machine.py /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1/s5_state_machine.py
-cp /Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts/prompts.py /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1/prompts.py
+mkdir -p /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1
+cp /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/s5_state_machine.py /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1/s5_state_machine.py
+cp /Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts/prompts.py /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1/prompts.py
 ```
 
 ### S2 应用 11 处替换（old→new 逐字，用 patch 工具；⑪ 用 replace_all）
@@ -78,12 +78,12 @@ grep -n "TCO\|roofline\|Roofline\|KV Cache\|head_dim\|故障损耗\|温度采样
 2. 语法编译: `python3 -m py_compile oood-probe/s1/s5_state_machine.py oood-probe/s1/prompts.py`
 3. 导入冒烟（不跑 LLM）:
 ```bash
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation && python3 -c "
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation && python3 -c "
 import sys
-sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1')
-sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation')
-sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts')
-sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts')
+sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1')
+sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation')
+sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts')
+sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts')
 import prompts, s5_state_machine
 assert prompts.__file__.endswith('oood-probe/s1/prompts.py'), prompts.__file__
 assert s5_state_machine.__file__.endswith('oood-probe/s1/s5_state_machine.py'), s5_state_machine.__file__

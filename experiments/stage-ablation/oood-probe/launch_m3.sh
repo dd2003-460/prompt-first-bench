@@ -7,7 +7,7 @@
 # 用法: ./launch_m3.sh            真实启动
 #       DRY_RUN=1 ./launch_m3.sh  只 echo 不执行
 set -u
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
 LOG=oood-probe/m3-queue.log
 PIDF=oood-probe/m3-queue.pid
 

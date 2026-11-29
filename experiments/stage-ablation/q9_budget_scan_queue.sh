@@ -15,9 +15,9 @@
 #   ② runs-s5-sm-q9-agi.json 是 q9-agi 专属新文件, 跑完 cp 到 $OUT
 # 用法: 后台跑, 完成通知 (executor-cron 认领, pid 文件 + monitor 跟踪)
 set -u
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q9-agi-pure.txt
-OUT=/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
+QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt
+OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan
 LOG=/tmp/q9-budget-scan-queue.log
 mkdir -p "$OUT"
 echo "=== q9-budget-scan queue started $(date '+%F %T') ===" | tee "$LOG"

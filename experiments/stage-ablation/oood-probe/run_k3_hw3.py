@@ -1,10 +1,10 @@
 import sys, os, json, time
-S1 = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1"
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 sys.path.insert(0, S1)          # s1 副本最先解析
 sys.path.insert(0, AB)
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts")
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 os.chdir(AB)
 import research_hook
 research_hook._WEBLLM_BROKEN["flag"] = True   # 三臂统一关 webllm（与 S0/K2 口径一致）

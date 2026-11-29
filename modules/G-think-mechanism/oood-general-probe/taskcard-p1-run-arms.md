@@ -17,10 +17,10 @@
 写 oood-probe/run_oood_sm.py（write_file 落盘，不手打进输出流）：
 ```python
 import sys, os, json, time
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation")
-os.chdir("/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
+os.chdir("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
-q = open("/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
+q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
 sm = DecompStateMachine(q, qid="oood-cyclone", cfg=ObjectiveConfig(max_nodes=40, max_depth=4))
 t0 = time.time()
 res = sm.run()
@@ -30,7 +30,7 @@ out = {"qid": "oood-cyclone", "wall_sec": round(time.time()-t0, 1),
                   "status": n.status, "edge_type": n.edge_type, "parent_ids": n.parent_ids}
                  for n in res.nodes],
        "rounds_log": res.rounds_log[-20:]}
-json.dump(out, open("/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/sm-arm.json", "w"), ensure_ascii=False, indent=1)
+json.dump(out, open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/sm-arm.json", "w"), ensure_ascii=False, indent=1)
 print("SM arm done:", out["n_nodes"], "nodes,", out["wall_sec"], "s, state =", out["final_state"])
 ```
 后台跑：`nohup python3 run_oood_sm.py > oood-probe/sm-arm.log 2>&1 &`，记下 PID。
@@ -40,13 +40,13 @@ print("SM arm done:", out["n_nodes"], "nodes,", out["wall_sec"], "s, state =", o
 写 oood-probe/run_baseline.py：
 ```python
 import sys, time
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
 from ablation_harness import call_llm
-q = open("/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
+q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
 prompt = "直接回答下面的问题。要求：识别所有物理机制，每个机制给量化影响（数值/公式），指出主导机制，列出黑盒表。\n\n【问题】\n" + q
 t0 = time.time()
 out, _ = call_llm(prompt, max_tokens=8000, temperature=0.7, retries=2)
-open("/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/baseline-arm.txt", "w").write(out or "")
+open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/baseline-arm.txt", "w").write(out or "")
 print("baseline done:", len(out or ""), "chars,", round(time.time()-t0, 1), "s")
 ```
 前台跑（~2-5min）。

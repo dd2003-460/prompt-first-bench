@@ -46,6 +46,6 @@
 8. 先验怀疑态度可否注入（对照 M12 负结果）：`LLM skepticism prior belief injection "devil's advocate" prompt strategic questioning`
 
 ## 4. 检索记录
-- 本地 grep：pfb-thinkmech/tasks/（think-trigger、d-general-judgment、metacog skeleton）、D1-persona-align/memory/（objfunc-signal-log、general-thinking-template、d-thinking-mechanism-first-principles、research-thinking-vs-style）、pfb/experiments/stage-ablation/lit-survey/（仅 t24-receipt.md；decomp-prerequisite-survey.jsonl 在 arena agent workspace，本地无副本）。
+- 本地 grep：pfb/tasks/（think-trigger、d-general-judgment、metacog skeleton）、D1-persona-align/memory/（objfunc-signal-log、general-thinking-template、d-thinking-mechanism-first-principles、research-thinking-vs-style）、pfb/experiments/stage-ablation/lit-survey/（仅 t24-receipt.md；decomp-prerequisite-survey.jsonl 在 arena agent workspace，本地无副本）。
 - 补查（gap-4 修正）：cost-aware/性价比/产投比/Pareto 宽关键词全量 grep 两目录 md，逐一核命中文件性质 → 机制层确无覆盖，但发现 2 个相邻锚点（research-agi-budget goal + idea53 cost-aware 级联文献），已写入 gap-4。
 - 注：`pfb/lit-survey/`（任务书所指路径）不存在，实为 `pfb/experiments/stage-ablation/lit-survey/`；65 篇 JSONL 原件不在本地，只有 t24-receipt 摘要可用。

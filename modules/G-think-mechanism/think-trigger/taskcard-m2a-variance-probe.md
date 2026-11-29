@@ -6,7 +6,7 @@
 M3 要跑 V0/V1 × 域 × reps 对照实验。跑前先确认: 已有数据的 rep 间方差多大? 若单指标 rep 间波动 > 效应量预期, 3 reps 测不出差异, 需先 pilot 或加 reps。
 
 ## 数据源(checkpoint, 只读)
-基目录: /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/checkpoints/
+基目录: /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/checkpoints/
 - cyclone s0: sm-oood-cyclone-r1, sm-oood-cyclone-r2  (2 reps)
 - cyclone s1: sm-oood-s1-cyclone-r1, sm-oood-s1-cyclone-r2  (2 reps)
 - hw s0: sm-k3-S0-r1, sm-k3-S0-r2  (2 reps)

@@ -9,12 +9,12 @@
 ## S1 写驱动 `oood-probe/run_k3_hw3.py`（三臂串行，一次跑完）
 ```python
 import sys, os, json, time
-S1 = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1"
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 sys.path.insert(0, S1)          # s1 副本最先解析
 sys.path.insert(0, AB)
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts")
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 os.chdir(AB)
 import research_hook
 research_hook._WEBLLM_BROKEN["flag"] = True   # 三臂统一关 webllm（与 S0/K2 口径一致）
@@ -66,7 +66,7 @@ print("ALL K3 DONE", flush=True)
 
 ## S2 后台跑
 ```bash
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
 setsid nohup python3 oood-probe/run_k3_hw3.py > oood-probe/k3-hw3.log 2>&1 &
 echo $! > oood-probe/k3-hw3.pid
 ```

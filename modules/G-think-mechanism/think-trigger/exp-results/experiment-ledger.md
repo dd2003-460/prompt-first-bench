@@ -81,6 +81,6 @@
 ## 指针
 
 - 竞品/前人基线：`pfb/experiments/stage-ablation/competitor-survey.md`
-- 阶段消融设计：`pfb-thinkmech/experiments/stage-ablation/DESIGN.md`
+- 阶段消融设计：`pfb/experiments/stage-ablation/DESIGN.md`
 - 机制准入（新检测器/触发器才准进队列）：`tasks/think-trigger/decomposition.md` 机制准入门节
 - 盘点原料：`exp-results/experiment-inventory-20261126.json`

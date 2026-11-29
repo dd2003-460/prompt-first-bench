@@ -46,7 +46,7 @@
   - P1_L1_SKELETON (L1 骨架, 只出 3-7 顶层维度) 不加门禁
 """
 import sys, os, runpy
-sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts')
+sys.path.insert(0, '/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts')
 import s5_pipeline
 
 GATE = (
@@ -64,13 +64,13 @@ s5_pipeline.P1H_INDEX = s5_pipeline.P1H_INDEX + GATE
 s5_pipeline.P15B_GAP_FILL = s5_pipeline.P15B_GAP_FILL + GATE
 assert "相关性门禁" in s5_pipeline.P1H_INDEX and "相关性门禁" in s5_pipeline.P15B_GAP_FILL, "GATE INJECT FAILED"
 
-os.chdir('/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation')
+os.chdir('/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation')
 sys.argv = ['s5_state_machine.py'] + sys.argv[1:]  # 透传 --question-file/--qid/--max-nodes/--max-depth
-runpy.run_path('/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/s5_state_machine.py', run_name='__main__')
+runpy.run_path('/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/s5_state_machine.py', run_name='__main__')
 ```
 验证注入生效 (1 条命令, 不跑 run):
-`cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation && python3 -c "
-import sys; sys.path.insert(0,'/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts')
+`cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation && python3 -c "
+import sys; sys.path.insert(0,'/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts')
 import s5_pipeline; s5_pipeline.P1H_INDEX += 'GATE'; s5_pipeline.P15B_GAP_FILL += 'GATE'
 print('GATE OK' if 'GATE' in s5_pipeline.P1H_INDEX and 'GATE' in s5_pipeline.P15B_GAP_FILL else 'GATE MISSING')"
 `
@@ -79,15 +79,15 @@ print('GATE OK' if 'GATE' in s5_pipeline.P1H_INDEX and 'GATE' in s5_pipeline.P15
 ### S2: 跑 2 reps (~9.5min/run, 前台阻塞)
 runner 把 run json 写到 cwd 的 `runs-s5-sm-{qid}.json` (baseline 队列同款机制), 每 rep 跑完 cp 到 OUT:
 ```bash
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
-OUT=/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan-gated
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
+OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan-gated
 mkdir -p "$OUT"
 echo "=== q9-gated queue started $(date '+%F %T') ===" > /tmp/q9-gated-queue.log
 for rep in 1 2; do
   ts=$(date '+%Y%m%d-%H%M%S')
   t0=$(date +%s)
   SM_CKPT_DIR="$OUT/checkpoints" python3 run_q9_gated.py \
-    --question-file /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q9-agi-pure.txt \
+    --question-file /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt \
     --qid q9-agi-gated --max-nodes 150 --max-depth 10 > "$OUT/q9-gated-r${rep}-${ts}.stdout" 2>&1
   rc=$?
   t1=$(date +%s)
@@ -105,7 +105,7 @@ echo "=== q9-gated queue DONE $(date '+%F %T') ===" | tee -a /tmp/q9-gated-queue
 
 ### S3: 验证 + 落盘
 - 确认 $OUT 下有 2 个 run json (q9-gated-*.json), 各节点数 ~150 (读 json 的 nodes 长度)
-- 漂移率粗测 (**同口径对照**, 精确 mech 重扫由 Lead 后置): 用同一份关键词表 `Celery|队列|M1 Max|Apple|JSON schema|schema 开销|Docker|Kubernetes|CI/CD|GitHub Action` 分别统计 ① gated 2 runs ② baseline 150 档 3 runs (`/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan/q9-150-r{1,2,3}-*.json`) 的 claim 命中占比, 汇报两组数字。(注意: 这是关键词粗判, 不是 LLM 三要素判据; baseline 34% 是 LLM 判据下的 other 率, 口径不同不可直接比, 只比同口径下的 gated vs baseline。)
+- 漂移率粗测 (**同口径对照**, 精确 mech 重扫由 Lead 后置): 用同一份关键词表 `Celery|队列|M1 Max|Apple|JSON schema|schema 开销|Docker|Kubernetes|CI/CD|GitHub Action` 分别统计 ① gated 2 runs ② baseline 150 档 3 runs (`/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan/q9-150-r{1,2,3}-*.json`) 的 claim 命中占比, 汇报两组数字。(注意: 这是关键词粗判, 不是 LLM 三要素判据; baseline 34% 是 LLM 判据下的 other 率, 口径不同不可直接比, 只比同口径下的 gated vs baseline。)
 - git add 新文件 (run_q9_gated.py + 2 个 run json + stdout), commit: `feat(q9): 相关性门禁臂 150×2 (monkeypatch P1H_INDEX+P15B_GAP_FILL)`
 
 ### S4: 汇报 (1 行)

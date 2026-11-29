@@ -8,10 +8,10 @@
 #   4. 每 run 结束打 LOG 行 (watcher 据此判断)
 # 用法: 由 watcher v3 通过 launch_q9_detached_v2.sh 拉起 (PPID=1)
 set -u
-export PYTHONPATH="/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts:/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts:/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation || exit 1
-QFILE=/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/questions/Q9-agi-pure.txt
-OUT=/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation/data/q9-budget-scan
+export PYTHONPATH="/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts:/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts:/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation || exit 1
+QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt
+OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan
 LOG=/tmp/q9-budget-scan-queue.log
 mkdir -p "$OUT/ckpts"
 echo "=== q9-budget-scan QUEUE-V2 started $(date '+%F %T') ===" | tee -a "$LOG"

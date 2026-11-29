@@ -6,7 +6,7 @@
 """
 import json, glob, re, sys, subprocess
 
-BASE = '/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/B-pipeline-ablation'
+BASE = '/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation'
 RES = f'{BASE}/data/q9-budget-scan/mech-level-scan-20261127.json'
 RUNS = sorted(glob.glob(f'{BASE}/data/q9-budget-scan/q9-*-r*.json'))
 

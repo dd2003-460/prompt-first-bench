@@ -10,7 +10,7 @@
 """
 import sys, os, json, time, argparse
 
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 HERE = os.path.join(AB, "oood-probe")
 CKPT_DIR = os.path.join(HERE, "m3-ckpt")
 DOMAIN_Q = {
@@ -36,8 +36,8 @@ assert os.path.isdir(ARM_DIR) and os.path.isfile(os.path.join(ARM_DIR, "prompts.
 # s1/v1 副本必须最先解析（shadow 生产 s5_state_machine/prompts）
 # 注意: insert(0,...) 后插的先解析，故 ARM_DIR 必须最后插入（run_s1_sm.py 同序，干跑 assert 已证）
 sys.path.insert(0, AB)
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts")
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 sys.path.insert(0, ARM_DIR)
 os.chdir(AB)
 # ── LLM 原始输出落盘（M2a 方差探针追加项，2026-11-28）──

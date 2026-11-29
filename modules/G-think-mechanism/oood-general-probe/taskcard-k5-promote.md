@@ -7,7 +7,7 @@
 `/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/s5_state_machine.py`
 
 ## 步骤
-1. 读 `/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/G-think-mechanism/oood-general-probe/kernel-config-split.md` §2（5 处替换规格, ~25 行, 含每处的目标替换串）。
+1. 读 `/Users/a1-6/Desktop/workspace/pfb/modules/G-think-mechanism/oood-general-probe/kernel-config-split.md` §2（5 处替换规格, ~25 行, 含每处的目标替换串）。
 2. 定位: 对每处 spec 原文, 先 `grep -n` 精确匹配; 匹配不到用短子串锚点（"TCO 公式"/"head_dim"/"温度采样"/"最优选择"/"容量、比率"/"硬件参数"）定位行号, 再 read 该行 ±15 行确认语义位置。已知漂移（Lead 预核）:
    - TCO 公式清单（spec 处 1）当前在 ~L1621 和 ~L1641 出现 **2 处**, 第二处多"、临界阈值"——两处都替换（同一语义位置, 用 spec 目标串）。
    - head_dim 例（spec 处 1b）当前 ~L1624/~L1644 2 处, 都替换。

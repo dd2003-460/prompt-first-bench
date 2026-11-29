@@ -16,7 +16,7 @@ j3b_generalization.py — J3b 候选集外泛化排名表 (2026-11-26)
 #     doc-A2/D3 提 M3/M5 Ultra → 命名不一致本身是作用域问题, 单列。
 """
 import sys, os
-CALC_DIR = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/bench/rubric-v3/tasks/T0-local-27b/reference"
+CALC_DIR = "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/T0-local-27b/reference"
 sys.path.insert(0, CALC_DIR)
 import calc
 

@@ -10,13 +10,13 @@
 ## S1 写驱动 `oood-probe/run_s1_sm.py`
 ```python
 import sys, os, json, time
-S1 = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation/oood-probe/s1"
-AB = "/Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation"
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 # s1 副本必须最先解析（shadow 生产 s5_state_machine/prompts）
 sys.path.insert(0, S1)
 sys.path.insert(0, AB)
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/D-decomp-state-machine/scripts")
-sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb-thinkmech/modules/A-eval-infra/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 os.chdir(AB)
 import s5_state_machine, prompts
 assert s5_state_machine.__file__.startswith(S1), f"WRONG SM: {s5_state_machine.__file__}"
@@ -42,7 +42,7 @@ print("S1 arm done:", out["n_nodes"], "nodes,", out["wall_sec"], "s, state =", o
 
 ## S2 后台跑（防 turn 结束被回收）
 ```bash
-cd /Users/a1-6/Desktop/workspace/pfb-thinkmech/experiments/stage-ablation
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
 setsid nohup python3 oood-probe/run_s1_sm.py > oood-probe/s1-sm-arm.log 2>&1 &
 echo $! > oood-probe/s1-sm-arm.pid
 ```
