@@ -31,6 +31,8 @@
 | P2 指标抽取+对照结论 | P1 | ~60（两臂产物 JSON/txt） | ~40（metrics.json+1 行结论） | 1 | sub-27b |
 | P3 判决+登记 | P2 | ~30（metrics.json+本文件 §3） | ~20（decomposition 判决节） | 1 | 判断-Lead |
 | P4 C/E 计算匹配对照臂（BoN N=SM调用数 / GenericMultiStep token 匹配） | P1（需 SM 实际调用数/token 定预算） | ~40（sm-arm.json rounds_log） | ~80（两臂脚本） | 1 | sub-27b |
+| P4-预算前提（11-30 核算） | — | — | 本行 | 0 | 判断-Lead |
+> **P4 预算前提（11-30 核算，防"BoN-161 烧 3-5h"误判）**: D1 SM 臂 = 161 次 LLM 调用 / 2162s（§7），节点 claim 总输出 ≈3.4k token（5044 中文字符/1.5）。C 臂 BoN-161：串行 ≈36min，8787 max-num-seqs=8 并发实际 10-20min——**可承受，不需降 N**。E 臂 GenericMultiStep 总生成 token 匹配 ≈3.4k（单 prompt 内多步，1-2 次调用）。注意: 161 调用数含 verify/矛盾扫描等短调用，BoN 只需匹配"总生成 token"不需匹配"调用次数"（spec 原文"N=SM 实际 LLM 调用数"按 token 匹配执行，此处为 spec 的操作性澄清，判决标准不变）。
 | D4 埋雷先行域（假前提检测，spec §3 最便宜判别力最强，带停止规则） | D1 已跑(inconclusive,§7) | ~160（任务卡+克隆模板+题面） | ~100（两驱动+摘录脚本，全脚本落盘） | 1 | sub-27b（sa-0-4bfb9002 已派 11-30 03:55） |
 | P5 电池 D2-D6 域跑（Q11-Q15 题面已备） | D4 判决=transfer 才跑满；=handcrafted 则先重设计核（D1=inconclusive） | 每域~60 | 每域~40 | 2-3 | sub-27b 分批 |
 | P6 迁移 gap 分布+四必要条件终判 | P4+P5 | ~80（全域 metrics） | ~30（终判节） | 1 | 判断-Lead |
