@@ -36,6 +36,6 @@
 ## 状态
 - [x] 归因 sub（sa-0-38be2ca5）出 t0-attribution.json — **但探针被 Lead 阴性对照推翻**（假阳性 3/4 + 探针不稳定），归因降级 indeterminate，终止判据不触发（2026-11-30）
 - [x] 归因换探针：MC 选择题格式（现成标准）— **Lead 复核推翻**：18/18 正确项全是最长选项，"选最长"启发式即满分 → length bias 无判别力，归因维持 indeterminate。**同族 knowledge probe 路线关闭**（verbalized/配对/MC 三路线全被混淆变量证伪），归因判决唯一干净路线 = arena 异族 oracle（spec ②）
-- [ ] ① arena 重判 sm-t0-bare-r2（coverage 判决环外校验）— 任务书已 push tasks/t0-outofring@c7bcc229b，ego-browser 后台提交中（proc_1d94002dba19）
-- [ ] ② 归因判决环外复核（等可判的归因出来后）
-- [ ] 终止判据联动结论落 t0-results.json
+- [x] ① arena 重判 sm-t0-bare-r2（coverage 判决环外校验）— **PASS**（2026-11-30 23:10，proc_e103ca6f7633）：arena 异族 judge 独立判 **24/37 + landmarks 3/4 + to_gold=false**，与本地同族 judge 对同一答案的分 **delta=0**（24 节点覆盖集合完全一致）。同族 judge 可信度 中→高。落盘 `t0-arena-outofring-r2.json`（含 miss_reasons 全文 + 4 run 交叉对账）。注：前 3 次提交失败（ego-browser file-mode 正则 bug），heredoc 纯字符串版第 4 次成功。
+- [ ] ② 归因判决环外复核（等可判的归因出来后）— 唯一干净的归因路线，未执行
+- [x] 终止判据联动结论：① PASS + 归因 indeterminate + ② 未执行 → **三条件未全满足，终止判据不触发**，T0 coverage 判决（to_gold=false）置信度升「高」，归因维持 indeterminate
