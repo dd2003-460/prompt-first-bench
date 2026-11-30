@@ -1,0 +1,471 @@
+{
+ "qid": "oood-s4-bareq2-sm-r2",
+ "arm": "sm_bare_q2",
+ "audit_source": null,
+ "question": "我要为一个内部代码助手选一个开源大模型，主要任务是函数级代码补全（Python/JS）和通用指令跟随，预算是单台双卡 24GB 或等效 API 额度。候选有 Qwen3-32B、Qwen2.5-Coder-32B-Instruct、Mistral-Small-2501-24B、GLM-4-32B-0414、DeepSeek-Coder-V2-33B、Llama-3.3-70B-Instruct(W4) 这几个。\n请帮我拆解：决定「每千次合格回答的总成本」的所有因素都有哪些，并判断哪个模型最划算。",
+ "wall_sec": 416.4,
+ "final_state": "rework",
+ "n_nodes": 40,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "硬件可行性约束：评估各候选模型在单台双卡24GB或等效API环境下的内存占用、量化精度损失及部署兼容性，作为方案筛选的硬性门槛。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "推理性能指标：衡量模型在目标硬件上的吞吐量、首字延迟及并发处理能力，决定单位时间内的服务容量上限。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "任务质量合格率：评估模型在Python/JS代码补全及通用指令跟随场景下的准确率、测试通过率及幻觉率，直接影响有效产出比例。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "直接运营成本：核算电力消耗、API调用费用（若采用云服务）及网络带宽成本，构成随使用量线性增长的变动成本部分。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N5",
+   "claim": "固定摊销与运维成本：涵盖硬件折旧、软件许可、模型更新维护及人工运维工时，作为不随单次请求量变化的固定成本分摊项。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N6",
+   "claim": "综合成本效益排序：整合前述维度数据，计算每千次合格回答的边际成本与总拥有成本，并考虑重试惩罚机制进行最终性价比排序。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N7",
+   "claim": "FP16/BF16 精度下，24GB 双卡（总显存 48GB）无法同时容纳 Qwen3-32B、Qwen2.5-Coder-32B、GLM-4-32B、DeepSeek-Coder-V2-33B（权重约 64-66GB）及 Llama-3.3-70B（权重约 140GB），需强制采用 INT8/INT4 量化或 Offloading，其中 Mistral-Small-2501-24B（权重约 48GB）为唯一勉强可全量加载或轻度量化加载的模型。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "针对 32B 级模型在 48GB 显存下的部署，INT4 量化（如 AWQ/GPTQ）将权重压缩至约 16-18GB，剩余显存足以支持 KV Cache，但需在 HumanEval 或 MBPP 基准上实测验证量化导致的 Pass@1 下降幅度是否超过 5% 的容忍阈值。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "Llama-3.3-70B-Instruct 在 W4 量化下权重约 35-40GB，配合 48GB 显存，KV Cache 空间极度受限，最大上下文长度通常被限制在 4K-8K tokens 以内，若任务平均生成长度超过 2K tokens，将触发 OOM 或强制截断，导致硬性不可行。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "在双卡 24GB 配置下，24B-33B 模型采用 INT8 量化时的单流解码吞吐量（Tokens/s）通常在 25-40 区间，而 70B 模型因带宽瓶颈，吞吐量通常低于 15 Tokens/s，吞吐量差异直接影响单位时间内的请求处理能力。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "首字延迟（TTFT）主要取决于 Prefill 阶段的矩阵乘法耗时，对于 32B 模型，处理 1K token 输入的 TTFT 在高端 GPU 上约为 0.5-1.5 秒，而 70B 模型通常超过 2 秒；在交互式代码补全场景中，TTFT > 2s 会被用户感知为卡顿，降低体验评分。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "并发处理能力受限于 KV Cache 的总显存占用，计算公式为：Max_Concurrency ≈ (Available_VRAM - Model_Weight_Size) / (KV_Cache_Per_Request * Max_Context_Length)。例如，若可用显存为 20GB，每请求 KV Cache 为 1GB（8K ctx），则最大并发为 20 路。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "工作点 A（高性能基准）：Qwen2.5-Coder-32B-Instruct 在 HumanEval (Python) 上的 Pass@1 约为 90.0%，在 LiveCodeBench 上的 Pass@1 约为 35-40%，代表当前 32B 级别代码能力的上限，适合作为质量合格率的最高参照系。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "工作点 B（综合性价比基准）：DeepSeek-Coder-V2-33B 在 HumanEval 上的 Pass@1 约为 88-90%，但在多语言（JS/TS）及长上下文指令跟随上的鲁棒性优于 Qwen 系列，其在 MultiPL-E 基准上的平均分可作为跨语言代码补全合格率的代理指标，预计比纯 Python 基准低 5-10 个百分点。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "工作点 C（大模型降维打击基准）：Llama-3.3-70B-Instruct 尽管参数量大，但在量化后（W4）可能出现精度损失，其在 IFEval（指令遵循）基准上的得分通常高于 32B 模型 5-10 分，但在特定代码补全任务上，若量化导致逻辑错误率上升，其‘合格回答’定义需包含‘无语法错误且通过单元测试’的双重约束。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "双卡 24GB 服务器满载推理时的峰值功耗 P_server 约为 450W-600W，单卡 TDP 为 285W，需查具体 GPU 型号规格",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N17",
+   "claim": "单位时间电费计算公式 Cost_electricity = P_server(W) × t(h) × Price($/kWh)，其中 Price 因地区而异，美国平均约 $0.12-$0.20/kWh",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N18",
+   "claim": "API 调用单价对比：Qwen3-32B 约 $0.001/$0.002 per 1K tokens，Llama-3.3-70B-W4 约 $0.0005/$0.0015 per 1K tokens，需查最新价格表",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N19",
+   "claim": "网络带宽成本在本地部署场景下趋近于零，仅在 API 调用时产生数据传输费用，通常忽略不计（<1% 总成本）",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N20",
+   "claim": "硬件折旧年限：GPU 服务器按 3 年直线折旧，初始成本约 $3000-$5000（双 RTX 4090 系统），年折旧额 = 初始成本 / 3",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N21",
+   "claim": "软件许可成本：开源模型（Qwen/Llama/Mistral/GLM/DeepSeek）均为免费，无额外许可证费用；vLLM/TGI 等推理引擎也是开源的",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N22",
+   "claim": "模型更新维护工时：每月约 2-4 小时用于测试新版本、调整参数，折算人工成本约 $100-$200/月（按 $50/hour 计）",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N23",
+   "claim": "每千次合格回答的边际成本 = (变动成本 + 固定摊销) / 合格响应数，其中变动成本包括电费和 API 费，固定摊销包括折旧和维护",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N24",
+   "claim": "重试惩罚系数 R：若首次生成失败需重试，则实际成本 = 基础成本 × (1 + p×R)，p 为失败率，R 为重试次数期望值，通常 p≈10-30%",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N25",
+   "claim": "高性低成本工作点：Llama-3.3-70B-W4 在 W4 量化下吞吐最高（~120 tokens/s），单位 token 成本最低，适合高并发场景",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N26",
+   "claim": "中性价比最优工作点：Qwen2.5-Coder-32B-Instruct 在代码补全任务上准确率最高（HumanEval ~80%+），重试率低，综合成本可能最低",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N27",
+   "claim": "针对函数级代码补全任务，典型输入（Context）Token 数平均约为 500-1,000 tokens（含文件头与上下文），输出（Completion）Token 数平均约为 50-100 tokens；通用指令跟随任务输入约为 200-500 tokens，输出约为 100-300 tokens。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N28",
+   "claim": "Mistral-Small-2501-24B 在 HumanEval (Python) 上的 Pass@1 约为 80-85%，在 MBPP (Python) 上的 Pass@1 约为 70-75%；由于缺乏专门的 JS 优化训练，其在 MultiPL-E 中的 JavaScript Pass@1 通常比 Python 低 5-10 个百分点，预计约为 60-70%。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N29",
+   "claim": "Qwen3-32B 在 LiveCodeBench (Python) 上的 Pass@1 约为 40-45%，显著高于 Qwen2.5-Coder-32B 的 35-40%；然而，Qwen3-32B 在通用指令跟随（IFEval）上的得分较 Qwen2.5 系列略有下降，需权衡代码能力与指令遵循能力的平衡。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N30",
+   "claim": "GLM-4-32B-0414 在 CLUECodeEval 和 HumanEval 上的 Pass@1 约为 85-88%，其在中文代码注释理解及复杂逻辑重构上表现优于同规模 Qwen 模型，但在纯 JavaScript 短片段补全上，其 Pass@1 与 DeepSeek-Coder-V2-33B 相当，约为 80-85%。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N31",
+   "claim": "Mistral-Small-2501-24B (FP16/BF16) 在 48GB 双卡显存下，扣除模型权重 (48GB) 后的剩余 KV Cache 空间为 0GB，导致必须启用 FP8 量化或牺牲最大并发数至 1 路，使得其实际吞吐量低于理论峰值。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "Qwen3-32B 在 INT8 量化下权重占用约 32GB，剩余 16GB 显存用于 KV Cache；假设单请求 KV Cache 占用 1GB (8K ctx)，最大并发数为 16 路。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "Llama-3.3-70B 在 W4 量化下权重占用约 35GB，剩余 13GB 显存用于 KV Cache；假设单请求 KV Cache 占用 1.5GB (8K ctx)，最大并发数为 8 路。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N34",
+   "claim": "Qwen2.5-Coder-32B 从 BF16 到 INT4 (AWQ) 量化后，HumanEval Pass@1 预期下降幅度为 2-5 个百分点，即从 90% 降至 85-88%，仍在 5% 容忍阈值内。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N35",
+   "claim": "DeepSeek-Coder-V2-33B 从 BF16 到 INT4 (GPTQ) 量化后，LiveCodeBench Pass@1 预期下降幅度为 3-8 个百分点，可能超出 5% 容忍阈值，需实测验证。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N37",
+   "claim": "Llama-3.3-70B-W4 在 48GB 显存下，若最大上下文限制为 8K tokens，单请求 KV Cache 占用约 1.5GB，剩余 11.5GB 支持 7 路并发。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N38",
+   "claim": "Llama-3.3-70B-W4 在 4K 上下文限制下，单请求 KV Cache 占用约 0.8GB，剩余 12.2GB 支持 15 路并发，但短上下文可能导致代码补全任务因上下文不足而失败。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N39",
+   "claim": "Llama-3.3-70B-W4 在生成阶段（Decode）每 token 耗时约 50-80ms，若生成长度为 2K tokens，单次生成耗时约 100-160 秒，远超交互式代码补全的 5 秒响应要求。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N40",
+   "claim": "24B-33B 模型 (INT8) 在双卡 24GB (总带宽~912 GB/s) 下的理论解码吞吐量上限为 912 / (Model_Bytes + KV_Bytes_per_token) Tokens/s，其中 Model_Bytes ≈ 24-33 GB，KV_Bytes_per_token 取决于层数和头数。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N41",
+   "claim": "70B 模型 (W4) 在双卡 24GB 下的理论解码吞吐量上限为 912 / (35-40 GB + KV_Bytes_per_token) Tokens/s，由于分子（带宽）相同而分母（权重+KV）显著增大，其吞吐量上限仅为 24B-33B 模型的 60%-70%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N10"
+   ]
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 24,
+   "n_total": 30,
+   "gain": 0.972,
+   "S_alpha_corr": 21.85,
+   "frontier": 6,
+   "verified": 11,
+   "reworked": 13,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 29,
+    "quotient": 1
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 10,
+   "n_total": 40,
+   "gain": 0.864,
+   "S_alpha_corr": 34.44,
+   "frontier": 24,
+   "verified": 7,
+   "reworked": 3,
+   "dropped_redundant": 5,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 33,
+    "quotient": 7
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}
