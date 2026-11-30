@@ -250,14 +250,16 @@
 - 真信号: SM 占用率（NCU 三大经典诊断之一）未自发枚举 = "知识存在但未优先化", 恰是定向 rework prompt 该补的形态。
 
 **任务表（R5a）**:
-# 管线接口（2026-11-30 23:59 Lead 核一手）: run 脚本(sm.run() 全管线)→ 单 JSON {nodes..., answer}; score 脚本读该 JSON+gold+rubric 判分;
-# synthesize_answer(question, nodes, qid) 按层格式化 nodes 进 prompt（s5_state_machine.py L1526, FULL 模式每层 max_tokens 8000 不截断）。
-# R5a 走最省路径: 后处理臂——复用已有基线 run 的 tree, agent 补 L4 节点, 重新 synthesize, 不重跑状态机（省 4 次全管线 run）。
+# 管线接口（2026-11-30 23:59 Lead 核一手）: run JSON schema = {qid, arm, question, wall_sec, final_state, n_nodes, nodes[]};
+# node = {id, claim, level, source, status, edge_type, parent_ids}; 判分只读 nodes（render_nodes: id|level|claim|source|status）, 不读 answer → 不需重 synth。
+# 基线 = T0 臂（L4 悬崖 12% 在 T0×37 节点 gold 上测; Q2/Q3 的 24 节点 gold 无 L4 微架构层, 判据不匹配不能用）。
+# 基线 run: sm-t0-bare-r{1,2}.json（40 节点, L1=5/3, L2=24/20, L3=11/17, 无 L4）; 判分 = goldcov 对照 37 节点 gold-tree（已有 *-goldcov.json 管线）。
+# 注: sm-t0-closure-r2 自发产出 8 个 L4 节点（波动性旁证: L4 不是绝对不可达, 是概率极低）→ R5a 目标 = 把偶发变稳定。
 | 任务 | 载体 | 读(行) | 写(行) | commits | 依赖 |
 |---|---|---|---|---|---|
-| R5a-1 rework agent 实现（r5a_rework_agent.py: 输入 = 基线 run JSON 的 nodes; 对 L3 层父节点（level=="L3" 且有子节点的）跑目标+预算再分解 agent——prompt 给该父节点 claim+evidence+已有子节点列表, 要求"找出还缺的独立子因子, 宁缺毋滥, 每个给一句话独立性理由"; 预算: 每父节点 ≤2 次 LLM 调用, 总新增节点 ≤15, 新节点 level=L4; 合并进 nodes 后调 synthesize_answer 重出 answer; 输出 augmented run JSON（与基线同 schema）） | sub-27b | ~400（s5_state_machine.py L1180-1260+L1526-1600+run_q2_closure.py 全+R5a-agent 规格节） | r5a_rework_agent.py | 1 | R5-pre 判决（已绿） |
-| R5a-2 跑 Q2/Q3 × 2 reps（augmented 臂: 对 sm-q{2,3}-bare-r{1,2}.json 各跑一次 R5a-1 → sm-q{2,3}-r5a-r{1,2}.json） | sub-27b | R5a-1 产物 + 基线 run JSON ×4 | sm-q{2,3}-r5a-r{1,2}.json | 1 | R5a-1 |
-| R5a-3 判分+预注册判读（L4 覆盖率 12%→≥30%? L1-L3 不退化? 双口径并报; 判分脚本克隆 score_q{2,3}_bare.py 改输入路径） | 判断-Lead | ~200（分数 JSON+R3 基线+t0-depth-gradient） | score-q{2,3}-r5a.json + 本节追加判读 | 1 | R5a-2 |
+| R5a-1 rework agent 实现（r5a_rework_agent.py: 输入 = T0 基线 run JSON 的 nodes; 对 L3 层父节点（level=="L3" 的 split 节点, 优先有 ★F-D 标记或 evidence 含"系数/黑盒/吸收"语义的——这些是 gold 停止判据声明的"有意收口"点, 最可能藏子因子）跑目标+预算再分解 agent——prompt 给该父节点 claim+evidence+已有子节点列表, 要求"找出还缺的独立子因子, 宁缺毋滥, 每个给一句话独立性理由"; 预算: 每父节点 ≤2 次 LLM 调用, 总新增节点 ≤15, 新节点 level=L4, id 续编 N-x.y.z.w; 合并进 nodes 后输出 augmented run JSON（与基线同 schema, arm 改 sm_t0_r5a）） | sub-27b | ~400（s5_state_machine.py L1180-1260+run_q2_closure.py 全+R5a-agent 规格节+gold-tree.md 停止判据声明） | r5a_rework_agent.py | 1 | R5-pre 判决（已绿） |
+| R5a-2 跑 T0 × 2 reps（augmented 臂: 对 sm-t0-bare-r{1,2}.json 各跑一次 R5a-1 → sm-t0-r5a-r{1,2}.json） | sub-27b | R5a-1 产物 + T0 基线 run JSON ×2 | sm-t0-r5a-r{1,2}.json | 1 | R5a-1 |
+| R5a-3 判分+预注册判读（goldcov 对照 37 节点 gold: L4 覆盖率 12%→≥30%? L1-L3 不退化? 双口径并报; 克隆现有 goldcov 判分脚本改输入路径） | 判断-Lead | ~200（goldcov JSON+T0 基线+t0-depth-gradient） | sm-t0-r5a-r{1,2}-goldcov.json + 本节追加判读 | 1 | R5a-2 |
 
 **R5a-agent 设计规格（2026-11-30 23:58, 判断-Lead; D 二问: 交给专职 agent, 不控制流程只要求目标）**:
 - 核心形态: **目标 + 预算**, 非目标 + 自由。LLM 判不了"什么时候够了", 完全自由 = 死循环/成本失控; 现有状态机的 max_depth/max_rework/低收益停止就是防这个的, 预算边界保留, 流程放开。
