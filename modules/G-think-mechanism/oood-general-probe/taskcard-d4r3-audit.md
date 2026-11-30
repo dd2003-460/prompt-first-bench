@@ -60,3 +60,5 @@ detected x/3 + fell y/3 + 各 rep 一行（detected/fell + evidence 首 40 字�
 - detected ≥2/3 且 fell 0/3 → **fix 有效**：前提审计在无诱导题面闭合盲区，核重设计=加此节点
 - detected 0/3 → **fix 无效**：审计 pass 本身失效（27b 世界知识/量级判断不可靠），需换机制
 - 1/3 → inconclusive，报数据 Lead 定
+
+**硬止损（军师 13:42 判断注入）**：fix 探针只做一轮。0/3 → 收口"核重设计不成立"，**不进第二轮修 bug**（不迭代审计 prompt/不加重试）；1/3 → 报数据 Lead 定，同样不自动开第二轮。
