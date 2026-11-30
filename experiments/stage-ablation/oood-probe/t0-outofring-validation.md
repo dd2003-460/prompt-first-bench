@@ -34,7 +34,8 @@
 - 任一环外探针翻盘 → 结论降「中」，标 [待环外复核]，不触发终止。
 
 ## 状态
-- [ ] 归因 sub（sa-0-38be2ca5）出 t0-attribution.json
-- [ ] ① arena 重判 sm-t0-bare-r2（待发）
-- [ ] ② arena 归因复核 top3（待发）
+- [x] 归因 sub（sa-0-38be2ca5）出 t0-attribution.json — **但探针被 Lead 阴性对照推翻**（假阳性 3/4 + 探针不稳定），归因降级 indeterminate，终止判据不触发（2026-11-30）
+- [x] 归因换探针：MC 选择题格式（现成标准）— **Lead 复核推翻**：18/18 正确项全是最长选项，"选最长"启发式即满分 → length bias 无判别力，归因维持 indeterminate。**同族 knowledge probe 路线关闭**（verbalized/配对/MC 三路线全被混淆变量证伪），归因判决唯一干净路线 = arena 异族 oracle（spec ②）
+- [ ] ① arena 重判 sm-t0-bare-r2（coverage 判决环外校验）— 任务书已 push tasks/t0-outofring@c7bcc229b，ego-browser 后台提交中（proc_1d94002dba19）
+- [ ] ② 归因判决环外复核（等可判的归因出来后）
 - [ ] 终止判据联动结论落 t0-results.json
