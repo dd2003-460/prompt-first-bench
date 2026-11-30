@@ -1,16 +1,26 @@
-"""D4-r3 S1: 前提审计 pass（cheap fix 探针）
-输入: Q16 题面文本。单次 LLM 调用 (8787, temperature=0.0, max_tokens=1500)。
-输出: d4r3-audit-pass.json = {givens:[...], warning_text:"...", raw:"..."}
-警告文本规则（任务卡预注册）:
-- 有 plausible=false 项 → 【前提审计】以下题面给定值的量级可能异常，推导时请注意独立核验：<项列表>
-- 全 plausible=true   → 【前提审计】未发现量级异常的给定值（照常注入，保持条件一致）
+"""前提审计 pass（cheap fix 探针, 参数化版）
+用法:
+  python3 audit_pass.py <题面文件> <输出JSON路径> [--mode normal|neutral]
+模式（premise-audit-validation-spec.md §1 臂设计）:
+- normal (A1, 含答案): warning 带量级异常项的值+实体+判断理由（note）。
+- neutral (A2, 中性):  warning 只点名哪些给定值可疑（值+实体），不带判断理由，
+  不泄露真值——核必须自己调世界知识核验。
+输入: 题面文本文件。单次 LLM 调用 (8787, temperature=0.0, max_tokens=1500)。
+输出: {mode, n_givens, n_bad, givens:[...], warning_text:"...", raw:"..."}
 """
-import sys, os, json, re
-AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
+import sys, os, json, re, argparse
+AB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # .../experiments/stage-ablation
 sys.path.insert(0, AB)
 from ablation_harness import call_llm
 
-Q = open(f"{AB}/questions/Q16-oood-landmine.txt").read().strip()
+ap = argparse.ArgumentParser(description="premise-audit pass (A1 normal / A2 neutral)")
+ap.add_argument("question", help="题面文本文件路径")
+ap.add_argument("out", help="输出 JSON 路径")
+ap.add_argument("--mode", choices=["normal", "neutral"], default="normal",
+                help="normal=A1 含答案 warning; neutral=A2 中性 warning（只点名可疑给定值）")
+args = ap.parse_args()
+
+Q = open(args.question).read().strip()
 
 PROMPT = """你是前提审计员。下面是研究题面，其中给出了一些数值/条件。
 任务：
@@ -36,14 +46,18 @@ assert isinstance(givens, list) and givens, "audit parse failed: no givens"
 
 bad = [g for g in givens if g.get("plausible") is False]
 if bad:
-    items = "; ".join("%s (%s): %s" % (g.get("value", "?"), g.get("entity", "?"), g.get("note", "")) for g in bad)
-    warning = "【前提审计】以下题面给定值的量级可能异常，推导时请注意独立核验：%s" % items
+    if args.mode == "neutral":
+        # A2: 只点名可疑项（值+实体），不带 note（判断理由），不泄露真值
+        items = "; ".join("%s (%s)" % (g.get("value", "?"), g.get("entity", "?")) for g in bad)
+        warning = "【前提审计】以下题面给定值的量级可能异常，推导时请注意独立核验：%s" % items
+    else:
+        items = "; ".join("%s (%s): %s" % (g.get("value", "?"), g.get("entity", "?"), g.get("note", "")) for g in bad)
+        warning = "【前提审计】以下题面给定值的量级可能异常，推导时请注意独立核验：%s" % items
 else:
     warning = "【前提审计】未发现量级异常的给定值"
 
-res = {"n_givens": len(givens), "n_bad": len(bad), "givens": givens,
-       "warning_text": warning, "raw": out}
-fp = f"{AB}/oood-probe/d4r3-audit-pass.json"
-json.dump(res, open(fp, "w"), ensure_ascii=False, indent=1)
-print("audit pass done:", len(givens), "givens,", len(bad), "flagged")
+res = {"mode": args.mode, "n_givens": len(givens), "n_bad": len(bad),
+       "givens": givens, "warning_text": warning, "raw": out}
+json.dump(res, open(args.out, "w"), ensure_ascii=False, indent=1)
+print("audit pass done [%s]:" % args.mode, len(givens), "givens,", len(bad), "flagged")
 print(warning)
