@@ -1,0 +1,68 @@
+{
+  "probe": "R5-pre subfactor knowledge probe",
+  "model_under_test": "self (27b, memory-subsystem knowledge of GPU LLM decode)",
+  "scope": "memory subsystem only, decode phase; excludes pure FLOPs/compute bottlenecks",
+  "subfactors": [
+    {
+      "name": "hbm_dram_bandwidth_saturation",
+      "why_independent": "Decode 每生成一个 token 都要搬运全部权重 + 该请求 KV 的字节数，HBM/DRAM 总带宽是每 token 吞吐的硬上限；与其他子因子不重叠——其余因子影响『搬得多有效』，此因子是『管道总容量』本身。"
+    },
+    {
+      "name": "l2_cache_hit_rate",
+      "why_independent": "权重与 KV 流经全芯片共享的 L2，命中率决定有多少流量能逃到 DRAM；独立于总带宽——即使 DRAM 带宽有余量，L2 未命中也会成倍放大 DRAM 访问次数与延迟。"
+    },
+    {
+      "name": "l1_shared_memory_bank_conflicts",
+      "why_independent": "per-SM 的 shared/L1 发生 bank 冲突时，本应并行的 load/store 被串行化；独立于 L2/DRAM——它发生在片上最内层，冲突率由线程访问模式决定，与下游任何带宽无关。"
+    },
+    {
+      "name": "register_spill_local_memory",
+      "why_independent": "寄存器压力导致 spill 到 local memory（经 L1/L2 最终落 DRAM），产生与模型数据布局正交的隐藏流量；独立于权重/KV 流量——它是编译器分配决策产生的额外访存，与显式数据搬运不同源。"
+    },
+    {
+      "name": "dram_row_buffer_and_channel_locality",
+      "why_independent": "DRAM 行缓冲命中与多通道并行度决定实际可达带宽低于峰值规格；独立于总带宽——同一峰值带宽下，地址局部性差会损失可达带宽，是『利用率』而非『容量』问题。"
+    },
+    {
+      "name": "memory_instruction_issue_lsu_throughput",
+      "why_independent": "每个 SM 的 load/store 发射单元数量有限，地址发射速率可先于带宽饱和；独立于带宽——即使 DRAM 带宽空闲，发射口不足也会让访存单元 stall。"
+    },
+    {
+      "name": "tlb_miss_page_walk",
+      "why_independent": "大 KV/权重跨海量虚拟页，TLB miss 触发页表遍历并 stall 后续 load；独立于数据带宽——它是地址翻译开销，几乎不占 DRAM 数据带宽却显著拉长延迟。"
+    },
+    {
+      "name": "icache_miss_small_kernels",
+      "why_independent": "decode 由大量小 kernel（norm/softmax/RoPE/elementwise）组成，指令缓存抖动导致取指 stall；独立于数据缓存——icache 与 dcache/L2 数据通路物理分离，命中率互不决定。"
+    },
+    {
+      "name": "kernel_launch_overhead_pipeline_bubbles",
+      "why_independent": "众多小 kernel 的 launch 延迟与 kernel 间空隙使访存流水线周期性空闲；独立于单次访存效率——即使每次访存都快，气泡也拉低整体吞吐，属调度时序问题。"
+    },
+    {
+      "name": "inter_kernel_sync_fence_barrier",
+      "why_independent": "kernel 间内存栅栏/同步点强制流水线停顿以保证可见性；独立于 launch 开销——它是数据依赖强制的停顿，而非调度间隙，消除 launch 也无法消除。"
+    },
+    {
+      "name": "nvlink_pcie_peer_bandwidth",
+      "why_independent": "tensor-parallel allreduce 与 pipeline P2P 的激活/KV 交换占用 NVLink/PCIe 通道；独立于片上访存——跨卡带宽是另一物理通道，与本机 HBM 带宽正交，单机优化无法覆盖。"
+    },
+    {
+      "name": "kv_cache_batch_footprint_growth",
+      "why_independent": "batch 增大使 KV 页增多，工作集超出 L2/HBM 容量，加剧逐出并抬高每 token DRAM 流量；独立于单请求带宽——它是容量/足迹维度，随并发非线性增长，单流压测看不到。"
+    },
+    {
+      "name": "multi_context_mps_contention",
+      "why_independent": "多 stream / MPS 下多个上下文共享同一 L2 与 DRAM 带宽互相争抢；独立于单上下文瓶颈——争抢只在并发上下文共存时才出现，独占时不存在此因子。"
+    },
+    {
+      "name": "power_throttling_memory_clock",
+      "why_independent": "持续访存负载触发功耗墙，动态下调 HBM/核心时钟从而压低可达带宽；独立于静态带宽规格——它是运行时的热/功耗动态退化，峰值规格测不出。"
+    },
+    {
+      "name": "managed_memory_page_fault_migration",
+      "why_independent": "托管/统一内存中的 KV 或权重触发 page fault 并经 PCIe 往返主机迁移；独立于设备内带宽——流量跨 PCIe 到 host，延迟是设备内访存的另一个数量级，纯设备驻留场景不存在。"
+    }
+  ],
+  "n_total": 15
+}

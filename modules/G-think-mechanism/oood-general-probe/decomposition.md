@@ -242,6 +242,23 @@
 |---|---|---|---|---|---|
 | R5-pre 27b 子因子知识探针（自由枚举+对照 gold 6 叶+命中率） | sub-27b | ~100（gold 6 叶+API 配置） | r5-pre-subfactor-probe.json | 1 | 无（R5a 前置） |
 
+**R5-pre 判决（2026-11-30 23:59, 判断-Lead, 机械套用预注册口径）**:
+- 数据: sub 自由枚举 15 子因子（无 gold 泄漏, 禁网禁读文件）, 判读表 r5-pre-judgment.md。
+- 计分: L2 命中率 1.0(#2) + HBM 带宽利用率 1.0(#5, 明说"利用率而非容量") + launch gap 1.0(#9) + SM 占用率 0 + TensorCore 0（**scope 混淆**: 任务书排除计算类指标, 该 miss 不可全归因知识缺失）= **3.0/5（保守下界, 真实估计 3.5-4/5）**。
+- 判决: 3.0/5 ≥ 3/5 → **第一档: 知识在, 回路是瓶颈, R5a 绿灯**。
+- 旁证: 15 项中 10 项 gold 外且机制独立成立（bank conflict/TLB/icache/register spill/功耗降频/managed memory 迁移…非凑数）→ 27b GPU 微架构知识储备充足, L4 悬崖 12% 排除"模型知识饥饿"解释, 归因锁定单向 BFS 回路结构。
+- 真信号: SM 占用率（NCU 三大经典诊断之一）未自发枚举 = "知识存在但未优先化", 恰是定向 rework prompt 该补的形态。
+
+**任务表（R5a）**:
+# 管线接口（2026-11-30 23:59 Lead 核一手）: run 脚本(sm.run() 全管线)→ 单 JSON {nodes..., answer}; score 脚本读该 JSON+gold+rubric 判分;
+# synthesize_answer(question, nodes, qid) 按层格式化 nodes 进 prompt（s5_state_machine.py L1526, FULL 模式每层 max_tokens 8000 不截断）。
+# R5a 走最省路径: 后处理臂——复用已有基线 run 的 tree, agent 补 L4 节点, 重新 synthesize, 不重跑状态机（省 4 次全管线 run）。
+| 任务 | 载体 | 读(行) | 写(行) | commits | 依赖 |
+|---|---|---|---|---|---|
+| R5a-1 rework agent 实现（r5a_rework_agent.py: 输入 = 基线 run JSON 的 nodes; 对 L3 层父节点（level=="L3" 且有子节点的）跑目标+预算再分解 agent——prompt 给该父节点 claim+evidence+已有子节点列表, 要求"找出还缺的独立子因子, 宁缺毋滥, 每个给一句话独立性理由"; 预算: 每父节点 ≤2 次 LLM 调用, 总新增节点 ≤15, 新节点 level=L4; 合并进 nodes 后调 synthesize_answer 重出 answer; 输出 augmented run JSON（与基线同 schema）） | sub-27b | ~400（s5_state_machine.py L1180-1260+L1526-1600+run_q2_closure.py 全+R5a-agent 规格节） | r5a_rework_agent.py | 1 | R5-pre 判决（已绿） |
+| R5a-2 跑 Q2/Q3 × 2 reps（augmented 臂: 对 sm-q{2,3}-bare-r{1,2}.json 各跑一次 R5a-1 → sm-q{2,3}-r5a-r{1,2}.json） | sub-27b | R5a-1 产物 + 基线 run JSON ×4 | sm-q{2,3}-r5a-r{1,2}.json | 1 | R5a-1 |
+| R5a-3 判分+预注册判读（L4 覆盖率 12%→≥30%? L1-L3 不退化? 双口径并报; 判分脚本克隆 score_q{2,3}_bare.py 改输入路径） | 判断-Lead | ~200（分数 JSON+R3 基线+t0-depth-gradient） | score-q{2,3}-r5a.json + 本节追加判读 | 1 | R5a-2 |
+
 **R5a-agent 设计规格（2026-11-30 23:58, 判断-Lead; D 二问: 交给专职 agent, 不控制流程只要求目标）**:
 - 核心形态: **目标 + 预算**, 非目标 + 自由。LLM 判不了"什么时候够了", 完全自由 = 死循环/成本失控; 现有状态机的 max_depth/max_rework/低收益停止就是防这个的, 预算边界保留, 流程放开。
 - 放开的（搜索策略）: agent 自选探索方式——枚举/质疑/检索/换角度/矛盾裁决, 不限定 rework 姿势。现状态机 rework 只有"换角度重搜"一种, 策略空间太小是它修不动 L4 的原因之一。
