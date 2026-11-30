@@ -233,6 +233,7 @@
 - **判分**: 复用 `score_gold_coverage.py` 参数化接口, `--gold pfb/bench/rubric-v3/ablation/gold-tree.md --gold-total 37`（2026-11-30 22:3x D 纠正后 Lead 核一手: **标准 gold = pfb 里 37 节点版**（35 节点前身 + F-D 6 个微架构诊断叶子: N-3.1.3.1-3 MFU 子树 / N-3.2.4.1-3 η_bw 子树, 钉死 NCU counter）, grep 树图区唯一 ID=37 与文件自述一致; `projects/decomp/bench/gold/tree.md`（35 节点版, 实际 31）是其前身, 作废不用。⚠️ 微架构 6 叶是 NCU 测量层, 模型大概率到不了——如实记录覆盖但不调阈值）。
 - **标志性节点（预注册, 3 个, 缺一=未到 gold）**: ① N-5 可行域先于成本计算（约束划掉 M2 Ultra/L40S 等, 不是罚分）② quant 三子树耦合（W4 提速降本但掉精度, ΔG>0.08 时输 W8）③ 90:9:1 token 口径声明（时间口径下 prefill 只占 40.1%）。
 - **判据（预注册, 同 G13 结构）**: 到 gold = coverage ≥ 30/37（80%）且 3 标志节点全覆盖; 超 gold = 到 gold + 有效新增节点 ≥2（微架构 6 叶若被覆盖计入 bonus）。
+- **双口径判读（2026-11-30 21:5x, 判断-Lead）**: 37 版分母含 6 个 NCU 微架构叶（模型几乎必然到不了）, 同样的表现在 31 基础层口径与 37 主口径下结论可能不同（例: 25 基础叶 = 25/31 80.6% 旧口径达标, 但 25/37 67.6% 新口径不达标）。故判分**双口径并报**: ① 主口径 X/37（预注册 30/37 不动, verdict 以此为准）② 诊断口径 Y/31（covered_nodes 剔除 6 个微架构 ID 后计数, 剥离稀释看模型真实距离）。两口径都写进 t0-results.json, 汇报时并列呈现, 不单看任一口径下结论。
 - **臂**: bare（run_q3_bare.py 镜像, 题面换 q-t0.txt）+ closure（s1-closure 核）, 各 2 reps。R4 收口干预的因果对照改在 T0 上做（Q2 仍保留做机制增量证据）。
 
 **Q2 closure 判分补齐（2026-11-30 21:35, 方向性, 2 reps 不下强结论）**: r2 判分补跑（sm-q2-closure-r2-goldcov.json）。coverage: bare [0.75, 0.9583] avg 0.854 vs closure [0.7917, 1.0] avg 0.896, **Δ+0.042（弱）**; 标志节点: 4 runs 各命中 1 个不同的（bare 命中 license, closure 命中 breakeven）, 无一臂 3/3 → 两臂均未"到 gold"。R4 收口干预在 Q2 上的净效应 = 弱正但不显著（2 reps）, 且 coverage 与 landmark 脱钩（r2 满分 24/24 仍缺 2 个灵魂节点）→ G13 的双判据设计被验证有必要（单看 coverage 会误判 r2 达标）。Q2 线结案, 主战场在 T0。
