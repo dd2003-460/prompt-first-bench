@@ -230,6 +230,7 @@ def main():
     ap.add_argument("--run", required=True, help="模型输出 sm-*.json 路径")
     ap.add_argument("--gold", help="gold 树路径（覆盖预设）")
     ap.add_argument("--gold-total", type=int, help="gold 节点总数（覆盖预设, 即覆盖分母）")
+    ap.add_argument("--to-gold-n", type=int, help="到 gold 阈值节点数（覆盖预设 to_gold_n; 自定义模式默认 20, 必须按预注册显式传）")
     ap.add_argument("--landmarks-json", help="标志性节点清单 JSON（{name: desc}, 覆盖预设）")
     ap.add_argument("--out", help="输出 json 路径（默认: <run 名去 sm->-goldcov.json）")
     args = ap.parse_args()
@@ -250,6 +251,8 @@ def main():
         preset["landmarks"] = json.load(open(args.landmarks_json, encoding="utf-8"))
     if args.gold_total:
         preset["gold_total"] = args.gold_total
+    if args.to_gold_n:
+        preset["to_gold_n"] = args.to_gold_n
 
     out_fp = args.out
     if not out_fp:
