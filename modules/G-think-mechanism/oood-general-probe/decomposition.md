@@ -217,8 +217,13 @@
 - **Q2 同步**: Q2 gold 24 节点，coverage 判据同构（≥19/24 + 标志节点），Q2 跑完一并判读。
 - **成本**: 每 run 一次 judge 调用（同族判官，~1min），4 runs 共 ~5min，可忽略。
 
+**R4 判读分工（预注册, 2026-11-30）**: Q2 与 Q3 的 coverage 数字回答不同问题, 判读时分看:
+- **Q2 = 机制增量证据**: Q2 题面/gold 全程未动, 裸核 vs closure 两臂的 coverage 差 = 收口干预的净效应（唯一干净的因果对照）。
+- **Q3 = 绝对达标证据**: Q3 裸核是旧开放题面（题面缺陷压低 coverage, 只作参考）, closure 臂是新匹配题面 — Q3 closure 的 coverage 对照 30+ 节点扩展 gold 直接回答 D 的验收问题（GPU 调研到/超 gold 没）。
+- **基线口径**: coverage-baseline.json 全部对旧 gold（pre-microarch-extension, 17 节点版, 快照 gold-snapshot-20261130/）; 扩展 gold 出来后 Q3 closure 臂用新 gold 重判一次, 两版数字都留（旧 gold 数 = 下限, 新 gold 数 = D 验收口径）。
+
 **定位（D 原话, objfunc d-messages）**: "原来 gold-tree 要不加入更深层级例如微架构效率，然后 prb 作为进阶的验证（因为如果这个题都没做好 prb 一定不行）" → 扩展后的 GPU 题（30+ 节点含微架构层）= pfb 进阶验证基准: 此题做不到 → pfb 整体不成立。gold 扩展 sub 在跑 (deleg_7ca422ed)。
 
-**命名约定（D 2026-11-30）**: "GPU 题" = Q3 推理基建框架选型题（gold-inference-infra 25 节点树）, D 的简化称呼, 本文档及后续沟通统一用此指代。
+**命名约定（D 2026-11-30）**: "GPU 题" = Q3 推理基建框架选型题（gold-inference-infra 树, 原 17 主节点, 微架构扩展中 → 30+）, D 的简化称呼, 本文档及后续沟通统一用此指代。
 
 **R4 方法学修正（2026-11-30 21:2x, 判断-Lead）**: 发现 Q3 题面（开放版, 无约束）与 gold-inference-infra/tree.md 的约束集不匹配——gold 的 SLO 达标（N-2.1/N-2.2）、n=min(n_mem,n_slo)（N-2.3/N-3.2）、负载画像第一变量（§6）节点全靠题面给定的硬件/SLO/负载才能填, 开放题面上模型到不了这些节点 → "到不了 gold"会是题面缺陷而非系统能力, 污染 R3 收口弱 verdict。修正: q3-question.txt 补 gold 约束集（4×3090/96GB + SLO TTFT<2s/TPOT<60ms/并发≥8 + 负载 in1500/out500/并发 8-32, commit f665719cd）, 杀掉用旧题面起的 Q3 closure run（pid 33520/33521, 启动时已读入旧题面）用新题面重起; Q2 题面本就含 gold 约束（候选/预算/许可证）, 不动, 继续跑做 R4 对照。此后 Q3 的"到/超 gold"比较才有效: 判分对照 gold 树, 主指标 S3+C3, 成功 = S3+C3 提升 ≥2.0/rep 且 C2 不退化。
