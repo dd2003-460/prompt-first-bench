@@ -1,0 +1,472 @@
+{
+ "qid": "oood-s4-t0-bare-sm-r1",
+ "arm": "t0_bare",
+ "audit_source": null,
+ "question": "我要在本机部署一个 27B 规模的开源模型（46 层 / 16 KV 头 / d=128，KV cache 约 0.377 MB/token，64K 上下文约 24.7 GB；量化档位可选 W4/W8/W16），用来对外跑推理任务。\n\n负载画像：64K 上下文，token 口径下 缓存命中 : 新输入 : 输出 ≈ 90 : 9 : 1。\n\n硬约束：\n1. 每个并发流 decode 速度 ≥ 20 tok/s\n2. 显存装得下（权重 + KV cache + 并发数）\n\n目标：在可行方案中选「每个通过任务的成本最低」的硬件系统。做不对的任务要重做。\n\n候选硬件配置（8 个）：RTX 3090×2、RTX 3090×4、RTX 5090 32GB×1、A100 40GB SXM×1、A100 40GB SXM×2、L40S 48GB×1、Mac Studio M2 Ultra 192GB、V100 32GB×2；每个配置 × W4/W8/W16 三档量化。\n\n请帮我拆解：决定「每个通过任务的成本」的所有因素都有哪些，并对候选配置给出排名判断。",
+ "wall_sec": 341.7,
+ "final_state": "rework",
+ "n_nodes": 40,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "显存容量与布局可行性：评估不同量化档位下权重占用与 64K 上下文 KV Cache 需求在特定 GPU 显存中的容纳能力，确定最大支持并发数及是否满足硬性显存约束。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "解码速度与并发瓶颈：分析硬件带宽/算力特性对 Decode 阶段（受限于 HBM/GDDR 带宽）的影响，判断在 D1 确定的并发数下是否能维持 ≥ 20 tok/s 的单流速度。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "量化精度与任务成功率：评估 W4/W8/W16 不同量化档位对模型输出质量的潜在影响，结合负载特征（高缓存命中率）推导任务一次性通过的概率，作为成本的分母修正项。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "硬件单位时间成本结构：对比候选硬件配置的资本支出（CAPEX）摊销与运营支出（OPEX/电力），建立单位时间的硬件成本基准，用于计算分子部分的直接硬件开销。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N5",
+   "claim": "综合成本效能排名：整合 D1-D4 的数据，计算每个可行配置的单位成功任务总成本，识别因重试机制放大成本的劣势方案，并对所有 24 种组合进行最终排序。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N6",
+   "claim": "模型权重静态显存占用：W4量化≈13.5 GB，W8量化≈27 GB，W16量化≈54 GB（基于27B参数规模计算）",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N7",
+   "claim": "单流64K上下文KV Cache显存占用：0.377 MB/token × 65536 tokens ≈ 24.7 GB",
+   "level": "L2",
+   "source": "given",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "候选硬件总显存容量：RTX 3090×2(48GB)/4(96GB)、RTX 5090(32GB)、A100 40GB(40/80GB)、L40S(48GB)、Mac M2U(192GB)、V100×2(64GB)",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "最大并发数计算公式：Max_Concurrency = floor((Total_VRAM - Weights_VRAM - Runtime_Overhead) / KV_Cache_Per_Stream)，其中Runtime_Overhead≈1-2GB",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "前沿工作点-高并发低成本：RTX 3090×4 W4量化，权重13.5GB+4*24.7GB KV=112.3GB > 96GB不可行，需降至3并发(87.6GB)或采用PagedAttention优化",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "前沿工作点-高精度单卡：L40S 48GB W8量化，权重27GB+1*24.7GB KV=51.7GB < 48GB不可行，W4下13.5+24.7=38.2GB可行1并发",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "解码速度下限约束：Decode阶段为Memory-Bound，最小带宽需求 = (Weights_Size + KV_Size_per_step) / Time_Per_Token，Time_Per_Token ≤ 50ms (20 tok/s)",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "GPU内存带宽规格：RTX 3090(936 GB/s), RTX 5090(~1.8 TB/s [待核验]), A100 SXM(2.0 TB/s), L40S(864 GB/s), V100(900 GB/s), Mac M2U(800 GB/s)",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "前沿工作点-带宽充裕高吞吐：A100 40GB SXM W4量化，单流Decode需读取~13.5GB权重+KV增量，2.0 TB/s带宽下理论上限>100 tok/s，满足20 tok/s约束且有冗余",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "前沿工作点-带宽瓶颈风险：RTX 3090 W8量化，单流Decode需读取27GB权重，936 GB/s带宽下理论极限≈34 tok/s，但多并发下带宽分摊可能导致单流<20 tok/s",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "量化位宽与任务成功率关系：W16≈100%基准，W8≈95-98% [待核验]，W4≈80-90% [待核验]，基于PPL和下游任务准确率回归",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N17",
+   "claim": "前沿工作点-高精度高成本：W16量化，任务成功率P_pass≈1.0，重做概率P_fail≈0，但显存占用最高，限制并发数，单位成本=硬件折旧/吞吐量",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N18",
+   "claim": "前沿工作点-低成本高风险：W4量化，任务成功率P_pass≈0.85 [待核验]，重做概率P_fail≈0.15，有效吞吐量=Raw_Throughput * P_pass，需考虑重试带来的额外计算成本",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N19",
+   "claim": "CAPEX摊销成本模型：$C_{ca\\text{max}} = \\sum_{i} (P_i \\times N_i) / L_{life}$，其中 $P_i$ 为单卡市场价，$N_i$ 为数量，$L_{life}$ 为折旧年限（默认3年），需获取2024年Q4各型号现货价格以计算年化固定成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N20",
+   "claim": "OPEX电力成本模型：$C_{opex} = P_{power} \\times T_{task} / E_{eff}$，其中 $P_{power}$ 为当地电价（$/kWh），$T_{task}$ 为单任务平均耗时（秒），$E_{eff}$ 为能效比（J/token），需结合各硬件TDP与推理效率估算每任务能耗。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N23",
+   "claim": "多卡互联带宽差异显著，NVLink (A100/V100) 提供 600+ GB/s 双向带宽，PCIe 4.0 x16 (RTX 3090/5090) 仅约 32 GB/s，影响张量并行(Tensor Parallelism)时的AllReduce通信开销，进而制约多卡解码速度。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N24",
+   "claim": "各候选GPU的FP16/BF16峰值算力（TFLOPS）：A100 SXM约为312 TFLOPS，L40S约为362 TFLOPS，RTX 3090约为71 TFLOPS，RTX 5090预计超过200 TFLOPS，决定Prefill阶段（9%新输入）的计算瓶颈及最大并发处理能力。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N25",
+   "claim": "量化对解码速度的非线性影响：W4量化虽减少显存占用，但由于反量化(Dequantization)计算开销及内核(Kernel)效率降低，实际解码速度可能比W8慢10-20%，而W8通常能保持接近W16的95%以上速度。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N26",
+   "claim": "量化精度损失的具体量化指标：对于27B级LLM，W8量化通常导致困惑度(PPL)增加<0.5，而W4量化可能导致PPL增加1.0-2.0，且在长文本生成中累积误差更明显，直接影响任务通过率阈值。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N27",
+   "claim": "Runtime_Overhead (运行时开销) 的构成项包括：CUDA Context (~0.5 GB)、KV Cache 碎片预留 (PagedAttention block overhead ~5-10% of allocated KV memory) 以及激活值缓冲区 (Activation Buffer, 取决于 batch size 和 max_seq_len)。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N28",
+   "claim": "KV_Cache_Per_Stream 的精确计算公式为 $2 \\times L \\times H_{kv} \\times D_{head} \\times BytesPerElement$，其中 L=46, H_kv=16, D_head=128, BytesPerElement 取决于精度 (FP16=2B, INT8=1B)，若启用 KV Cache 量化 (如 INT8) 则显存占用减半。",
+   "level": "L3",
+   "source": "given",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N29",
+   "claim": "PagedAttention 的物理内存页大小 (Block Size) 通常为 16 tokens，这意味着实际可用的有效并发数需向下取整到 Block Size 的倍数，且最后一页未满部分视为浪费，导致实际显存利用率低于理论最大值约 3-5%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N30",
+   "claim": "RTX 3090×4 在 PCIe 4.0 互联下，Tensor Parallelism (TP=4) 的 AllReduce 通信延迟约为 5-10 ms/step（取决于消息大小），这将叠加到解码延迟上，使得实际单流 Decode 速度下降 10-15%，可能使原本接近 20 tok/s 边缘的配置跌破阈值。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N31",
+   "claim": "在 3 并发 (87.6 GB) 场景下，RTX 3090×4 (总带宽 4*936=3744 GB/s) 的单流 Decode 理论带宽上限为 $3744 / (13.5 + 24.7 \\times 3 \\times \\Delta t)$，由于 Decode 阶段主要读取权重，每 token 读取量约为 13.5 GB / 4 卡 = 3.375 GB/卡，单卡带宽 936 GB/s 支持的理论速度约为 $936 / 3.375 \\approx 277$ tok/s (理想无通信)，扣除通信和计算开销后，需验证是否仍 > 20 tok/s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "RTX 3090×4 W4 量化方案的单位任务成本计算需纳入：1) 硬件折旧 (4张3090总价/寿命)；2) 电力成本 (4*350W TDP * 运行时间)；3) 失败重试成本 (P_fail=0.15 * 单次推理耗时 * 重试次数)。由于并发高，吞吐量高，单位成本主要受电力和折旧主导，重试成本占比 <5%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "L40S 48GB W4 量化 (1并发) 的 Decode 带宽瓶颈分析：L40S 带宽 864 GB/s，W4 权重 13.5 GB，每 token 读取 13.5 GB，理论最大速度 $864 / 13.5 = 64$ tok/s。扣除 KV Cache 读取增量和计算开销，实际速度预计 40-50 tok/s，远超 20 tok/s 约束，带宽非瓶颈，瓶颈转为算力或软件栈效率。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N37",
+   "claim": "W4量化Decode速度修正因子：实际带宽利用率 η_w4 ≈ 0.8-0.9（因反量化计算开销），有效带宽需求 BW_eff_w4 = BW_min_w4 / η_w4",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N38",
+   "claim": "多并发Decode带宽分摊模型：N_concurrent流的单流带宽需求 BW_per_stream = Total_GPU_BW / N_concurrent，需满足 BW_per_stream ≥ BW_min_single_stream",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N39",
+   "claim": "RTX 5090 32GB GDDR7显存带宽规格：官方规格为1.792 TB/s (1.792 TB/s)，需确认是否为单卡带宽还是聚合带宽",
+   "level": "L3",
+   "source": "search",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N41",
+   "claim": "Mac Studio M2 Ultra统一内存带宽：800 GB/s，但CPU/GPU共享带宽，实际GPU可用带宽可能低于标称值，需考虑CPU后台任务占用",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N43",
+   "claim": "A100 40GB SXM W4量化单流Decode理论速度：BW_A100=2039 GB/s，W4权重=13.5GB，KV增量≈0.377MB/token，T_token_max = (13.5GB + 0.377MB) / 2039 GB/s ≈ 6.6ms，理论上限≈151 tok/s",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N44",
+   "claim": "A100 40GB SXM W4量化最大并发数：Total_VRAM=40GB，Weights=13.5GB，Overhead=1.5GB，剩余KV空间=25GB，Max_Concurrency = floor(25GB / 24.7GB) = 1并发",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N45",
+   "claim": "A100 40GB SXM W4量化1并发下Decode速度验证：单流带宽需求=13.5GB/50ms=270 GB/s，A100带宽2039 GB/s >> 270 GB/s，带宽冗余率≈7.5倍，满足20 tok/s约束",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N46",
+   "claim": "RTX 3090双卡W8量化下，张量并行(TP=2)的AllReduce通信延迟约为1.5-3ms/token（基于PCIe 4.0 x16 32GB/s带宽与27GB权重同步需求估算），导致有效解码带宽利用率下降至~60-70%，单流实际Decode速度降至~20-24 tok/s，逼近20 tok/s硬约束红线",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N47",
+   "claim": "RTX 3090单卡W8量化在64K上下文Prefill阶段需处理27GB权重加载与KV初始化，耗时约30-50秒（基于936GB/s带宽与27GB数据量），远超单流Decode的持续负载，构成启动延迟瓶颈而非稳态带宽瓶颈",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 19,
+   "n_total": 24,
+   "gain": 0.973,
+   "S_alpha_corr": 18.49,
+   "frontier": 5,
+   "verified": 13,
+   "reworked": 6,
+   "dropped_redundant": 2,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 24
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 16,
+   "n_total": 40,
+   "gain": 0.878,
+   "S_alpha_corr": 36.75,
+   "frontier": 19,
+   "verified": 13,
+   "reworked": 3,
+   "dropped_redundant": 8,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 32,
+    "quotient": 8
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}
