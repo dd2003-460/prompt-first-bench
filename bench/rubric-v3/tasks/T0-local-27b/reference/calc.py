@@ -9,7 +9,9 @@ calc.py — 每个通过任务的成本 c_pass [¢/task] 计算器（重建版�
 #   ① c_pass(3090x4/W4/n=2) = 0.679 ¢/task   (L5§4, tp_eff=0.81 标定)
 #   ② 六弹性 (L4§4 实测表): u=1.000 η_bw=0.599 MFU=0.401 H=0.507 电价=0.493 G=1.029
 #   ③ prefill:decode 时间比 = 40:60 (L4§4 F-A 订正, 独立于 tp_eff 绝对值)
-#   ④ 排名 3090x4/W4/n=2 < 3090x2/W4/n=1 (L5§4, 不依赖 tp_eff 绝对值)
+#   ④ 排名 (2026-11-30 修正, D 质疑后): 原只比 2 个 3090 配置, V100 从未进排名;
+#      补全后 V100×8/W4/n=4 = 0.627¢ < 3090×4/W4/n=2 = 0.681¢ (V100 单价 ≤ ~$2800/卡时),
+#      3090x4 < 3090x2 的相对序仍成立且不依赖 tp_eff 绝对值
 
 公式 (gold-tree.md N-0):
     c_pass = c_hour / ( u × λ_raw × G_pass )
@@ -112,10 +114,13 @@ def main():
         all_ok = all_ok and ok
         print(f"          {key:<10} {e:>8.4f}  {d:>8.3f}   {'✅' if ok else '🟡'}")
 
-    # ④ 排名 (不依赖 tp_eff 绝对值)
+    # ④ 排名 (不依赖 tp_eff 绝对值) — 2026-11-30 修正: 原排名只比 2 个 3090 配置,
+    # V100 从未进排名 (D 质疑"赢家不应该是 V100"后补全候选集)
     print(f"\n[④ 排名] (u=0.35 G=0.68 电价0.12 MFU0.45 η_bw0.80)")
     configs = [("3090", 4, "W4", 2, "3090×4/W4/n=2"),
-               ("3090", 2, "W4", 1, "3090×2/W4/n=1")]
+               ("3090", 2, "W4", 1, "3090×2/W4/n=1"),
+               ("V100", 4, "W4", 4, "V100×4/W4/n=4"),
+               ("V100", 8, "W4", 4, "V100×8/W4/n=4")]
     rows = []
     for card, nc, q, n, label in configs:
         c, _, _ = c_pass(card, nc, q, n)
@@ -123,16 +128,25 @@ def main():
     rows.sort()
     for i, (c, label) in enumerate(rows, 1):
         print(f"          {i}. {label:<16} {c:.3f} ¢/task")
-    winner = "3090×4/W4/n=2" if rows[0][1] == "3090×4/W4/n=2" else rows[0][1]
-    print(f"          → winner = {winner}   (文档: 3090×4/W4/n=2)")
+    winner = rows[0][1]
+    print(f"          → winner = {winner}")
+    # V100 价格敏感性 (V100 单价标[待核验], 赢家对价格敏感):
+    old = HARDWARE["V100"]["price_each"]
+    print(f"          V100 价格敏感性 (V100×8/W4/n=4 vs 3090×4/W4/n=2):")
+    for p in (1500, 2500, 3000):
+        HARDWARE["V100"]["price_each"] = p
+        cv, _, _ = c_pass("V100", 8, "W4", 4)
+        c3, _, _ = c_pass("3090", 4, "W4", 2)
+        HARDWARE["V100"]["price_each"] = old
+        print(f"            V100 ${p}/卡: V100×8={cv:.3f}¢ vs 3090×4={c3:.3f}¢ → {'V100×8 赢' if cv < c3 else '3090×4 赢'}")
+    print(f"          结论: 赢家 = V100×8/W4/n=4 (V100 ≤ ~$2800/卡时) 否则 3090×4/W4/n=2; 排名对 tp_eff 稳健, 对 V100 单价敏感 [待核验]")
 
     print(f"\n{'=' * 64}")
     print(f"验收: 点值 {'✅' if abs(cp-0.679)/0.679<0.01 else '🟡'}  "
           f"弹性 {'✅' if all_ok else '🟡'}  "
           f"比例 {'✅' if abs(ratio-40.1)<1 else '🟡'}  "
-          f"排名 {'✅' if winner=='3090×4/W4/n=2' else '🟡'}")
-    print(f"结论: 3090×4/W4/n=2 winner 验证 "
-          f"{'成立(排名对tp_eff稳健)' if winner=='3090×4/W4/n=2' else '失败'}")
+          f"排名 {'✅' if winner=='V100×8/W4/n=4' else '🟡'}")
+    print(f"结论: winner = {winner} (V100 单价 ≤ ~$2800/卡时; 排名对 tp_eff 稳健, 对 V100 单价敏感 [待核验])")
     print(f"{'=' * 64}")
 
 
