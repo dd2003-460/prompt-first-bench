@@ -227,3 +227,10 @@
 **命名约定（D 2026-11-30）**: "GPU 题" = Q3 推理基建框架选型题（gold-inference-infra 树, 原 17 主节点, 微架构扩展中 → 30+）, D 的简化称呼, 本文档及后续沟通统一用此指代。
 
 **R4 方法学修正（2026-11-30 21:2x, 判断-Lead）**: 发现 Q3 题面（开放版, 无约束）与 gold-inference-infra/tree.md 的约束集不匹配——gold 的 SLO 达标（N-2.1/N-2.2）、n=min(n_mem,n_slo)（N-2.3/N-3.2）、负载画像第一变量（§6）节点全靠题面给定的硬件/SLO/负载才能填, 开放题面上模型到不了这些节点 → "到不了 gold"会是题面缺陷而非系统能力, 污染 R3 收口弱 verdict。修正: q3-question.txt 补 gold 约束集（4×3090/96GB + SLO TTFT<2s/TPOT<60ms/并发≥8 + 负载 in1500/out500/并发 8-32, commit f665719cd）, 杀掉用旧题面起的 Q3 closure run（pid 33520/33521, 启动时已读入旧题面）用新题面重起; Q2 题面本就含 gold 约束（候选/预算/许可证）, 不动, 继续跑做 R4 对照。此后 Q3 的"到/超 gold"比较才有效: 判分对照 gold 树, 主指标 S3+C3, 成功 = S3+C3 提升 ≥2.0/rep 且 C2 不退化。
+
+**T0 问题反转（2026-11-30 21:5x, D 纠正, 取代上述 Q3 口径）**: D 确认"GPU 题"原题 = **给定模型选性价比最高的硬件系统**（硬件可变）, 不是 Q3 的软件框架选型（硬件固定）。D 的 30+ 节点 gold = `projects/decomp/bench/gold/tree.md`（**35 节点**, L0-L5 分层分解 + L6 混合负载修正, 根方程 `c_pass = c_hour/(u×λ_raw×G_pass)`, 赢家 3090×4/W4/n=2）——一直存在, 此前误认 gold-inference-infra（17 节点）为 GPU 题 gold。已清理: 停 gold-inference-infra 微架构扩展 sub + Q3 coverage 基线 sub + Q3 closure run/watch。Q3 线（gold-inference-infra）降级为独立小实验, 不再承担"到/超 gold"验收。
+- **题面**: `oood-probe/q-t0.txt`（干净版, 无评分锚点; 候选 8 配置×W4/W8/W16, 硬约束 20 tok/s+显存, 负载 90:9:1@64K token 口径）。原题面文件 `tasks/T0-local-27b/task.md` 丢失, 已从 gold+specs.md+10-25 memory 重建（decomp commit 30a27eb, 候选 8 项清单标[待核验]）。
+- **判分**: 复用 `score_gold_coverage.py` 参数化接口, `--gold projects/decomp/bench/gold/tree.md --gold-total 35`。
+- **标志性节点（预注册, 3 个, 缺一=未到 gold）**: ① N-5 可行域先于成本计算（约束划掉 M2 Ultra/L40S 等, 不是罚分）② quant 三子树耦合（W4 提速降本但掉精度, ΔG>0.08 时输 W8）③ 90:9:1 token 口径声明（时间口径下 prefill 只占 40.1%）。
+- **判据（预注册, 同 G13 结构）**: 到 gold = coverage ≥ 28/35（80%）且 3 标志节点全覆盖; 超 gold = 到 gold + 有效新增节点 ≥2。
+- **臂**: bare（run_q3_bare.py 镜像, 题面换 q-t0.txt）+ closure（s1-closure 核）, 各 2 reps。R4 收口干预的因果对照改在 T0 上做（Q2 仍保留做机制增量证据）。
