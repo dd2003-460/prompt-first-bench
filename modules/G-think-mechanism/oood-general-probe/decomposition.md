@@ -234,3 +234,5 @@
 - **标志性节点（预注册, 3 个, 缺一=未到 gold）**: ① N-5 可行域先于成本计算（约束划掉 M2 Ultra/L40S 等, 不是罚分）② quant 三子树耦合（W4 提速降本但掉精度, ΔG>0.08 时输 W8）③ 90:9:1 token 口径声明（时间口径下 prefill 只占 40.1%）。
 - **判据（预注册, 同 G13 结构）**: 到 gold = coverage ≥ 28/35（80%）且 3 标志节点全覆盖; 超 gold = 到 gold + 有效新增节点 ≥2。
 - **臂**: bare（run_q3_bare.py 镜像, 题面换 q-t0.txt）+ closure（s1-closure 核）, 各 2 reps。R4 收口干预的因果对照改在 T0 上做（Q2 仍保留做机制增量证据）。
+
+**Q2 closure 判分补齐（2026-11-30 21:35, 方向性, 2 reps 不下强结论）**: r2 判分补跑（sm-q2-closure-r2-goldcov.json）。coverage: bare [0.75, 0.9583] avg 0.854 vs closure [0.7917, 1.0] avg 0.896, **Δ+0.042（弱）**; 标志节点: 4 runs 各命中 1 个不同的（bare 命中 license, closure 命中 breakeven）, 无一臂 3/3 → 两臂均未"到 gold"。R4 收口干预在 Q2 上的净效应 = 弱正但不显著（2 reps）, 且 coverage 与 landmark 脱钩（r2 满分 24/24 仍缺 2 个灵魂节点）→ G13 的双判据设计被验证有必要（单看 coverage 会误判 r2 达标）。Q2 线结案, 主战场在 T0。
