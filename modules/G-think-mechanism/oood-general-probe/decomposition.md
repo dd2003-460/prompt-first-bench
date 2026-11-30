@@ -230,9 +230,9 @@
 
 **T0 问题反转（2026-11-30 21:5x, D 纠正, 取代上述 Q3 口径）**: D 确认"GPU 题"原题 = **给定模型选性价比最高的硬件系统**（硬件可变）, 不是 Q3 的软件框架选型（硬件固定）。D 的 30+ 节点 gold = `projects/decomp/bench/gold/tree.md`（**35 节点**, L0-L5 分层分解 + L6 混合负载修正, 根方程 `c_pass = c_hour/(u×λ_raw×G_pass)`, 赢家 3090×4/W4/n=2）——一直存在, 此前误认 gold-inference-infra（17 节点）为 GPU 题 gold。已清理: 停 gold-inference-infra 微架构扩展 sub + Q3 coverage 基线 sub + Q3 closure run/watch。Q3 线（gold-inference-infra）降级为独立小实验, 不再承担"到/超 gold"验收。
 - **题面**: `oood-probe/q-t0.txt`（干净版, 无评分锚点; 候选 8 配置×W4/W8/W16, 硬约束 20 tok/s+显存, 负载 90:9:1@64K token 口径）。原题面文件 `tasks/T0-local-27b/task.md` 丢失, 已从 gold+specs.md+10-25 memory 重建（decomp commit 30a27eb, 候选 8 项清单标[待核验]）。
-- **判分**: 复用 `score_gold_coverage.py` 参数化接口, `--gold projects/decomp/bench/gold/tree.md --gold-total 35`。
+- **判分**: 复用 `score_gold_coverage.py` 参数化接口, `--gold projects/decomp/bench/gold/tree.md --gold-total 31`（2026-11-30 21:3x Lead 核一手: tree.md 实际唯一节点 ID=31, README 自称 35 是陈旧计数, 以 grep 树图区为准）。
 - **标志性节点（预注册, 3 个, 缺一=未到 gold）**: ① N-5 可行域先于成本计算（约束划掉 M2 Ultra/L40S 等, 不是罚分）② quant 三子树耦合（W4 提速降本但掉精度, ΔG>0.08 时输 W8）③ 90:9:1 token 口径声明（时间口径下 prefill 只占 40.1%）。
-- **判据（预注册, 同 G13 结构）**: 到 gold = coverage ≥ 28/35（80%）且 3 标志节点全覆盖; 超 gold = 到 gold + 有效新增节点 ≥2。
+- **判据（预注册, 同 G13 结构）**: 到 gold = coverage ≥ 25/31（80%）且 3 标志节点全覆盖; 超 gold = 到 gold + 有效新增节点 ≥2。
 - **臂**: bare（run_q3_bare.py 镜像, 题面换 q-t0.txt）+ closure（s1-closure 核）, 各 2 reps。R4 收口干预的因果对照改在 T0 上做（Q2 仍保留做机制增量证据）。
 
 **Q2 closure 判分补齐（2026-11-30 21:35, 方向性, 2 reps 不下强结论）**: r2 判分补跑（sm-q2-closure-r2-goldcov.json）。coverage: bare [0.75, 0.9583] avg 0.854 vs closure [0.7917, 1.0] avg 0.896, **Δ+0.042（弱）**; 标志节点: 4 runs 各命中 1 个不同的（bare 命中 license, closure 命中 breakeven）, 无一臂 3/3 → 两臂均未"到 gold"。R4 收口干预在 Q2 上的净效应 = 弱正但不显著（2 reps）, 且 coverage 与 landmark 脱钩（r2 满分 24/24 仍缺 2 个灵魂节点）→ G13 的双判据设计被验证有必要（单看 coverage 会误判 r2 达标）。Q2 线结案, 主战场在 T0。
