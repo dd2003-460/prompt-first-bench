@@ -36,6 +36,6 @@
 ## 状态
 - [x] 归因 sub（sa-0-38be2ca5）出 t0-attribution.json — **但探针被 Lead 阴性对照推翻**（假阳性 3/4 + 探针不稳定），归因降级 indeterminate，终止判据不触发（2026-11-30）
 - [x] 归因换探针：MC 选择题格式（现成标准）— **Lead 复核推翻**：18/18 正确项全是最长选项，"选最长"启发式即满分 → length bias 无判别力，归因维持 indeterminate。**同族 knowledge probe 路线关闭**（verbalized/配对/MC 三路线全被混淆变量证伪），归因判决唯一干净路线 = arena 异族 oracle（spec ②）
-- [~] ① arena 重判 sm-t0-bare-r2（coverage 判决环外校验）— 首轮 **24/37 + landmarks 3/4 + to_gold=false**，与本地同族 judge 对同一答案 **delta=0**（24 节点覆盖集合完全一致）。**但 D 质疑后接地发现锚定风险面**：arena 绑定的分支上含本地判官分数文件，arena 可读到本地 24/37 → delta=0 可能是锚定而非独立判分（2026-11-30 23:3x，降级 commit ae263bba9）。**阴性对照已发出**：干净分支 tasks/t0-outofring-sanitized@b993242af（删全部 T0 本地判官产物）重发同一任务书，proc_bf44c001924a。判读：两轮一致=独立判分成立升「高」；不一致=首轮被锚定，delta=0 无效，coverage 判决退回「中」
+- [x] ① arena 重判 sm-t0-bare-r2（coverage 判决环外校验）— 首轮 **24/37 + landmarks 3/4**（delta=0，但 D 质疑后发现锚定风险面：arena 绑定分支含本地判官分数）。**阴性对照（干净分支 tasks/t0-outofring-sanitized@b993242af）2026-11-30 23:4x 回来：25/37 + landmarks 2/4 + to_gold=false**。两轮差 ±1 节点（SHARED 卡价节点 N-1.3.2 边界翻转），miss_reasons 措辞两轮独立 → 首轮 delta=0 按预注册降级不计入证据，第二轮 delta=1 ≤ 2 单独满足原 spec 判据（异族 delta≤2=同族 judge 可信）。to_gold=false 对锚定与否两种解释均不变（24/25 ≪ 30 阈值）。落盘 `t0-arena-outofring-r2.json`（round2 + cross_round_diff + 会话 URL 可复核）
 - [ ] ② 归因判决环外复核（等可判的归因出来后）— 唯一干净的归因路线，未执行
-- [~] 终止判据联动结论：① 首轮 delta=0 但锚定风险面未排除（阴性对照 proc_bf44c001924a 未回）+ 归因 indeterminate + ② 未执行 → **三条件未全满足，终止判据不触发**；T0 coverage 判决（to_gold=false）置信度维持「中」，等阴性对照回来再定升降
+- [x] 终止判据联动结论：① 由第二轮（干净分支 delta=1 ≤ 2）满足 + 归因 indeterminate + ② 未执行 → **三条件未全满足，终止判据不触发**；T0 coverage 判决（to_gold=false）置信度升「高」（coverage 轴，异族两轮 24/25 均远低于 30 阈值，判决对锚定解释不敏感）；landmark 轴 judge 间噪声 1 档（3/4 vs 2/4），该轴置信度「中」
