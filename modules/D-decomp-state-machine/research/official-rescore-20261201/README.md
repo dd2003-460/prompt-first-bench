@@ -142,3 +142,11 @@ r2 出来后若 |r2-r1| > 15pp，先怀疑噪声而非效应。
   4. scorer q3 预设：gold_total 25→30, to_gold_n 20→24, landmarks 3→4（新增 microarch_ceiling_N-7）。
 - 注意：旧 Q3 分数（0.68/0.52/0.80/0.72/0.52-graph）全部基于 v1 gold，**跨版本不可比**；
   v3 判分需重跑双臂（bare + graph01）建立新基线。
+
+## v3 gold 双臂新基线（2026-12-01 18:46）
+同一份模型输出、v3 gold（30节点）重判：
+- bare r1: 26/30 = 0.867, landmarks 2/4（slo✓ microarch✓；n_min_coupling✗ load_profile✗）
+- bare r2: 见 sm-q3v2-bare-r2-goldcov-v3.json
+- graph01: 19/30 = 0.633, landmarks 2/4（slo✓ microarch✓；N-7 命中 3/4，缺 N-7.3 量化物理）
+→ 同 gold 同题面下 bare(0.87) >> graph(0.63) 的 recall 差距在 v3 依然成立（23pp > 噪声带），
+且两臂都命中微架构 landmark——N-7 分支没把任何一方结构性压低，判分口径自洽。
