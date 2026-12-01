@@ -1,0 +1,61 @@
+# LG 移植 1-loop：端到端路线图
+
+> 2026-12-01 · Lead 落盘（D 问"有完整规划吗"后补账）。
+> 验收物：1-loop 六阶段全部跑在 LG 带环状态机上，D 通过状态视图（非 graph 渲染）看到项目进展。
+> 前置判决：阶段 1 表达力 PASS（220435b13）、阶段 2 真实负载 PASS（c17ef54a7）。
+
+## 0. 设计原则（阶段 1/2 已验证，不变）
+
+1. **LLM 只在"生成"节点**：拟缺口/拟步骤/复核判断用 LLM；检索/核对/裁决/依赖检查全确定性。
+2. **每阶段一个带环子图**：work → verify → gate，gate 不过环转（rework 有上限），跨阶段 repair 走条件边回退。
+3. **interrupt() 是人工/外部接口**：owner=user 的步骤、外查缺口、arena 核验——停下等人接，不硬闯。
+4. **每节点 ≤1 次 LLM 调用**，8787 单飞，全程可轨迹回放。
+5. **止损双保险**：每阶段 MAX_REWORKS + 全局节点调用上限。
+
+## 1. 阶段映射表（1-loop → LG 子图）
+
+| 1-loop 阶段 | LG 节点构成 | LLM 节点 | 确定性节点 | 环/回退 | interrupt |
+|---|---|---|---|---|---|
+| 01 目标分解 | decompose → ortho-check → gate | decompose（递归分解） | ortho-check（正交/完备机械核对：因素重叠检测、空缺清单非空、叶子原子性） | 不原子→回 decompose | 换基（不可逆）→interrupt 等 D |
+| 02 信息调研 | plan → search → verify → gate | plan（拟缺口/检索词，已验证） | search（真 rg 本地优先）、verify（笔记覆盖核对） | pending→回 plan（≤2） | external 缺口→interrupt |
+| 02.5 交叉核验 | cross-check → contradiction → gate | cross-check（对抗核验 prompt） | contradiction（来源数≥2、独立性机械核对） | 矛盾未解释→回 cross-check | arena 对抗核验→interrupt（外包通道） |
+| 03 行动分解 | step-gen → dep-check → gate | step-gen（步骤生成+owner 标注） | dep-check（依赖环检测、owner 标注完整性、验收方式非空） | 有环/缺 owner→回 step-gen | user 步骤确认→interrupt |
+| 04 执行验证 | exec → accept-check | （无，或 exec 内嵌 sub 调用） | accept-check（对照 03 验收方式逐项核产物存在性） | 验收不过→回 exec（≤2） | 长时任务/危险操作→interrupt |
+| 04.5 最终复核 | final-review → regime-check | final-review（反方复核 prompt） | regime-check（证据链完整性机械核对：每结论有来源引用） | 缺口→条件边回退到 repair_stage 对应子图 | 换基/regime 突变→interrupt 等 D |
+
+**reviewer 的角色**（00-common-review）：每个 gate 节点内置 reviewer prompt（独立 prompt + 只读工件），回执 = gate 判定输入。已知弱点：同族模型自评 → 关键判决（04.5）加 arena 交叉（interrupt 外包），与现有"环外校验"规则对齐。
+
+## 2. 分阶段实施（每阶段验收 = 四场景同款：正常/崩溃续跑/环转/中断）
+
+| 期 | 内容 | 工作量 | ROI | 依赖 |
+|---|---|---|---|---|
+| P2 | 01 + 03 上图（两个纯规划阶段） | 中（复用 02 的图骨架） | **最高**——这俩是 Lead 现在手工干的活，自动化省最多人力 | 无 |
+| P3 | 02.5 + 04.5 上图（复核门） | 中 | 高——质量闸，防"假完成"下游叠加 | P2 |
+| P4 | 04 执行上图 | 大（任意命令执行、长时任务、sub 调度） | **低**——建议 04 留在图外：LG 只管状态跟踪+验收核对，执行仍走 sub/terminal | P3 |
+| P5 | 全管线串联 + 状态视图 | 小 | 高（D 可见性需求） | P2-P4 |
+
+**P4 的降级方案（推荐）**：04 不放进 LG 节点内执行。LG 的 04 子图只做"派单→等回执→验收核对"，执行体仍是 sub/terminal（现状已跑通）。理由：把任意命令塞进图节点 = 崩溃恢复语义爆炸（kill 在 rm 中途怎么办），收益却低——执行层已经有 2-loop 管着。
+
+## 3. 状态视图设计（D 的可见性需求）
+
+D 要看项目状态，不看 graph。三层：
+
+1. **LG 每节点落盘状态文件**：`<goal>/lg-status.json` = {当前阶段, 当前节点, 缺口计数, rework 计数, 最近 5 条 trace, 更新时间}。确定性写入，不靠 LLM。
+2. **bridge 到 stage-gate**：gate PASS → stage_advance；interrupt → 状态标"等人接"。D 现有的 stage-gate 视图（stage_status）直接复用，不用新造 UI。
+3. **人话摘要**：状态文件里带一行 `summary`（如"02 进行中：5 缺口已填 3，二轮检索中"），由确定性模板拼，不靠 LLM 总结。
+
+## 4. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 同族模型自评（reviewer=同模型） | 关键判决（04.5）arena 交叉 interrupt；平时标"仅相对有效" |
+| LLM 编造检索词/步骤（阶段 2 已实证） | 确定性核验前置（_drop_dead 模式推广到所有 LLM 节点输出） |
+| 崩溃恢复语义随节点复杂度膨胀 | P4 降级方案：执行留图外；图内节点只做读/写文件/LLM 调用三类幂等操作 |
+| 自污染（search 命中自己产物） | 检索排除本 goal 输出目录（已实现，推广） |
+| 全管线 LLM 调用成本 | 估算：单 goal 全程 15-25 次 27b 调用，8787 单飞 <30 min，成本可忽略 |
+
+## 5. 当前判决与下一步
+
+- **判决**：路线成立，P2 开工（01+03 上图）。P4 采降级方案。
+- **P2 任务书**：待写（含四场景验收：01 的环转=分解不原子回炉；03 的中断=user 步骤等确认）。
+- **不做的事**：graph 可视化渲染（D 明确不需要）、04 图内执行（降级方案）。
