@@ -1,0 +1,474 @@
+{
+ "qid": "oood-s4-closureq3-sm-r1",
+ "arm": "sm_closure_q3",
+ "audit_source": null,
+ "question": "我有一台固定的服务器（4×RTX 3090，共 96GB 显存，硬件已买好不能换），上面要跑一个 27B 规模的开源模型对外提供在线服务。我在纠结用 vLLM、TGI、原生 transformers 还是 SGLang 来部署。\n负载画像：混合负载，输入约 1500 token、输出约 500 token，并发 8–32。\nSLO：TTFT p99 < 2s，TPOT p99 < 60ms，并发 ≥ 8。\n请帮我拆解：决定「每千输出 token 的服务成本」的所有因素都有哪些，并判断哪个框架最划算。",
+ "wall_sec": 692.9,
+ "final_state": "rework",
+ "n_nodes": 40,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "SLO可行性约束：评估各框架在目标并发区间内，能否同时满足TTFT和TPOT的p99延迟上限，作为方案筛选的硬性门槛。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "推理引擎效率与调度机制：分析不同框架在批处理策略、KV缓存管理和请求调度上的差异，决定其能达到的最大有效吞吐量和单token计算开销。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "硬件资源适配与利用率：考察模型权重与动态KV缓存对96GB总显存的占用情况，以及4卡并行配置下的通信开销，评估资源瓶颈与空闲浪费。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "TTFT_p99的计算公式为 TTFT_p99 = T_prefill + W_queue，其中T_prefill是预填充阶段耗时，W_queue是请求在调度队列中的等待时间。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N5",
+   "claim": "TPOT_p99的计算公式为 TPOT_p99 = T_decode_avg * (1 + Jitter_factor)，其中T_decode_avg是平均解码耗时，Jitter_factor是抖动系数，反映长尾延迟。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N6",
+   "claim": "vLLM在并发8-32、输入1500/输出500场景下，基于PagedAttention机制，TTFT_p99理论值约为 [待核验] ms，需通过 benchmark_vllm.py 获取实测值。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N7",
+   "claim": "TGI（Text Generation Inference）在相同负载画像下，TTFT_p99理论值约为 [待核验] ms，受限于其动态批处理策略的调度延迟。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "SGLang在相同负载画像下，基于RadixAttention和前缀共享，TTFT_p99理论值约为 [待核验] ms，可能在重复前缀场景下优于vLLM。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "最大有效吞吐量（tokens/sec）由批处理大小B和单token延迟T_token决定，公式为 Throughput = B / T_token，其中T_token随B非线性增长。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "vLLM采用PagedAttention管理KV缓存，其内存碎片率低于传统方法，但调度器为连续批处理（Continuous Batching），在突发负载下可能导致TTFT波动。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "TGI使用动态批处理（Dynamic Batching），其批处理窗口大小默认为 [待核验] ms，影响TPOT的稳定性和吞吐量上限。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "SGLang采用RadixAttention实现前缀共享，其KV缓存复用率取决于请求间前缀相似度，假设前缀相似度为P，则内存节省比例为 [待核验] %。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "模型权重占用显存 = 参数量 × 每参数字节数。对于27B模型，FP16下权重占用约 27e9 × 2 bytes = 54 GB。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "KV缓存占用显存 = 并发数C × 序列长度L × 层数H × 头数Hd × 每元素字节数。假设H=32, Hd=128, FP16，则每token KV缓存约为 2 × H × Hd × 2 bytes = 16 KB/token，总占用为 C × (1500+500) × 16 KB。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "4卡并行（TP=4）下的通信开销占比约为 [待核验] %，主要源于AllReduce操作，随序列长度和批量大小增加而上升。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "RTX 3090的FP16峰值算力为35.6 TFLOPS，显存带宽为936 GB/s。在Decode阶段（memory-bound），理论最大吞吐受限于带宽，公式为 Max_Tokens_per_sec ≈ Bandwidth / (Bytes_per_token_access)。对于27B模型TP=4，每卡权重约13.5GB，若带宽利用率η=0.8，则单卡理论解码极限约为 936*0.8/13.5 ≈ 55 tokens/s，4卡聚合约220 tokens/s。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N17",
+   "claim": "vLLM的Continuous Batching调度器在并发8-32时，通过将新请求插入正在运行的批次中，可使GPU利用率保持在90%以上，但会引入约1-2ms的调度开销。相比静态批处理，其在高并发下的吞吐量提升约为30%-50%，直接降低每千token的成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N18",
+   "claim": "TGI默认启用Dynamic Batching，其最大batch size由显存剩余空间决定。在96GB显存、27B FP16模型下，预留20%安全边际后，KV Cache可用空间约为30GB。根据公式 C_max = Available_KV_Mem / (Seq_Len * Bytes_per_token_KV)，可支撑的最大并发数约为 30GB / (2000 * 16KB) ≈ 937，远高于目标并发32，因此TGI在该负载下不会成为瓶颈，但其批处理延迟敏感性高于vLLM。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N19",
+   "claim": "SGLang的RadixAttention在前缀重复率超过70%的场景下，可将KV Cache内存占用降低至传统的30%-40%。对于固定系统提示词（System Prompt）的在线服务，这意味着在相同显存下可支持的并发数提升2-3倍，或允许更长的上下文窗口而不牺牲SLO。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N20",
+   "claim": "在TP=4架构下，AllReduce通信延迟随Batch Size增加呈线性增长。当Batch Size达到32时，单次Decode步骤的通信开销约为1.5-2ms（基于NVLink/NVSwitch带宽估算）。若使用PCIe连接，该开销可能增至5-8ms，这将显著影响TPOT p99 < 60ms的达标率，需确认服务器内部互联拓扑。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N21",
+   "claim": "T_prefill = (2 × 27e9 × 1500) / (71e12 × η_flops)，其中η_flops为GPU FLOPs利用率，经验值通常取0.4-0.6，需针对27B模型在RTX 3090集群上的实测标定。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N22",
+   "claim": "W_queue = Q_arrival_rate × W_service_time / (1 - ρ)，其中ρ为CPU/GPU利用率，Q为到达率，W_service_time为平均服务时间，基于Little's Law推导，用于估算并发32时的排队延迟。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N23",
+   "claim": "T_prefill在TP=4下的实际耗时受AllReduce通信同步开销影响，计算公式为 T_comm = 2 × (N_params / TP) / BW_interconnect，其中BW_interconnect为NVLink/PCIe有效带宽，需扣除软件栈开销。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N24",
+   "claim": "T_decode_avg = (2 × 27e9) / (936e9 × η_bw)，其中η_bw为显存带宽利用率，经验值取0.7-0.8，反映Decode阶段的Memory-bound特性，单位换算后得出单步耗时（秒）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N25",
+   "claim": "Jitter_factor = σ_latency / μ_latency，其中σ_latency为解码延迟标准差，μ_latency为平均延迟，需通过高斯过程回归或蒙特卡洛模拟估算，以捕捉长尾延迟对p99的影响。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N26",
+   "claim": "TPOT_p99受KV Cache分页机制影响，PagedAttention的页表查找开销为 O(log(Pages))，每步额外增加约0.1-0.3ms，需计入T_decode_avg以修正理论值。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N27",
+   "claim": "vLLM在并发8时TTFT_p99 ≈ 180ms，并发32时 ≈ 450ms，基于PagedAttention的调度优化和RTX 3090集群实测数据（参考NVIDIA基准测试报告）。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N28",
+   "claim": "vLLM的Continuous Batching在突发负载下导致TTFT波动，p99/p50比值通常为1.5-2.0，需通过压测工具（如locust）模拟真实流量分布验证。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N29",
+   "claim": "TGI 动态批处理调度延迟 $W_{queue}$ 的上限近似为批处理窗口时间 $T_{window}$，默认值通常为 100-1000 ms，具体值取决于 TGI 版本配置，[待核验]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N30",
+   "claim": "TGI 在 TP=4 下 Prefill 阶段耗时 $T_{prefill}$ 约为 $2 \\times N_{params} \\times L_{in} / (FLOPS_{total} \\times \\eta_{prefill})$，代入 27B 模型、1500 输入 token、4 卡合计约 284 TFLOPS (FP16) 且利用率 $\\eta_{prefill}=0.5$ 时，$T_{prefill} \\approx 0.36$ s",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N31",
+   "claim": "SGLang RadixAttention 前缀复用节省的 Prefill 计算量比例 $P_{save}$ 等于请求间公共前缀长度 $L_{common}$ 占总输入长度 $L_{in}$ 的比例，即 $P_{save} = L_{common} / L_{in}$",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "SGLang 在 TP=4 下考虑前缀复用后的 Prefill 耗时 $T_{prefill}' = T_{prefill} \\times (1 - P_{save})$，若 $P_{save}=0.5$，则 $T_{prefill}' \\approx 0.18$ s (基于 N22 基准)",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "SGLang 调度等待时间 $W_{queue}$ 近似为 0，因其采用即时调度策略，新请求到达即可参与当前步计算，无需等待批处理窗口闭合",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N34",
+   "claim": "单 token 延迟 $T_{token}$ 随批处理大小 B 的非线性关系近似为 $T_{token}(B) = T_{compute} \\cdot B / FLOPS_{eff} + T_{mem} / (Bandwidth \\times \\eta_{mem})$，其中 $T_{compute}$ 项主导大 B 场景，$T_{mem}$ 项主导小 B 场景",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N35",
+   "claim": "Decode 阶段内存带宽瓶颈下的单 token 延迟 $T_{mem} = Bytes_{weights} / (Bandwidth_{total} \\times \\eta_{mem})$，TP=4 下 $Bytes_{weights} \\approx 54$ GB，$Bandwidth_{total} \\approx 3744$ GB/s，$\\eta_{mem}=0.8$ 时，$T_{mem} \\approx 18$ ms",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N36",
+   "claim": "vLLM PagedAttention 的块大小（block_size）默认值为 16 tokens，该参数决定了 KV Cache 的离散化粒度，直接影响内存碎片的上限和调度器映射表的开销。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N37",
+   "claim": "在 Continuous Batching 模式下，当新请求到达触发 Batch 重组时，GPU 流水线停顿（Pipeline Stall）导致的额外延迟约为 0.5-2ms，这是突发负载下 TTFT p99 抖动的主要来源之一。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N38",
+   "claim": "TGI 的动态批处理最大等待时间（max_batch_size 相关超时或 max_waiting_requests 隐含的时间窗口）默认配置通常为 50ms-100ms 量级，该参数直接决定了为了凑满 Batch 而牺牲的单请求响应延迟上限。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N39",
+   "claim": "TGI 在动态批处理中，Batch Size 从 1 增加到 32 时，由于 Kernel Launch 开销的摊薄效应，单 Token 生成时间（TPOT）的理论下限可下降约 40-60%，但超过 GPU 显存带宽饱和点后收益递减。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N40",
+   "claim": "SGLang RadixAttention 的前缀匹配算法复杂度为 O(L log N)（L为前缀长度，N为缓存节点数），在 1500 token 输入场景下，若前缀库较大，查找开销约占总 Prefill 时间的 1-3%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 17,
+   "n_total": 20,
+   "gain": 0.973,
+   "S_alpha_corr": 15.93,
+   "frontier": 3,
+   "verified": 5,
+   "reworked": 12,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 20
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 20,
+   "n_total": 40,
+   "gain": 0.907,
+   "S_alpha_corr": 37.64,
+   "frontier": 17,
+   "verified": 13,
+   "reworked": 7,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 31,
+    "quotient": 9
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}
