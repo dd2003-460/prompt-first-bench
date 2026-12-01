@@ -67,11 +67,12 @@
 
 ## 缺口清单
 - 5 类特征完备性的严格论证 [已核验：feature-algebra.md，两源交叉验证 2026-12-02]
-- A/B/C 实际比例 [已测：9/24/11，feature-coverage.json]
+- A/B/C 实际比例 [已测：9/24/11，feature-coverage.json；M5 修订判据后 ~12/30/3-5]
 - 各类特征覆盖率 [已测：literal 410/numeric 40/symbolic 20/arithmetic 0/structural 0（后两者=盲区），feature-coverage.json]
-- cascade 最优切分点 [待测] ← M3
-- 排除/归约清单 [待测] ← M4
-- C 类改写建议 [待测] ← M5
+- cascade 最优切分点 [已设计：cascade-strategy.md，L1~61%/L2~30%/L3~11%] ← M3 ✅
+- 排除/归约清单 [已设计：exclusion-list.md，5 类不删按激活降权 + 89 分歧两类分流] ← M4 ✅
+- C 类改写建议 [已设计：gold-rewrite.md，C 11 节点三档改写 + 反向锚首例] ← M5 ✅
+- 环外校验 [已做：ring-check-m1.md，双源 3 节点，打破同族自指环，89 分歧分两类]
 
 ## ROI 排序
 1. gold 特征分解 + 每类覆盖率（极高/极低）← top-1，数据已有，纯机械
@@ -95,9 +96,9 @@
 |------|------|------|------|---------|------|
 | M1 gold 特征分解 + 5 类覆盖率（44 节点 × 440 判定）✅ 完（v2 修 numeric 千分位 bug 后重算） | 无 | 440 判定 + gold tree.md + 10 run json | feature-coverage.json(.md/.v1.json) | 0ac0ab3df | sub-27b |
 | M2 判别特征代数完备性论证 ✅ 完（含两源交叉验证） | 无 | 本 decomp | feature-algebra.md | 已入库 | 判断-Lead |
-| M3 cascade 设计（最优切分） | M1 | feature-coverage.json | cascade-strategy.md | [待] | 判断-Lead |
-| M4 排除/归约清单 | M1 | feature-coverage.json | exclusion-list.md | [待] | 判断-Lead |
-| M5 gold 改写建议（C 类 → B/A） | M1 | feature-coverage.json | gold-rewrite.md | [待] | 判断-Lead |
+| M3 cascade 设计（最优切分）✅ 完 | M1+环外校验 | feature-coverage.json + ring-check-m1.md | cascade-strategy.md | feeff40fb+ | 判断-Lead |
+| M4 排除/归约清单 ✅ 完 | M1+M3 | feature-coverage.json + ring-check-m1.md | exclusion-list.md | 同上 | 判断-Lead |
+| M5 gold 改写建议（C 类 → B/A）✅ 完 | M1 | feature-coverage.json (C 类 residual) | gold-rewrite.md | 同上 | 判断-Lead |
 
 ## M1 实测结果（v2，2026-12-02）
 - 机械天花板 419/440 = 95.2%（对 literal 锚点宽度稳健 ±2pp）；per-class 可判定 literal 410 / numeric 40 / symbolic 20 / arithmetic 0 / structural 0（后两者 = 本 bed 盲区非反证）。
@@ -106,8 +107,15 @@
 - v1→v2 修正：numeric 谓词千分位/货币符号归一 + per_node mech_hit 计数修复，剔除 8 条机械层漏判伪分歧（97→89）；天花板不变。核验脚本 scratch/m1_verify_v2.py 15/15 过。
 
 ## 下一步
-M1 ✅（0ac0ab3df，v2 修 numeric 千分位 bug 后重算 + 核验 15/15）、M2 ✅（feature-algebra.md，两源交叉验证）。
-剩余 = M3/M4/M5（均判断-Lead 活，依赖 M1 产出 feature-coverage.json）：
-- M3 cascade 最优切分（A 类 9 节点纯 L1 / B 类 24 节点 L1+L2 / C 类 11 节点 L2/L3 的初版分流已在 md 给出，M3 要定切分点与人判比例上界）
-- M4 排除/归约清单（输入：89 条 judge=hit/mech=miss 分歧集 + arithmetic/structural 0 激活信号）
-- M5 gold 改写建议（C 类 11 节点 → B/A，抬天花板）
+M1 ✅（v2 修 numeric 千分位 bug + 核验 15/15）、M2 ✅（feature-algebra.md 两源交叉验证）、环外校验 ✅（ring-check-m1.md 双源 3 节点）、M3/M4/M5 ✅（cascade-strategy.md / exclusion-list.md / gold-rewrite.md，均判断-Lead 完成）。
+
+**goal 主体闭合**。剩余 = 执行层落地（不再是设计）：
+1. **L2 全量分歧归因**（把 M4 的 30/59 估计变成实测）：89 条 judge-hit/mech-miss 逐条送异族 LLM 归因（规则太窄 vs judge 真错）→ 修正分流比例 + 产出 judge 校准信号集给 autonomous-reliability。载体 sub-27b 起草 + ego-browser 异族执行（sub 无网络，Lead 代查或逐批）。
+2. **L1 扩规则**（M4 ③a 归约项落地）：literal any_of 加同义表述（"单卡整机市场"等），重算覆盖率，验证 inconclusive 下降。
+3. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。
+4. **M2 反哺**：反向判别特征（exclude_range，值在场→miss）补进 feature-algebra.md 代数定义（M5 发现的新特征形态）。
+5. **A/B/C 判据修订**：residual 只计"缺席时不可判"部分，不计"在场时解释"（M5 发现 M1 分类偏严）。
+
+## M5 对 M1/M2 的回写（2026-12-02）
+- M1 的 A/B/C 判据偏严：把"在场时的解释性残差"算进了 C 类 → 修订判据后 C 从 11 缩到 ~3-5（gold-rewrite.md §注意事项4）。
+- M2 代数需补反向判别特征：literal 的"禁止模式"隐含了反向语义，但 numeric 的反向谓词（值在场→miss，如 N-3.2.6.2 的通用系数 1.2-1.5 在场=确定 miss）需显式定义（gold-rewrite.md §N-3.2.6.2）。
