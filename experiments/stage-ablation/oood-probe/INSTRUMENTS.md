@@ -10,7 +10,7 @@
 
 | 目的 | 当前有效 | 状态 | 备注 |
 |---|---|---|---|
-| gold 覆盖判分（节点级） | `score_per_node_judge.py` | **VALID** | per-node 独立调用，噪声 8→1 节点（r4 A/B 实证）。取代 batch 判分。**2026-12-01 修三处**：①节点正则 `(?:\.\d+)?`→`(?:\.\d+)*`，三层节点（N-1.1.1）不再丢失（T0 树 16→31 节点全解析）；②纯文本 run 兜底（harness 裸臂 output_text 适配，口径=文本覆盖，与结构化口径分数不可比，重复性核验中）；③JSON 解析失败重试 3 次（此前 JUDGE_ERROR 无重试直接计 miss，Q1 实证 2/20=10% 污染覆盖率；聚合端 `aggregate-t0-v4.py` 配套剔除 JUDGE_ERROR 节点出分母）。 |
+| gold 覆盖判分（节点级） | `score_per_node_judge.py` | **VALID** | per-node 独立调用，噪声 8→1 节点（r4 A/B 实证）。取代 batch 判分。**2026-12-01 修三处**：①节点正则 `(?:\.\d+)?`→`(?:\.\d+)*`，三层节点（N-1.1.1）不再丢失（T0 树 16→31 节点全解析）；②纯文本 run 兜底（harness 裸臂 output_text 适配，口径=文本覆盖，与结构化口径分数不可比，重复性核验中）；③JSON 解析失败重试 3 次（此前 JUDGE_ERROR 无重试直接计 miss，Q1 实证 2/20=10% 污染覆盖率；聚合端 `aggregate-t0-v4.py` 配套剔除 JUDGE_ERROR 节点出分母）。**2026-12-01 修 no-proxy**：urllib 默认读 macOS 系统代理（ClashX 7890），localhost:8787 请求被转发到代理后挂起（CPU 0% 无数据流，v5 批 bare-r1/r2 实证卡死 7min）；改 `_NO_PROXY_OPENER=build_opener(ProxyHandler({}))` 绕过系统代理。**凡调 localhost 服务的 judge/scorer 都必须 no-proxy，否则 ClashX 开着时整批静默挂起。** |
 | gold 覆盖判分（batch） | `score_gold_coverage_baseline.py` | DEPRECATED | 单遍 batch 匹配，噪声带 8 节点/27pp，节点级结论无效。历史参考。 |
 | 早期覆盖判分 | `score_gold_coverage.py` | DEPRECATED | 被 _baseline 取代。 |
 | 逐题判分（Q2/Q17 等） | `score_q2_bare.py` / `score_q17_bare.py` 等 | VALID（各题独立） | 按题隔离，非同一仪器代际。 |
