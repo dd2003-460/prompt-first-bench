@@ -143,6 +143,8 @@ def decompose(state):
                 factors.append({"id":p[0].strip(),"name":p[1].strip(),"status":"atomic" if(len(p)>3 and p[3].strip()) else "pending","sub":[s.strip() for s in p[2].split(",") if s.strip()] if len(p)>2 else [],"note":p[3].strip() if len(p)>3 else ""})
         trace.append(f"decompose:fixed reworks={reworks}")
     else:
+        ev = state.get("evidence","(无)")
+        ev_block = f"\n===EVIDENCE===\n以下是本地资料检索片段。请把其中提到、且与目标相关、但你尚未列入的因素**并入**因子树(作为对应一级因素的二级子因素), 不要只当背景阅读:\n{ev}\n" if ev!="(无)" else ""
         if reworks == 0:
             prompt = f"""对目标做**分层**因素分解:
 - 顶层(id)只列 3-7 个正交的一级因素
@@ -157,7 +159,7 @@ id\t一级因素名\t子因素(二级细节, 逗号分隔)\t备注(原子因素�
 ===GAPS===
 然后空缺清单(每行 g序号\t缺口描述):
 g1\t缺口描述
-
+{ev_block}
 目标: {goal}"""
         else:
             pf = [t for t in trace if t.startswith("gate:FAIL")]
