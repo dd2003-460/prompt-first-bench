@@ -1,0 +1,178 @@
+"""P2 图 01: 目标分解带环图 (decompose → ortho-check → gate).
+LLM 只在 decompose; ortho-check/gate 确定性。
+停止机制三层: LLM 动态判 + 零进展护栏(连续2轮delta=0) + 硬上限6。
+"""
+import json, os, time, urllib.request
+from typing import TypedDict, List
+from langgraph.graph import StateGraph, END
+from langgraph.types import interrupt
+
+MAX_REWORKS = 6
+ZERO_PROGRESS_LIMIT = 2
+
+class S(TypedDict, total=False):
+    goal: str
+    factors: List[dict]
+    gaps: List[dict]
+    reworks: int
+    last_fill_delta: int
+    zero_progress_count: int
+    llm_stop: bool
+    fail_items: List[str]
+    trace: List[str]
+
+def llm(prompt, tag, max_tokens=2000):
+    body = json.dumps({"model":"qwen3.8-27b-mtp","messages":[{"role":"system","content":"你是研究规划助手。严格按要求的格式输出，不要解释。"},{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0}).encode()
+    req = urllib.request.Request("http://127.0.0.1:8787/v1/chat/completions",data=body,headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=300) as r:
+        msg = json.loads(r.read())["choices"][0]["message"]
+    c = msg.get("content")
+    if c: return c.strip()
+    rz = msg.get("reasoning") or ""
+    tl = [ln.strip() for ln in rz.splitlines() if "\t" in ln]
+    return "\n".join(tl[-8:]) if tl else rz.strip()[-300:]
+
+def _parse_factors(text):
+    factors, gaps, llm_stop = [], [], False
+    for ln in text.splitlines():
+        ln = ln.strip()
+        if not ln: continue
+        parts = ln.split("\t")
+        if parts[0].strip() == "continue" and len(parts) >= 2:
+            llm_stop = parts[1].strip().lower() == "no"
+            continue
+        if parts[0].strip().startswith("gap") and len(parts) >= 2:
+            gt = parts[1].strip()
+            if gt:
+                kind = "local"
+                if any(k in gt for k in ("换基","新框架","理论框架")): kind = "basis"
+                elif any(k in gt for k in ("文献","论文","arxiv","外部")): kind = "external"
+                gaps.append({"id":parts[0].strip(),"text":gt,"kind":kind})
+            continue
+        if len(parts) >= 2 and parts[0].strip() not in ("id",""):
+            fid, fn = parts[0].strip(), parts[1].strip()
+            subs = [s.strip() for s in parts[2].split(",") if s.strip()] if len(parts)>2 else []
+            note = parts[3].strip() if len(parts)>3 else ""
+            if fn:
+                factors.append({"id":fid,"name":fn,"status":"atomic" if note else "pending","sub":subs,"note":note})
+    return factors, gaps, llm_stop
+
+def _validate_factors(factors):
+    fail = []
+    if not (3 <= len(factors) <= 7): fail.append(f"a:count={len(factors)}")
+    seen, dups = {}, set()
+    for f in factors:
+        n = f["name"].replace(" ","").lower()
+        if n in seen: dups.update([f["id"],seen[n]])
+        else: seen[n] = f["id"]
+    if dups: fail.append(f"b:dups={sorted(dups)}")
+    ba = [f["id"] for f in factors if f["status"]=="atomic" and not f["note"]]
+    bp = [f["id"] for f in factors if f["status"]=="pending" and not f["sub"]]
+    if ba or bp: fail.append(f"c:ba={ba}bp={bp}")
+    drop = dups | set(ba) | set(bp)
+    valid = [f for f in factors if f["id"] not in drop]
+    return valid, sorted(drop), fail
+
+def _write_artifact(goal, factors, gaps):
+    os.makedirs("output", exist_ok=True)
+    slug = os.environ.get("ARTIFACT_SLUG") or goal[:20].replace(" ","-")
+    path = f"output/01-decomposition-{slug}.md"
+    ex = open(path).read() if os.path.exists(path) else ""
+    secs = []
+    for f in factors:
+        s = f"## [{f['id']}]"
+        if s not in ex: secs.append(f"{s} {f['name']}\n- status: {f['status']}\n- sub: {', '.join(f['sub'])}\n- note: {f['note']}\n")
+    for g in gaps:
+        s = f"## [gap:{g['id']}]"
+        if s not in ex: secs.append(f"{s} {g['text']} (kind={g['kind']})\n")
+    if secs:
+        mode = "w" if not ex else "a"
+        hdr = f"# 01 Decomposition: {goal}\n\n" if not ex else ""
+        open(path, mode).write(hdr + "\n".join(secs))
+    return path
+
+def decompose(state):
+    goal, reworks = state.get("goal",""), state.get("reworks",0)
+    trace = list(state.get("trace",[]))
+    dc = sum(1 for t in trace if t.startswith("decompose:"))
+    if dc >= 6:
+        trace.append("decompose:FUSE-END"); return {"trace":trace}
+    ff = os.environ.get("FIXED_FACTORS","")
+    llm_stop = False
+    if ff and (reworks > 0 or os.environ.get("FORCE_FIXED")=="1"):
+        factors, gaps = [], []
+        for e in ff.split(";"):
+            p = e.strip().split("\t")
+            if len(p)>=2:
+                factors.append({"id":p[0].strip(),"name":p[1].strip(),"status":"atomic" if(len(p)>3 and p[3].strip()) else "pending","sub":[s.strip() for s in p[2].split(",") if s.strip()] if len(p)>2 else [],"note":p[3].strip() if len(p)>3 else ""})
+        trace.append(f"decompose:fixed reworks={reworks}")
+    else:
+        if reworks == 0:
+            prompt = f"对目标做因素分解，严格行格式(TAB分隔)：\nid\t因素名\t子因素(逗号分隔或空)\t备注\n\n然后空缺清单：\ngap\t缺口描述\n\n目标: {goal}"
+        else:
+            pf = [t for t in trace if t.startswith("gate:FAIL")]
+            fi = pf[-1] if pf else "?"
+            prompt = f"因素分解(返工轮,上轮失败:{fi})，严格行格式：\nid\t因素名\t子因素(逗号分隔或空)\t备注\n\n空缺清单：\ngap\t缺口描述\n\n最后追加：\ncontinue\tyes/no\t理由\n\n目标: {goal}"
+        raw = llm(prompt,"decompose")
+        trace.append(f"decompose:llm reworks={reworks} len={len(raw)}")
+        factors, gaps, llm_stop = _parse_factors(raw)
+    # 注入(两条路径共用, 仅首轮)
+    if os.environ.get("INJECT_BAD_FACTOR")=="1" and reworks==0 and factors:
+        factors.append({"id":"f9","name":factors[0]["name"],"status":"pending","sub":[],"note":""})
+        trace.append("decompose:injected-bad")
+    if os.environ.get("INJECT_BASIS_GAP")=="1":
+        gaps.append({"id":"gb","text":"需要换基：引入贝叶斯压缩框架","kind":"basis"})
+        trace.append("decompose:injected-basis-gap")
+    # 生成节点不校验(校验归 ortho-check); 只记原始数量供 delta
+    return {"factors":factors,"gaps":gaps,"reworks":reworks,"llm_stop":llm_stop,"trace":trace}
+
+def ortho_check(state):
+    factors, gaps = state.get("factors",[]), state.get("gaps",[])
+    trace = list(state.get("trace",[]))
+    valid, dropped, fail = _validate_factors(factors)
+    if dropped: trace.append(f"ortho-check:dropped={dropped}")
+    if "gaps" not in state: fail.append("d:no-gaps")
+    prev = len(state.get("prev_factors",[]))
+    delta = len(valid)-prev if prev>0 else len(valid)
+    zpc = (state.get("zero_progress_count",0)+1) if delta<=0 else 0
+    trace.append(f"ortho-check:n={len(valid)} gaps={len(gaps)} fail={fail}")
+    _write_artifact(state.get("goal",""), valid, gaps)
+    _sl = float(os.environ.get("NODE_SLEEP","0"))
+    if _sl: time.sleep(_sl)
+    return {"factors":valid,"prev_factors":valid,"fail_items":fail,"last_fill_delta":delta,"zero_progress_count":zpc,"trace":trace}
+
+def gate(state):
+    trace = list(state.get("trace",[]))
+    reworks, fail = state.get("reworks",0), state.get("fail_items",[])
+    gaps, llm_stop, zpc = state.get("gaps",[]), state.get("llm_stop",False), state.get("zero_progress_count",0)
+    bg = [g for g in gaps if g.get("kind")=="basis"]
+    if bg:
+        trace.append(f"gate:INTERRUPT basis={[g['id'] for g in bg]}")
+        interrupt(f"换基判断(不可逆,等D): {bg[0]['text']}")
+        return {"trace":trace}
+    if fail:
+        if llm_stop: trace.append("gate:END-STOP reason=llm-stop"); return {"trace":trace}
+        if zpc >= ZERO_PROGRESS_LIMIT: trace.append("gate:END-STOP reason=zero-progress"); return {"trace":trace}
+        if reworks >= MAX_REWORKS: trace.append("gate:END-CAP"); return {"trace":trace}
+        trace.append(f"gate:FAIL items={fail} reworks={reworks}")
+        return {"reworks":reworks+1,"trace":trace}
+    trace.append("gate:PASS")
+    return {"trace":trace}
+
+def route_after_gate(state):
+    t = state.get("trace",[])
+    return "decompose" if (t and t[-1].startswith("gate:FAIL")) else END
+
+def build_graph(checkpointer=None):
+    g = StateGraph(S)
+    g.add_node("decompose", decompose)
+    g.add_node("ortho-check", ortho_check)
+    g.add_node("gate", gate)
+    g.set_entry_point("decompose")
+    g.add_edge("decompose","ortho-check")
+    g.add_edge("ortho-check","gate")
+    g.add_conditional_edges("gate", route_after_gate, {"decompose":"decompose",END:END})
+    return g.compile(checkpointer=checkpointer)
+
+if __name__ == "__main__":
+    build_graph(); print("graph01 OK")

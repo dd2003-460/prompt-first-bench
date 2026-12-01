@@ -1,0 +1,154 @@
+"""driver: P2 八场景 (01/03 各 A 正常 / B 崩溃续跑 / C 环转 / D 中断)。
+用法: python3 run.py [all|01-A|01-B|01-C|01-D|03-A|03-B|03-C|03-D]
+判定汇总落 result-p2.json。kill 时机: 轮询产物 section 出现(=kill 落在确定性节点写盘窗口), 不按墙钟。
+"""
+import json, os, signal, sqlite3, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(HERE, "ckpt.sqlite")
+RESULT = os.path.join(HERE, "result.json")
+GOAL01 = "设计一个本地文献调研流程"
+GOAL03 = "基于已核验证据制定行动计划"
+EVIDENCE = "§1 本地 repo 有 IDEA-INDEX 33 条; §2 8787 是本地 proxy; §3 phase2 四场景全 PASS"
+
+FF = ("f1\t目标分析\t\t理解问题域与成功标准;"
+      "f2\t信息来源\t本地repo,文献索引\t;"
+      "f3\t检索流程\t\t查询设计与去重;"
+      "f4\t质量核验\t\t来源独立性与引用有效性")
+FS = ("s1\t收集本地素材\t\t素材清单\t数量与来源标注\tagent;"
+      "s2\t整理证据\ts1\t证据表\t每条证据有来源\tagent;"
+      "s3\t撰写结论\ts2\t结论稿\t结论全部有引用\tagent;"
+      "s4\t独立核验\t\t核验报告\t第二来源交叉\tagent")
+
+SCENARIOS = {
+    "01-A": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"ARTIFACT_SLUG":"a-normal"},
+                 art="output/01-decomposition-a-normal.md", ids=["f1","f2","f3","f4"]),
+    "01-B": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"ARTIFACT_SLUG":"b-crash","NODE_SLEEP":"2.0"},
+                 art="output/01-decomposition-b-crash.md", ids=["f1","f2","f3","f4"]),
+    "01-C": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"INJECT_BAD_FACTOR":"1","ARTIFACT_SLUG":"c-cycle"},
+                 art="output/01-decomposition-c-cycle.md", ids=["f1","f2","f3","f4"]),
+    "01-D": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"INJECT_BASIS_GAP":"1","ARTIFACT_SLUG":"d-interrupt"},
+                 art="output/01-decomposition-d-interrupt.md", ids=["f1","f2","f3","f4"]),
+    "03-A": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"a-normal"},
+                 art="output/03-actions-a-normal.md", ids=["s1","s2","s3","s4"]),
+    "03-B": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"b-crash","NODE_SLEEP":"2.0"},
+                 art="output/03-actions-b-crash.md", ids=["s1","s2","s3","s4"]),
+    "03-C": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"INJECT_BAD_STEP":"1","ARTIFACT_SLUG":"c-cycle"},
+                 art="output/03-actions-c-cycle.md", ids=["s1","s2","s3","s4"]),
+    "03-D": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"INJECT_USER_STEP":"1","ARTIFACT_SLUG":"d-interrupt"},
+                 art="output/03-actions-d-interrupt.md", ids=["s1","s2","s3","s4"]),
+}
+
+def ck_count(thread):
+    c = sqlite3.connect(DB)
+    try:
+        return c.execute("select count(*) from checkpoints where thread_id=?", (thread,)).fetchone()[0]
+    except Exception:
+        return 0
+    finally:
+        c.close()
+
+def spawn(sc, thread, extra=None):
+    env = os.environ.copy()
+    env.update({"GRAPH_MODULE": sc["mod"], "THREAD": thread, "DB": DB, "RESULT": RESULT, "GOAL": sc["goal"], "EVIDENCE": EVIDENCE})
+    env.update(sc["env"])
+    if extra: env.update(extra)
+    return subprocess.Popen([sys.executable, os.path.join(HERE, "worker.py")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+
+def wait_done(p, timeout):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if p.poll() is not None: return True
+        time.sleep(0.3)
+    return False
+
+def load():
+    if not os.path.exists(RESULT): return None
+    with open(RESULT) as f: return json.load(f)
+
+def sec_counts(path, ids):
+    if not os.path.exists(path): return {}
+    content = open(path).read()
+    return {i: content.count("## [%s]" % i) for i in ids}
+
+def clean(sc):
+    if os.path.exists(RESULT): os.remove(RESULT)
+    ap = os.path.join(HERE, sc["art"])
+    if os.path.exists(ap): os.remove(ap)
+
+def run_scenario(tag):
+    sc = SCENARIOS[tag]
+    thread = "p2-%s" % tag
+    clean(sc)
+    ap = os.path.join(HERE, sc["art"])
+    res = {"scenario": tag}
+    if tag.endswith("-A"):
+        p = spawn(sc, thread)
+        done = wait_done(p, 600)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        secs = sec_counts(ap, sc["ids"])
+        ok = (done and st is not None and tr and tr[-1] == "gate:PASS"
+              and st.get("__next__") == [] and not st.get("__interrupt__")
+              and st.get("reworks") == 0 and all(v == 1 for v in secs.values()))
+        res["pass"] = ok
+        res.update(trace=tr, artifacts=secs, reworks=(st or {}).get("reworks"))
+    elif tag.endswith("-B"):
+        p = spawn(sc, thread)
+        killed, t0 = False, time.time()
+        while time.time() - t0 < 90:
+            if sec_counts(ap, sc["ids"]):
+                p.send_signal(signal.SIGKILL); p.wait(); killed = True; break
+            if p.poll() is not None: break
+            time.sleep(0.05)
+        if not killed and p.poll() is None: p.kill(); p.wait()
+        time.sleep(1)
+        ck_at_restart = ck_count(thread)
+        if os.path.exists(RESULT): os.remove(RESULT)
+        p2 = spawn(sc, thread)
+        done2 = wait_done(p2, 300)
+        if p2.poll() is None: p2.kill(); p2.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        dup = sorted({t for t in tr if tr.count(t) > 1})
+        secs = sec_counts(ap, sc["ids"])
+        ok = (killed and done2 and st is not None and not dup and tr and tr[-1] == "gate:PASS"
+              and ck_at_restart >= 1 and all(v == 1 for v in secs.values()))
+        res["pass"] = ok
+        res.update(killed=killed, ck_at_restart=ck_at_restart, dup=dup, trace=tr, artifacts=secs)
+    elif tag.endswith("-C"):
+        p = spawn(sc, thread)
+        done = wait_done(p, 600)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        fails = [t for t in tr if t.startswith("gate:FAIL")]
+        secs = sec_counts(ap, sc["ids"])
+        ok = (done and st is not None and len(fails) == 1 and tr and tr[-1] == "gate:PASS"
+              and st.get("reworks") == 1 and all(v == 1 for v in secs.values()))
+        res["pass"] = ok
+        res.update(gate_FAILs=len(fails), trace=tr, artifacts=secs, reworks=(st or {}).get("reworks"))
+    elif tag.endswith("-D"):
+        p = spawn(sc, thread)
+        done = wait_done(p, 300)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        ok = (done and st is not None and st.get("__interrupt__") and st.get("__next__") == ["gate"])
+        res["pass"] = ok
+        res.update(interrupt=(st or {}).get("__interrupt__"), nxt=(st or {}).get("__next__"), trace=tr)
+    return res
+
+def main():
+    tags = sys.argv[1] if len(sys.argv) > 1 else "all"
+    todo = list(SCENARIOS) if tags == "all" else [tags]
+    out = {}
+    for t in todo:
+        r = run_scenario(t)
+        out[t] = r
+        print("%s_PASS=%s" % (t, r["pass"]))
+        print("  TRACE:", " | ".join(r.get("trace", [])))
+    with open(os.path.join(HERE, "result-p2.json"), "w") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+    print("ALL:", {k: v["pass"] for k, v in out.items()})
+
+if __name__ == "__main__":
+    main()
