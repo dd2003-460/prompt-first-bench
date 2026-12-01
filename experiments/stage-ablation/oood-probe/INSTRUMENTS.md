@@ -20,7 +20,7 @@
 
 | 目的 | 当前有效 | 状态 | 备注 |
 |---|---|---|---|
-| n=5 命中率聚合 | `aggregate-n5-hitrates-v2.py` | VALID | v2 格式（verdicts[].gold_id/hit）。`aggregate-n5-hitrates.py`(v1, batch 格式) 已 DEPRECATED。 |
+| n=5 命中率聚合 | `aggregate-n5-hitrates-v2.py` | **VALID（通用逻辑）/ Q3 部分 DEPRECATED** | 分类逻辑（h=5/0/中间=扰动敏感性）通用；P-coverage-dilution 判决+sm-q3v2 输入随 Q3 作废（2026-12-01）。`aggregate-n5-hitrates.py`(v1, batch 格式) 已 DEPRECATED。 |
 
 ## 版本演化纪律（防再次造轮子）
 
