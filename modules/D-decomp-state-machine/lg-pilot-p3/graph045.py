@@ -109,14 +109,18 @@ def final_review(state):
         trace.append("final-review:fixed reworks=%d" % reworks)
     else:
         if reworks == 0:
-            prompt = ("反方复核以下全链工件的每条结论(证据是否支持/是否超出证据范围/薄弱点)。\n"
-                      "严格行格式: id\t结论\t引用(逗号分隔工件内段落标记如§2)\t风险(一句话)\n\n"
+            prompt = ("反方复核以下全链工件, 只输出 k1/k2/k3 三条关键结论(不要更多行)。\n"
+                      "严格4列TAB分隔, id固定用k1/k2/k3, 每行一条:\n"
+                      "k1\t<结论一句话>\t<支持该结论的段落标记,逗号分隔,如§2,§4>\t<风险一句话>\n"
+                      "示例: k1\t<把结论压成一句话>\t§2\t<指出证据薄弱处>\n\n"
                       "全链工件:\n" + chain)
         else:
             pf = [t for t in trace if t.startswith("gate:FAIL")]
             fi = pf[-1] if pf else "?"
-            prompt = ("反方复核(返工轮, 上轮失败: %s)。每条结论必须引用工件内真实存在的段落标记, 不得悬空。\n"
-                      "严格行格式: id\t结论\t引用(逗号分隔段落标记)\t风险(一句话)\n"
+            prompt = ("反方复核(返工轮, 上轮失败: %s)。只输出 k1/k2/k3 三条, 每条必须引用工件内真实存在的段落标记, 不得悬空。\n"
+                      "严格4列TAB分隔, id固定用k1/k2/k3, 每行一条:\n"
+                      "k1\t<结论一句话>\t<支持段落标记,逗号分隔,如§2,§4>\t<风险一句话>\n"
+                      "示例: k1\t<把结论压成一句话>\t§2\t<指出证据薄弱处>\n"
                       "最后追加: continue\tyes/no\t理由\n\n"
                       "全链工件:\n" % fi + chain)
         raw = llm(prompt, "final-review")

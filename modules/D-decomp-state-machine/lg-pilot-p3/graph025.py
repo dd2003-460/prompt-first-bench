@@ -103,13 +103,17 @@ def cross_check(state):
     else:
         if reworks == 0:
             prompt = ("交叉核验以下证据工件的每条主张(来源是否独立/客观/准确, 矛盾是否解释)。\n"
-                      "严格行格式: id\t状态(ok/contradiction/single-source)\t解释(一句话)\n\n"
+                      "只输出证据中出现的每条主张, id沿用证据里的标记(如c1/c2/c3), 严格3列TAB分隔:\n"
+                      "c1\t<状态: ok/contradiction/single-source>\t<解释一句话>\n"
+                      "示例: c1\tsingle-source\t<指出为何单源/矛盾未解释>\n\n"
                       "证据工件:\n" + ev)
         else:
             pf = [t for t in trace if t.startswith("gate:FAIL")]
             fi = pf[-1] if pf else "?"
             prompt = ("交叉核验(返工轮, 上轮失败: %s)。对每条主张重新判断, 矛盾必须给出非空解释。\n"
-                      "严格行格式: id\t状态(ok/contradiction/single-source)\t解释(一句话)\n"
+                      "只输出证据中出现的每条主张, id沿用证据里的标记(如c1/c2/c3), 严格3列TAB分隔:\n"
+                      "c1\t<状态: ok/contradiction/single-source>\t<解释一句话>\n"
+                      "示例: c1\tcontradiction\t<说明矛盾点与解释>\n"
                       "最后追加: continue\tyes/no\t理由\n\n"
                       "证据工件:\n" % fi + ev)
         raw = llm(prompt, "cross-check")
