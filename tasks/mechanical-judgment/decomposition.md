@@ -111,12 +111,18 @@ M1 ✅（v2 修 numeric 千分位 bug + 核验 15/15）、M2 ✅（feature-algeb
 
 **goal 主体闭合**。剩余 = 执行层落地（不再是设计）：
 1. ~~**L2 全量分歧归因**~~ [✅ 已完成 2026-12-02：l2-attribution.md，89 条全量实测三分类 17/39/33（规则太窄/judge真错/部分在场），原二分 30/59 漏掉"部分在场"整类；judge 校准信号集 39+33 条已产出给 autonomous-reliability。ego-browser ChatGPT 16 节点单源 + 双源 3 节点]
-2. **L1 扩规则**（M4 ③a 归约项落地）：literal any_of 加同义表述（"单卡整机市场"等），重算覆盖率，验证 inconclusive 下降 + 天花板是否从 95.2% 上移。
-3. **"关键数值在场"第二道门**（L2 归因新增建议）：加"有词无数值→不判 hit"门，实测会不会误杀真命中。
-4. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。
-5. **M2 反哺**：反向判别特征（exclude_range，值在场→miss）补进 feature-algebra.md 代数定义（M5 发现的新特征形态）。
+2. ~~**L1 扩规则**~~ [✅ 已完成 2026-12-02 v3：4 节点加 10 条 any_of（N-1.1.2/N-5/N-3.2.9.2/N-3.1.3），每条 grep 验证 + evidence_run 标注，只加不减。吸收 19 条 JH/MM（89→70），机械 hit 214→233。天花板不变 419/440=95.2%（扩规则只把 miss→hit，在 decidable 内部）]
+3. ~~**"关键数值在场"第二道门**~~ [✅ 已完成 2026-12-02 v3：base==hit 且纯靠非定量 literal 达成（无关键数值锚在场）→ 降级 partial。只动 hit 不动 miss。实测降级 6 条（全 N-3.1，缺 40% 锚），judge 原判 hit 3 / miss 3，有效性 50%]
+4. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。（注：v3 的 ABC 修订是判据重分级，非 gold 改写；本项是真正改 tree.md 并复跑，仍开放）
+5. ~~**M2 反哺**~~ [✅ 已完成：feature-algebra.md 第 115 行"反向判别特征（M5 回写）"已补进代数定义（literal 禁止模式 + numeric 排除区间，谓词单极性→双极性，不增新类）]
 6. **反向 25 条 L2 归因**（M3 子任务 1）：judge-miss/mech-hit 区分 judge FN vs 机械层 FP。
-7. **A/B/C 判据修订**：residual 只计"缺席时不可判"部分，不计"在场时解释"（M5 发现 M1 分类偏严）。
+7. ~~**A/B/C 判据修订**~~ [✅ 已完成 2026-12-02 v3：residual 只计"缺席时不可判"部分。C 类 11→4（②档 3 节点 + ③档 4 节点升 B，①档 4 节点保留窄因果核）。A 9 不变，B 24→31]
+
+## L1 v3 实测结果（2026-12-02，commit 0333d10bd）
+- 三改动全确定性 Python，零 LLM 参与真值判定；v2 baseline 精确复算（419/214/305/114/89/25）后叠加。
+- **天花板结构性未上移**：v2 419/440=95.2% → v3 419/440=95.2%（持平）。瓶颈 = 21 条 numeric-absent inconclusive（N-3.2.8.2×6 / N-3.2.8.3×5 / N-5.2×10），gold 数值在 OOD 输出里真缺席，规则扩宽救不了。
+- **提精度**：机械 hit 214→227（+6 partial），与 judge 分歧 114→92，JH/MM 89→70。
+- 产出：feature-coverage-v3.json/.md + verify_v3.py（21/21 核验）+ v3_rules.json（canonical D/D3，供 verify 独立复算）。
 
 ## M5 对 M1/M2 的回写（2026-12-02）
 - M1 的 A/B/C 判据偏严：把"在场时的解释性残差"算进了 C 类 → 修订判据后 C 从 11 缩到 ~3-5（gold-rewrite.md §注意事项4）。
