@@ -32,25 +32,37 @@ def llm(prompt, tag, max_tokens=2000):
     tl = [ln.strip() for ln in rz.splitlines() if "\t" in ln]
     return "\n".join(tl[-8:]) if tl else rz.strip()[-300:]
 
+def _is_gap_id(p0):
+    p0 = p0.strip().lower()
+    if p0.startswith("gap"): return True
+    if len(p0) >= 2 and p0[0] == "g" and p0[1:].isdigit(): return True  # g1,g2,...
+    return False
+
 def _parse_factors(text):
     factors, gaps, llm_stop = [], [], False
+    gap_mode = False
     for ln in text.splitlines():
         ln = ln.strip()
         if not ln: continue
+        if "===" in ln and "gaps" in ln.lower():
+            gap_mode = True
+            continue
         parts = ln.split("\t")
-        if parts[0].strip() == "continue" and len(parts) >= 2:
+        p0 = parts[0].strip()
+        if p0 == "continue" and len(parts) >= 2:
             llm_stop = parts[1].strip().lower() == "no"
             continue
-        if parts[0].strip().startswith("gap") and len(parts) >= 2:
-            gt = parts[1].strip()
-            if gt:
-                kind = "local"
-                if any(k in gt for k in ("换基","新框架","理论框架")): kind = "basis"
-                elif any(k in gt for k in ("文献","论文","arxiv","外部")): kind = "external"
-                gaps.append({"id":parts[0].strip(),"text":gt,"kind":kind})
+        if gap_mode or _is_gap_id(p0):
+            if len(parts) >= 2:
+                gt = parts[1].strip()
+                if gt and gt != "缺口描述":
+                    kind = "local"
+                    if any(k in gt for k in ("换基","新框架","理论框架")): kind = "basis"
+                    elif any(k in gt for k in ("文献","论文","arxiv","外部")): kind = "external"
+                    gaps.append({"id":p0,"text":gt,"kind":kind})
             continue
-        if len(parts) >= 2 and parts[0].strip() not in ("id",""):
-            fid, fn = parts[0].strip(), parts[1].strip()
+        if len(parts) >= 2 and p0 not in ("id",""):
+            fid, fn = p0, parts[1].strip()
             subs = [s.strip() for s in parts[2].split(",") if s.strip()] if len(parts)>2 else []
             note = parts[3].strip() if len(parts)>3 else ""
             if fn:
@@ -108,11 +120,33 @@ def decompose(state):
         trace.append(f"decompose:fixed reworks={reworks}")
     else:
         if reworks == 0:
-            prompt = f"对目标做因素分解，严格行格式(TAB分隔)：\nid\t因素名\t子因素(逗号分隔或空)\t备注\n\n然后空缺清单：\ngap\t缺口描述\n\n目标: {goal}"
+            prompt = f"""对目标做**分层**因素分解:
+- 顶层(id)只列 3-7 个正交的一级因素
+- 每个一级因素的二级细节全部写进"子因素"列(逗号分隔), 不要把细节平铺成新的顶层 id
+严格行格式(TAB分隔):
+id\t一级因素名\t子因素(二级细节, 逗号分隔)\t备注(原子因素填"atomic", 否则空)
+
+===GAPS===
+然后空缺清单(每行 g序号\t缺口描述):
+g1\t缺口描述
+
+目标: {goal}"""
         else:
             pf = [t for t in trace if t.startswith("gate:FAIL")]
             fi = pf[-1] if pf else "?"
-            prompt = f"因素分解(返工轮,上轮失败:{fi})，严格行格式：\nid\t因素名\t子因素(逗号分隔或空)\t备注\n\n空缺清单：\ngap\t缺口描述\n\n最后追加：\ncontinue\tyes/no\t理由\n\n目标: {goal}"
+            prompt = f"""因素分解(返工轮, 上轮问题:{fi})。
+修正要求: 顶层(id)只保留 3-7 个正交一级因素, 多余细节归入对应一级因素的"子因素"列, 不要平铺。
+严格行格式(TAB分隔):
+id\t一级因素名\t子因素(二级细节, 逗号分隔)\t备注(原子因素填"atomic", 否则空)
+
+===GAPS===
+空缺清单(每行 g序号\t缺口描述):
+g1\t缺口描述
+
+最后追加一行:
+continue\tyes/no\t理由
+
+目标: {goal}"""
         raw = llm(prompt,"decompose")
         trace.append(f"decompose:llm reworks={reworks} len={len(raw)}")
         factors, gaps, llm_stop = _parse_factors(raw)
