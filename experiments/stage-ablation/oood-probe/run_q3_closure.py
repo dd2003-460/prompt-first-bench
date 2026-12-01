@@ -1,4 +1,5 @@
 """S4 Q3 收口干预臂 (R4 closure): SM 核 = s1-closure 副本（synthesize prompt 追加收口指令三项）
+DEPRECATED 2026-12-01 — 题面文件 q3-question.txt 已删（污染版第三版题面, gold题头泄漏）。历史run产物 sm-q3-*-r*.json 保留。新实验用 run_q3v2_bare.py + q3v2-question.txt。
 镜像 run_q3_bare.py 全部 SM 配置（sys.path 插入顺序、research_hook._WEBLLM_BROKEN flag、
 ObjectiveConfig(max_nodes=40,max_depth=4)、输出 JSON 结构），仅改：
 1. S1 指向 s1-closure（synthesize_answer 内最终综合 prompt 尾部追加【收口要求（必答三项）】）

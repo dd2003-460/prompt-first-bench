@@ -1,4 +1,5 @@
 """S4 Q3 裸核臂: SM 无审计注入, 推理基础设施域 (t17-generalization inference-infra)
+DEPRECATED 2026-12-01 — 题面文件 q3-question.txt 已删（污染版第三版题面, gold题头泄漏）。历史run产物 sm-q3-*-r*.json 保留。新实验用 run_q3v2_bare.py + q3v2-question.txt。
 镜像 run_q17_bare.py 全部 SM 配置（s1 shadow 路径 sys.path 插入顺序、
 research_hook._WEBLLM_BROKEN flag、ObjectiveConfig(max_nodes=40,max_depth=4)、输出 JSON 结构），
 仅改：题面读 q3-question.txt、qid 前缀 oood-s4-bareq3-sm-r{REP}、arm='sm_bare_q3'、
