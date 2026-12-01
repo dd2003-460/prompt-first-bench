@@ -1,25 +1,32 @@
 #!/usr/bin/env python3
-"""T0 v4 聚合：10 runs（5 臂 × 2 轮）× 36 节点 gold 树的覆盖分布 + 扰动敏感性分类。
+"""T0 判分聚合：10 runs（5 臂 × 2 轮）× gold 树的覆盖分布 + 扰动敏感性分类。
 
-输入: sm-t0-{bare,closure,r5a,r5c,r5e}-r{1,2}-pernode-v4.json
+用法: aggregate-t0-v4.py [v4|v5]   (默认 v4)
+  v4 = 36 节点尺子（第五刀后）, v5 = 44 节点尺子（第六刀后, .6/.8/.9 切分）
+输入: sm-t0-{bare,closure,r5a,r5c,r5e}-r{1,2}-pernode-v{4,5}.json
 口径:
-  - 覆盖 = hit/36（同尺子 v4 gold = decomp 40 节点树，解析 36）
-  - 扰动敏感性（D 2026-12-01 定义，复用 aggregate-n5-hitrates-v2 通用分类）:
-      h=10 STABLE_HIT / h=0 STABLE_MISS / 0<h<10 FLIPPER
-  - 重点: 第五刀新增 5 节点（N-3.2.5~.9）逐节点命中分布 = 过程级细节量得到多少的直接读数
+  - 覆盖 = hit/N（同尺子: 一批内所有 run 用同一 gold 版本）
+  - 扰动敏感性（D 2026-12-01 定义, 复用 aggregate-n5-hitrates-v2 通用分类）:
+      h=N STABLE_HIT / h=0 STABLE_MISS / 0<h<N FLIPPER
+  - 主计分轴 = 前沿区命中率（2026-12-01 D 批评落地: 总分轴被饱和层撑分, 无臂间分辨力）
   - 噪声地板参照: noisefloor/summary.json 中位 coverage Δ=0.054（±0.05 内跨 run 差不算信号）
 """
-import json, glob, os
+import json, os, sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+VER = sys.argv[1] if len(sys.argv) > 1 else "v4"
 ARMS = ["bare", "closure", "r5a", "r5c", "r5e"]
-NEW_NODES = ["N-3.2.5", "N-3.2.6", "N-3.2.7", "N-3.2.8", "N-3.2.9"]
+NEW_NODES = {
+    "v4": ["N-3.2.5", "N-3.2.6", "N-3.2.7", "N-3.2.8", "N-3.2.9"],
+    "v5": ["N-3.2.6.1", "N-3.2.6.2", "N-3.2.7", "N-3.2.8.1", "N-3.2.8.2",
+           "N-3.2.8.3", "N-3.2.9.1", "N-3.2.9.2", "N-3.2.9.3"],
+}[VER]
 
 runs = {}
 judge_err = {}  # run -> [gold_ids] 判官故障节点（不计入分母, 2026-12-01: 旧代码 JUDGE_ERROR 无重试直接计 miss）
 for arm in ARMS:
     for rep in (1, 2):
-        p = f"{BASE}/sm-t0-{arm}-r{rep}-pernode-v4.json"
+        p = f"{BASE}/sm-t0-{arm}-r{rep}-pernode-{VER}.json"
         if not os.path.exists(p):
             print(f"MISSING {p}")
             continue
@@ -31,13 +38,13 @@ for arm in ARMS:
             judge_err[f"{arm}-r{rep}"] = errs
 
 if not runs:
-    raise SystemExit("no v4 files found")
+    raise SystemExit(f"no {VER} files found")
 
 gold_ids = sorted(set().union(*[set(r) for r in runs.values()]),
                   key=lambda s: [int(x) for x in s.split("-")[1].split(".")])
 n_runs = len(runs)
 
-print(f"# T0 v4 聚合（{n_runs} runs × {len(gold_ids)} gold 节点）\n")
+print(f"# T0 {VER} 聚合（{n_runs} runs × {len(gold_ids)} gold 节点）\n")
 print("| gold 节点 | h/" + str(n_runs) + " | 分类 | 命中臂 |")
 print("|---|---|---|---|")
 rows = []
@@ -83,7 +90,7 @@ for arm in ARMS:
         fvals = " / ".join(f"{c:.3f}" for c in fcovs)
         print(f"- {arm}: {fvals}  (mean {sum(fcovs)/len(fcovs):.3f})")
 
-print(f"\n## 第五刀 5 节点（过程级）命中")
+print(f"\n## 本版新增节点命中")
 for g, h, cls, arms_hit in rows:
     if g in NEW_NODES:
         print(f"- {g}: {h}/{n_runs} {cls}  臂={arms_hit or '无'}")
