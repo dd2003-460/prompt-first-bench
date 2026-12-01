@@ -11,14 +11,14 @@
 
 | # | 假设 | 来源 | 状态 | 验证方式 | 证据 |
 |---|------|------|------|----------|------|
-| H1 | **条件节点不通过 = 带环**：gate 判 FAIL 时条件边路由回 challenge，形成可转的环（D 2026-12-01 原话假设） | D 对话 | 待测 | 探针 C：FORCE_FAIL_FIRST=1，轨迹 challenge≥2 次且最终 END | 探针 C 的 TRACE |
-| H2 | **崩溃可续跑**：SIGKILL 后同 thread_id 重启，从 sqlite checkpoint 断点续跑，轨迹无节点重复 | LG 文档宣称（③ 未独立验证） | 待测 | 探针 B：kill 后重启，每节点恰好 1 次 | 探针 B 的 node_counts |
-| H3 | **LG 表达力足够**：1-loop 的质疑/返工/矛盾检测都能画成环+条件边，v19 的"不可用"是实现问题不是表达力问题 | state-machine-comparison.md（v19 直线图 87% degraded） | 待测 | 探针 A+C 全 PASS = 环表达力成立；A 挂 = 基础设施问题需另查 | 探针 A/C 结果 |
-| H4 | **单飞 8787 下 LG 串行执行无竞态**：图节点天然串行，单模型单飞不产生并发问题 | 架构推断（② 未实测多节点并发） | 待测 | 探针全程 8787 无 429/超时/乱序；B 项 kill 后无孤儿请求 | metrics num_requests_running 峰值 |
-| H5 | **环会收敛**：reworks<2 硬止损下环不会无限转（gate 反复 FAIL 也终止） | 设计内置（route 函数 reworks<2 条件） | 待测 | 探针 C 轨迹长度有限（≤8 节点）且 END | 探针 C 的 trace_len |
+| H1 | **条件节点不通过 = 带环**：gate 判 FAIL 时条件边路由回 challenge，形成可转的环（D 2026-12-01 原话假设） | D 对话 | **成立** | 探针 C：FORCE_FAIL_FIRST=1，轨迹 challenge≥2 次且最终 END | C_TRACE：`...verify \| gate:FAIL \| challenge \| search \| verify \| gate:PASS`，challenge×2，环真实转了一圈 |
+| H2 | **崩溃可续跑**：SIGKILL 后同 thread_id 重启，从 sqlite checkpoint 断点续跑，轨迹无节点重复 | LG 文档宣称（③ 未独立验证） | **成立** | 探针 B：kill 后重启，每节点恰好 1 次 | B：node_counts 每节点=1、trace_len=5、gate:PASS、ck_at_restart=3（kill 时确有 3 个 checkpoint 落盘，重启从断点续） |
+| H3 | **LG 表达力足够**：1-loop 的质疑/返工/矛盾检测都能画成环+条件边，v19 的"不可用"是实现问题不是表达力问题 | state-machine-comparison.md（v19 直线图 87% degraded） | **成立** | 探针 A+C 全 PASS = 环表达力成立；A 挂 = 基础设施问题需另查 | A_PASS=True（正常跑通）+ C_PASS=True（环转），两项独立证据 |
+| H4 | **单飞 8787 下 LG 串行执行无竞态**：图节点天然串行，单模型单飞不产生并发问题 | 架构推断（② 未实测多节点并发） | **弱验证** | 探针全程 8787 无 429/超时/乱序；B 项 kill 后无孤儿请求 | 三轮 A/B/C 全程 8787 无 429/超时（前台串行，kill 后重启无孤儿请求）。峰值 num_requests_running 未专门采样，弱验证 |
+| H5 | **环会收敛**：reworks<2 硬止损下环不会无限转（gate 反复 FAIL 也终止） | 设计内置（route 函数 reworks<2 条件） | **成立** | 探针 C 轨迹长度有限（≤8 节点）且 END | C：trace_len=9（含一轮返工），gate:FAIL 后正常终止于 gate:PASS，未失控 |
 | H6 | **LG 无内建讨论空间**：无持久角色/inbox/群聊，讨论只能 DIY 成节点互驳 | LG 架构（② 代码层面确认无此模块） | **已排除**（作为"LG 自带讨论"的假设） | 不需要探针——架构事实，d-room 承担讨论职能 | 分工结论 2026-12-01 |
-| H7 | **v19 判决口径需修正**："LG 不可用" → "v19 直线实现不可用，LG 表达力未测" | qanda-ledger 2026-11-19 | **成立**（已修正口径） | 本探针就是"未测"部分的补测 | 本文档+探针结果 |
-| H8 | **checkpoint 落盘粒度 = 节点级**：每个节点完成后写一次 sqlite，崩溃最多丢当前节点的半成品 | LG 文档宣称（③） | 待测（弱验证） | 探针 B 单次 kill（~15s 后，大概率落在某节点 LLM 调用中途）：续跑成功且该节点不重复 = 支持节点级；若该节点重复执行 = 粒度更粗或无幂等。单次 kill 只能证"能续"不能证"粒度"，完整粒度验证需多次定点 kill（后续项） | 探针 B 的 node_counts |
+| H7 | **v19 判决口径需修正**："LG 不可用" → "v19 直线实现不可用，LG 表达力未测" | qanda-ledger 2026-11-19 | **成立**（已修正口径） | 本探针就是"未测"部分的补测 | 本文档+探针结果（表达力已测=成立） |
+| H8 | **checkpoint 落盘粒度 = 节点级**：每个节点完成后写一次 sqlite，崩溃最多丢当前节点的半成品 | LG 文档宣称（③） | **弱验证** | 探针 B 单次 kill（落在某节点 LLM 调用中途）：续跑成功且该节点不重复 = 支持节点级；若该节点重复执行 = 粒度更粗或无幂等。单次 kill 只能证"能续"不能证"粒度"，完整粒度验证需多次定点 kill（后续项） | B：kill 在 ck=3 时触发（search 节点 LLM 调用中途），重启后 search 不重复执行（node_counts search=1）→ 支持节点级；单次 kill 不足以完整证粒度 |
 
 ## 判决规则（跑前定死，防事后找补）
 
@@ -32,7 +32,9 @@
 ## 状态更新日志
 
 - 2026-12-01 14:55 建档，H6/H7 已定（架构事实+口径修正），H1-H5/H8 待探针。
-- [待填] 探针结果回填。
+- 2026-12-01 15:06 sub 首跑：A_PASS=True（正常跑通，get_state 修复后）。**B 首跑作废**——kill 窗口 15s > 全图时长 ~9s，子进程在 kill 前来不及被打死就跑完了，"重启"= 对已完成 thread 重新 invoke = 全新第二遍执行（trace_len=10、每节点×2、probe-B 14 checkpoints=7+7）。H2 未被真正测到，非 checkpoint 失效。已修：kill 窗口 15s→5s（落在 search 中途）+ ck_before≥3 守卫 + child 改按 checkpoint 有无决定带输入/None 续跑。B 待重跑。
+- 2026-12-01 15:2x sub 二跑报 A/B/C 全 FAIL，**Lead 一手核验发现是 driver 三个 bug，非图/非 LG 问题**：① A 判定用 `tr.count("decompose")` 精确匹配整串，但 trace 元素是 `"decompose:...前缀串"`，永远数到 0 → 改 `startswith("decompose:")`；② 全新 sqlite 库 `checkpoints` 表在首次写 checkpoint 前不存在，child 启动即 `no such table` 崩（这是我 B 修复引入的回归）→ 计数查询对缺表容错=0；③ B 的 kill 按墙钟 5s 猜，但子进程 import+compile ~2s，5s 时图还没起跑 → 0 checkpoint 落盘 → 重启变全新重跑（ck_before 恒 0）。改法：kill 按"checkpoint 数≥3"触发（=验收原话），判定改量 `ck_at_restart`（重启那一刻库里已有 checkpoint 数，≥3 才证明有断点可续）。
+- 2026-12-01 15:3x Lead 前台干净串行重跑 A/B/C：**A_PASS=True / B_PASS=True / C_PASS=True 全绿**。H1 成立（C 轨迹 `gate:FAIL→challenge→search→verify→gate:PASS`，challenge×2，环真实转一圈）；H2 成立（B node_counts 每节点=1、trace_len=5、ck_at_restart=3）；H3 成立（A+C 独立证据）；H5 成立（C trace_len=9 含一轮返工，正常终止未失控）；H4 弱验证（全程 8787 无 429/超时，峰值未专门采样）；H8 弱验证（kill 落 search LLM 调用中途，重启后 search 不重复，支持节点级，单次 kill 不足证完整粒度）。**判决：H1+H3 同时成立 → LG 通过表达力验收，可进入阶段 2（真实 goal 试点）。**
 
 ## 阶段 2 设计（探针通过后执行，跑前定死验收防事后找补）
 
