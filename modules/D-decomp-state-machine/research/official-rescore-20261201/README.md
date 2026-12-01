@@ -129,3 +129,16 @@ r2 出来后若 |r2-r1| > 15pp，先怀疑噪声而非效应。
 → Q3 域复现 Q2 的 trade 结论：recall 轴 bare >> graph（0.80 vs 0.52, 28pp >> 噪声带），
 结构轴 graph 独有（可执行 work package，bare 散文无）。两域一致 = trade 结论从"Q2 单域"升级为"两域复现"。
 注意：两臂 n=1，28pp 差距远大于实测噪声带（8-21pp），方向可信；绝对值待 r2 补 bare 第二点。
+
+## Q3 gold v1 全废弃 + v3 重建（2026-12-01 D 指令）
+- D 指令："这几个都是有问题的，全部归档标记废弃！那个30+节点的稍微好一点，但是我要的微架构效率判断也一直没加入"。
+- 事实核对：不存在 30+ 节点版（全工作区最大=25 节点）；"17 节点快照"说法有误（快照与 v1 逐字节相同）。
+- 执行：
+  1. v1（25节点, 题头含编造SLO）→ `projects/decomp/bench/archive/gold-inference-infra-contaminated-20261201/`（含 microarch fragment diff）。
+  2. pfb 快照 gold-snapshot-20261130/ 加 README-DEPRECATED（文件本体不动, 保历史证据）。
+  3. 新 gold v3（30 节点）：题面锚定 Q3-v2 干净题面 + 合入 N-7 微架构分支（D 要的"微架构效率判断"）：
+     N-7.1 Roofline天花板 / N-7.2 SM/TC占用 / N-7.3 量化物理 / N-7.4 多卡通信。
+     N-7 与 N-1 正交边界：N-7 定天花板（硬件物理），N-1 测 η=实测/天花板（框架工程）。
+  4. scorer q3 预设：gold_total 25→30, to_gold_n 20→24, landmarks 3→4（新增 microarch_ceiling_N-7）。
+- 注意：旧 Q3 分数（0.68/0.52/0.80/0.72/0.52-graph）全部基于 v1 gold，**跨版本不可比**；
+  v3 判分需重跑双臂（bare + graph01）建立新基线。

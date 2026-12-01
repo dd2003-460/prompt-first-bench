@@ -67,17 +67,19 @@ PRESETS = {
     "q3": {
         "label": "q3",
         "gold": f"{WS}/projects/decomp/bench/gold-inference-infra/tree.md",
-        "gold_total": 25,          # G13: Q3 gold 25 节点
-        "to_gold_n": 20,           # G13: coverage ≥ 20/25
+        "gold_total": 30,          # v3 gold (2026-12-01): 25 节点 + N-7 微架构分支(1 split + 4 leaf)
+        "to_gold_n": 24,           # 80% 线（沿用 v1 的 20/25 比例）
         "super_gold_bonus_min": 2,
-        # Q3 标志性节点（G13 预注册固定）:
+        # Q3 标志性节点（v3, 2026-12-01 更新: 旧 3 个 G13 预注册 + 新增 ④ 微架构天花板）:
         #  ① N-2.3/N-3.2 耦合 n=min(n_mem, n_slo) —— gold §5 标志性耦合, 框架题灵魂。
         #  ② N-2.1/N-2.2 SLO 达标判断（TTFT/TPOT p99）—— 全靠题面给定 SLO 才能填。
         #  ③ §6 负载画像第一变量 —— gold 推荐方案核心结论: 第一变量是负载画像(并发数+序列长分布)。
+        #  ④ N-7 微架构天花板（D 2026-12-01 要求加入）—— 硬件物理极限 vs 框架工程差异。
         "landmarks": {
             "n_min_coupling_N-2.3_N-3.2": "并发数双约束耦合 n=min(n_mem, n_slo)（gold N-2.3 延迟允许上限 + N-3.2 显存最大并发）：模型输出须识别出最终并发由显存装得下(n_mem)与延迟允许(n_slo)两者的短板(min)共同决定，而非只看其一。",
             "slo_attainment_N-2.1_N-2.2": "SLO 达标判断（gold N-2.1 TTFT p99 + N-2.2 TPOT p99）：模型输出须把 TTFT/TPOT 的 p99 是否达 SLO（<2s / <60ms）作为可行域约束来评估，而非只谈平均/理想吞吐。",
             "load_profile_first_var_S6": "负载画像第一变量（gold §6 推荐方案核心结论）：模型输出须识别出框架选型的第一变量是负载画像（并发数 + 序列长分布），没测自己的负载并发分布前'vLLM 比 transformers 快 N 倍'没有决策意义。",
+            "microarch_ceiling_N-7": "微架构物理天花板（gold N-7 分支）：模型输出须识别出吞吐的上限由硬件物理属性决定（decode 带宽受限 Roofline / prefill 算力受限 TC 峰值 / 量化改变带宽-质量权衡 / 多卡 PCIe 通信折减），框架间差异只是'离天花板多近'（η），而非天花板本身。",
         },
     },
 }
