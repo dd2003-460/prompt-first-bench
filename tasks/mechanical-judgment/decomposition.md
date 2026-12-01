@@ -66,12 +66,12 @@
 - ROI：高/低
 
 ## 缺口清单
-- 5 类特征完备性的严格论证 [待核验]
-- A/B/C 实际比例 [待测]
-- 各类特征覆盖率 [待测]
-- cascade 最优切分点 [待测]
-- 排除/归约清单 [待测]
-- C 类改写建议 [待测]
+- 5 类特征完备性的严格论证 [已核验：feature-algebra.md，两源交叉验证 2026-12-02]
+- A/B/C 实际比例 [已测：9/24/11，feature-coverage.json]
+- 各类特征覆盖率 [已测：literal 410/numeric 40/symbolic 20/arithmetic 0/structural 0（后两者=盲区），feature-coverage.json]
+- cascade 最优切分点 [待测] ← M3
+- 排除/归约清单 [待测] ← M4
+- C 类改写建议 [待测] ← M5
 
 ## ROI 排序
 1. gold 特征分解 + 每类覆盖率（极高/极低）← top-1，数据已有，纯机械
@@ -93,11 +93,21 @@
 ## 任务表
 | 任务 | 依赖 | 读行 | 写行 | commits | 载体 |
 |------|------|------|------|---------|------|
-| M1 gold 特征分解 + 5 类覆盖率（44 节点 × 440 判定） | 无 | 440 判定 + gold tree.md + 10 run json | method-coverage.json | [待] | sub-27b |
-| M2 判别特征代数完备性论证 | 无 | 本 decomp | feature-algebra.md | [待] | 判断-Lead |
-| M3 cascade 设计（最优切分） | M1 | method-coverage.json | cascade-strategy.md | [待] | 判断-Lead |
-| M4 排除/归约清单 | M1 | method-coverage.json | exclusion-list.md | [待] | 判断-Lead |
-| M5 gold 改写建议（C 类 → B/A） | M1 | method-coverage.json | gold-rewrite.md | [待] | 判断-Lead |
+| M1 gold 特征分解 + 5 类覆盖率（44 节点 × 440 判定）✅ 完（v2 修 numeric 千分位 bug 后重算） | 无 | 440 判定 + gold tree.md + 10 run json | feature-coverage.json(.md/.v1.json) | 0ac0ab3df | sub-27b |
+| M2 判别特征代数完备性论证 ✅ 完（含两源交叉验证） | 无 | 本 decomp | feature-algebra.md | 已入库 | 判断-Lead |
+| M3 cascade 设计（最优切分） | M1 | feature-coverage.json | cascade-strategy.md | [待] | 判断-Lead |
+| M4 排除/归约清单 | M1 | feature-coverage.json | exclusion-list.md | [待] | 判断-Lead |
+| M5 gold 改写建议（C 类 → B/A） | M1 | feature-coverage.json | gold-rewrite.md | [待] | 判断-Lead |
+
+## M1 实测结果（v2，2026-12-02）
+- 机械天花板 419/440 = 95.2%（对 literal 锚点宽度稳健 ±2pp）；per-class 可判定 literal 410 / numeric 40 / symbolic 20 / arithmetic 0 / structural 0（后两者 = 本 bed 盲区非反证）。
+- A/B/C = 9/24/11；第 6 类（pattern/sequence）44 节点 0 激活 → 不必要（feature-algebra 预判兑现）。
+- 诊断（不计 coverage）：机械 vs judge 分歧 114（27.2%），judge=hit/mech=miss 89（judge 过度命中候选，M4 高价值信号）/ 反向 25。
+- v1→v2 修正：numeric 谓词千分位/货币符号归一 + per_node mech_hit 计数修复，剔除 8 条机械层漏判伪分歧（97→89）；天花板不变。核验脚本 scratch/m1_verify_v2.py 15/15 过。
 
 ## 下一步
-top-1 = M1（gold 特征分解 + 5 类覆盖率）：sub 已在跑，已 steer 到判别特征代数框架。M2（完备性论证）是 Lead 的理论活，可与 M1 并行。
+M1 ✅（0ac0ab3df，v2 修 numeric 千分位 bug 后重算 + 核验 15/15）、M2 ✅（feature-algebra.md，两源交叉验证）。
+剩余 = M3/M4/M5（均判断-Lead 活，依赖 M1 产出 feature-coverage.json）：
+- M3 cascade 最优切分（A 类 9 节点纯 L1 / B 类 24 节点 L1+L2 / C 类 11 节点 L2/L3 的初版分流已在 md 给出，M3 要定切分点与人判比例上界）
+- M4 排除/归约清单（输入：89 条 judge=hit/mech=miss 分歧集 + arithmetic/structural 0 激活信号）
+- M5 gold 改写建议（C 类 11 节点 → B/A，抬天花板）
