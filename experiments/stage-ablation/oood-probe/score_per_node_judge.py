@@ -41,14 +41,14 @@ def parse_gold_nodes(md_path):
         raise RuntimeError("ASCII 树代码块未找到")
     nodes = []
     for line in tree_block.splitlines():
-        mm = re.match(r"\s*[├└│─\s]*(N-\d+(?:\.\d+)?)\s+(.*)", line)
+        mm = re.match(r"\s*[├└│─\s]*(N-\d+(?:\.\d+)*)\s+(.*)", line)
         if not mm:
             continue
         nid, rest = mm.group(1), mm.group(2).strip()
         kind = "split" if "split" in rest else "leaf"
         nodes.append({"id": nid, "label": rest, "kind": kind, "card": ""})
     # --- 卡片: ### N-x.y ... 到下一个 ### 或 ## ---
-    for cm in re.finditer(r"^###\s+(N-\d+\.\d+)\b(.*?)(?=^###\s|^##\s|\Z)", md, re.S | re.M):
+    for cm in re.finditer(r"^###\s+(N-\d+(?:\.\d+)*)\b(.*?)(?=^###\s|^##\s|\Z)", md, re.S | re.M):
         cid, cbody = cm.group(1), cm.group(2).strip()
         for n in nodes:
             if n["id"] == cid:

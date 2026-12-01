@@ -10,7 +10,7 @@
 
 | 目的 | 当前有效 | 状态 | 备注 |
 |---|---|---|---|
-| gold 覆盖判分（节点级） | `score_per_node_judge.py` | **VALID** | per-node 独立调用，噪声 8→1 节点（r4 A/B 实证）。取代 batch 判分。 |
+| gold 覆盖判分（节点级） | `score_per_node_judge.py` | **VALID** | per-node 独立调用，噪声 8→1 节点（r4 A/B 实证）。取代 batch 判分。**2026-12-01 修两处**：①节点正则 `(?:\.\d+)?`→`(?:\.\d+)*`，三层节点（N-1.1.1）不再丢失（T0 树 16→31 节点全解析）；②纯文本 run 兜底（harness 裸臂 output_text 适配，口径=文本覆盖，与结构化口径分数不可比，重复性核验中）。 |
 | gold 覆盖判分（batch） | `score_gold_coverage_baseline.py` | DEPRECATED | 单遍 batch 匹配，噪声带 8 节点/27pp，节点级结论无效。历史参考。 |
 | 早期覆盖判分 | `score_gold_coverage.py` | DEPRECATED | 被 _baseline 取代。 |
 | 逐题判分（Q2/Q17 等） | `score_q2_bare.py` / `score_q17_bare.py` 等 | VALID（各题独立） | 按题隔离，非同一仪器代际。 |
