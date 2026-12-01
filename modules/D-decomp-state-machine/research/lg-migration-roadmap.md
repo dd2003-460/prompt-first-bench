@@ -62,8 +62,8 @@ D 要看项目状态，不看 graph。三层：
 - **LLM-live 新增经验（2026-12-01）**：① 机械场景（`FORCE_FIXED` 注入）只证机制不证 LLM 行为，"骨架成立"必须补 LLM-live 探针（去 `FORCE_FIXED` 跑真实路径）才算补齐；② 发散/崩的病根常是 prompt 没说清结构（平铺 vs 分层 / id 方案+列数+示例行），不是模型能力或上限冲突——修 prompt 比加约束/改图便宜且治本；③ 分层（顶层 3-7 + 细节进 sub）比压制（"只保留 3-7 个"）对——信息全留、只归层，压制会真丢信息；④ **reviewer 模式同族自评判定有 run 间漂移（ok↔contradiction），关键判决必须 arena 交叉（interrupt 外包），不能信单模型自评**；⑤ LLM 节点输出格式必须钉死（id 方案+列数+示例行），parser 硬编码 id 是生产隐患——应像 graph045 用 `_section_markers` 动态提取合法标记。
 - **P0 完成（2026-12-01）**：graph01 二级层强化。prompt 加 `===SUBS===` 段（每个二级一行：一级id/二级名/交付物/验收标准），parser 挂 `sub_detail`，gate 仅 LLM 路径检查（SUBS 段完全缺失才 fail，部分缺失只记 trace 不 rework——避免格式螺旋），artifact 落盘二级要素。**LLM-live 验证：28/28 二级全带 work package 要素（100%，此前四条件判据实测仅 17%），reworks=0 首轮 PASS**。样例质量具体可验收（"命名规则配置文件 | 所有文件 100% 匹配正则校验"）。
 - **driver 修复（2026-12-01）**：`run.py clean()` 原来只删 RESULT+artifact，不清 DB 里该 thread 的 stale checkpoint——B（崩溃续跑）场景第二次跑时首次 spawn 就 resume 到脏状态，`ck_at_restart>=1` 断言挂掉。表现为"机械回归 6/8"（01-B/03-B False），与图机制无关。修复：clean() 加 `delete from checkpoints where thread_id='p2-<tag>'`。验证：B 场景连跑两遍（第二遍带残留）PASS，全量 8/8 不需预清 DB。
+- **P0.5 完成（2026-12-01）**：LG 接真实 goal 端到端（graph01 真实路径，无 fixture）。goal=「设计预算控制实验：验证预算大小(300/500/800 tokens)对研究覆盖面的影响，在 Pareto 边界上选择性价比最优的预算档位」（取自 research-agi-budget 子项④）。结果：reworks=0 首轮 PASS，6 个一级（BUDGET/COVERAGE/EXPERIMENT/ANALYSIS/COST-BENEFIT/APPLICATION）、30 个二级全带 wp 要素（100%）、5 个真实 gap（含 external：API 限流对实验一致性的干扰）。样例质量贴合 goal（"300 tokens基准组: 实验配置文档+执行记录 | 完成3次独立实验且token消耗误差<5%"）。**两个观察**：① LLM 自发用语义 id（BUDGET 而非 1）——parser 不硬编码 id 方案，兼容；② 300/500/800 三个基准组二级本质是同一任务的不同参数化，正交性存疑——ortho-check 只做机械核对（dups/atomic），语义正交性靠 LLM 自律，这是已知局限（reviewer 图 graph025 可补）。
 - **下一步（2026-12-01 优先级修正）**：
-  - **P0.5（最高，未做）**：LG 接一个真实小 goal 跑一遍端到端。理由：8/8 PASS 全在 fixture 上，"LG 配当骨架"只证了机制没证真实 goal 能跑通；fixture 验证 ≠ 生产验证。
   - P1：P4（04 执行上图，降级方案：图内只做派单→等回执→验收核对，执行体留 sub/terminal）。
   - P2：P5（全管线串联+状态视图，D 可见性）。
   - graph025 claim id 动态提取已修完（`_claim_markers` 风格，机械回归 8/8 + LLM-live 验证）。
