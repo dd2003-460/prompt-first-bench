@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""T0 v4 聚合：10 runs（5 臂 × 2 轮）× 36 节点 gold 树的覆盖分布 + 扰动敏感性分类。
+
+输入: sm-t0-{bare,closure,r5a,r5c,r5e}-r{1,2}-pernode-v4.json
+口径:
+  - 覆盖 = hit/36（同尺子 v4 gold = decomp 40 节点树，解析 36）
+  - 扰动敏感性（D 2026-12-01 定义，复用 aggregate-n5-hitrates-v2 通用分类）:
+      h=10 STABLE_HIT / h=0 STABLE_MISS / 0<h<10 FLIPPER
+  - 重点: 第五刀新增 5 节点（N-3.2.5~.9）逐节点命中分布 = 过程级细节量得到多少的直接读数
+  - 噪声地板参照: noisefloor/summary.json 中位 coverage Δ=0.054（±0.05 内跨 run 差不算信号）
+"""
+import json, glob, os
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+ARMS = ["bare", "closure", "r5a", "r5c", "r5e"]
+NEW_NODES = ["N-3.2.5", "N-3.2.6", "N-3.2.7", "N-3.2.8", "N-3.2.9"]
+
+runs = {}
+judge_err = {}  # run -> [gold_ids] 判官故障节点（不计入分母, 2026-12-01: 旧代码 JUDGE_ERROR 无重试直接计 miss）
+for arm in ARMS:
+    for rep in (1, 2):
+        p = f"{BASE}/sm-t0-{arm}-r{rep}-pernode-v4.json"
+        if not os.path.exists(p):
+            print(f"MISSING {p}")
+            continue
+        d = json.load(open(p))
+        runs[f"{arm}-r{rep}"] = {v["gold_id"]: v["hit"] for v in d["verdicts"]}
+        errs = [v["gold_id"] for v in d["verdicts"]
+                if str(v.get("reason", "")).startswith("JUDGE_ERROR")]
+        if errs:
+            judge_err[f"{arm}-r{rep}"] = errs
+
+if not runs:
+    raise SystemExit("no v4 files found")
+
+gold_ids = sorted(set().union(*[set(r) for r in runs.values()]),
+                  key=lambda s: [int(x) for x in s.split("-")[1].split(".")])
+n_runs = len(runs)
+
+print(f"# T0 v4 聚合（{n_runs} runs × {len(gold_ids)} gold 节点）\n")
+print("| gold 节点 | h/" + str(n_runs) + " | 分类 | 命中臂 |")
+print("|---|---|---|---|")
+rows = []
+for g in gold_ids:
+    hs = [r[g] for r in runs.values()]
+    h = sum(hs)
+    cls = "STABLE_HIT" if h == n_runs else ("STABLE_MISS" if h == 0 else "FLIPPER")
+    arms_hit = sorted({k.split("-r")[0] for k, r in runs.items() if r[g]})
+    mark = " ★新" if g in NEW_NODES else ""
+    rows.append((g, h, cls, arms_hit))
+    print(f"| {g}{mark} | {h}/{n_runs} | {cls} | {','.join(arms_hit) or '-'} |")
+
+print(f"\n## 臂级覆盖")
+for arm in ARMS:
+    covs = []
+    for rep in (1, 2):
+        k = f"{arm}-r{rep}"
+        if k in runs:
+            errs = set(judge_err.get(k, []))
+            valid = {g: h for g, h in runs[k].items() if g not in errs}
+            covs.append((sum(valid.values()) / len(valid), len(errs)))
+    if covs:
+        means = [c[0] for c in covs]
+        errs_tot = sum(c[1] for c in covs)
+        tag = f"  [JUDGE_ERROR 剔除 {errs_tot} 节点]" if errs_tot else ""
+        print(f"- {arm}: {covs[0][0]:.3f} / {covs[1][0]:.3f}  (mean {sum(means)/len(means):.3f}){tag}")
+
+print(f"\n## 第五刀 5 节点（过程级）命中")
+for g, h, cls, arms_hit in rows:
+    if g in NEW_NODES:
+        print(f"- {g}: {h}/{n_runs} {cls}  臂={arms_hit or '无'}")
+
+flippers = [r for r in rows if r[2] == "FLIPPER"]
+stable_miss = [r for r in rows if r[2] == "STABLE_MISS"]
+print(f"\nflip_rate = {len(flippers)}/{len(gold_ids)} = {len(flippers)/len(gold_ids):.3f}")
+print(f"STABLE_MISS 节点: {[r[0] for r in stable_miss]}")

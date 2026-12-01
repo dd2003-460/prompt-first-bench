@@ -25,7 +25,7 @@ JUDGE_URL = "http://localhost:8787/v1/chat/completions"
 MODEL = "qwen3.8-27b-mtp"
 MAX_TOKENS = 4000  # thinking 模型: thinking + JSON 短输出; 2000 实测会截断 thinking (N-2.2/N-3.3 JUDGE_ERROR)
 
-GOLD_TREE_MD = f"{WS}/projects/decomp/bench/gold-gpu-h100-pcie-sxm/tree.md"  # v3: 2026-12-01 Q3 树删除后默认切 Q1 树
+GOLD_TREE_MD = f"{WS}/projects/decomp/bench/gold/tree.md"  # 2026-12-01: 主线 T0（40 节点树, 解析 36）; Q1 树 gold-gpu-h100-pcie-sxm/ 备用
 
 
 def parse_gold_nodes(md_path):
@@ -136,10 +136,18 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
     for i, g in enumerate(gold_nodes):
         prompt = NODE_PROMPT.format(gid=g["id"], kind=g["kind"], label=g["label"],
                                     card=g["card"] or "（无独立卡片, 以树内标注为准）", model=model)
-        try:
-            v = parse_verdict(judge_call(prompt))
-        except Exception as e:
-            v = {"hit": False, "matched_node_id": None, "reason": f"JUDGE_ERROR: {e}"}
+        v = None
+        for p_attempt in range(3):  # 2026-12-01: JSON 解析失败曾无重试直接计 miss (Q1 2/20=10% 污染); 解析层重试 3 次
+            try:
+                v = parse_verdict(judge_call(prompt))
+                break
+            except Exception as e:
+                if p_attempt == 2:
+                    v = {"hit": False, "matched_node_id": None, "reason": f"JUDGE_ERROR: {e}"}
+                else:
+                    print(f"    parse fail ({e.__class__.__name__}), retry {p_attempt+1}", flush=True)
+                    time.sleep(3)
+        assert v is not None, "judge retry loop exited without verdict"
         results.append({"gold_id": g["id"], "kind": g["kind"], **v})
         mark = "✓" if v["hit"] else "✗"
         print(f"  [{i+1}/{len(gold_nodes)}] {mark} {g['id']} {v['matched_node_id'] or '-'} :: {v['reason'][:60]}", flush=True)
