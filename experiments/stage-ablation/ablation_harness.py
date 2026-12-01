@@ -35,12 +35,8 @@ QUESTIONS = {
         "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-model-selection/tree.md"),
         "search_query": "LLM model selection criteria cost latency accuracy tradeoff",
     },
-    "Q3": {
-        "domain": "推理基础设施",
-        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/t17-generalization/task-inference-infra.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-inference-infra/tree.md"),
-        "search_query": "LLM inference infrastructure GPU serving vLLM TGI comparison",
-    },
+    # Q3（推理基础设施）2026-12-01 作废删除（D 指令：域不匹配，题面问软件选型、gold 考硬件物理）。
+    # 留空位不重排编号——历史 run 的 qid 引用保持可追溯。
     "Q4": {
         "domain": "数据处理架构",
         "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/t17-generalization/task-rag-vs-longctx.txt"),
