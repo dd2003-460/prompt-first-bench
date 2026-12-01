@@ -19,6 +19,10 @@ gold 节点定义: 从 tree.md 的 ASCII 树（## 2. 全树 代码块）解析 s
 """
 import argparse, json, os, re, time, urllib.request
 
+# 2026-12-01: urllib 默认读 macOS 系统代理（ClashX 7890），localhost:8787 请求被
+# 转发到代理后挂起（CPU 0% 无数据流）。显式 no-proxy opener 绕过系统代理。
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 WS = "/Users/a1-6/Desktop/workspace"
 BASE = os.path.dirname(os.path.abspath(__file__))
 JUDGE_URL = "http://localhost:8787/v1/chat/completions"
@@ -103,7 +107,7 @@ def judge_call(prompt, tries=3):
     for attempt in range(tries):
         try:
             req = urllib.request.Request(JUDGE_URL, data=payload, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=300) as r:
+            with _NO_PROXY_OPENER.open(req, timeout=300) as r:
                 d = json.loads(r.read().decode("utf-8"))
             msg = d["choices"][0]["message"]
             return (msg.get("content") or "") or (msg.get("reasoning") or "")
