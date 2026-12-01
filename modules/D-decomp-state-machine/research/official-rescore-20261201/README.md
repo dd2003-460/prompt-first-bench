@@ -73,3 +73,18 @@ graph 约束表格只列因子名、说不出实质主张，recall 大幅落后�
 - **图机制不是免费午餐，是 trade**：用 recall 换结构。值不值取决于下游要什么
   （要可执行任务分解→graph；要知识覆盖/论证深度→bare）。
 - 多轮补入（q2m 0.50, landmarks 2/3）是缩小 gap 的有效杠杆，方向成立（仍在噪声边缘，n=1）。
+
+## ⚠️ Q3 系列题面污染（2026-12-01 D 追问"原来的题呢，最早的呢"逼出）
+D 指出 Q3 题面"看起来是 GPU 题，但是 AI 弄错了之后自己造的"——查证属实：
+- **最早原题**（projects/decomp/bench/runs/t17-generalization/task-inference-infra.txt，11 月初）：
+  "固定的服务器（硬件已买好不能换）+ 27B 模型 + vLLM/TGI/transformers/SGLang + 每千输出 token 成本"
+  ——**无具体硬件规格、无 SLO 数字**。
+- **gold 树题头**（gold-inference-infra/tree.md）：AI 写 gold 时编入了 3090×4/96GB/TTFT<2s/TPOT<60ms/并发≥8（D 修订过部分）。
+- **我的 constrained 题面**（/tmp/goal-q3.txt）：抄自 gold 树题头，非原题 → **题面←gold 泄漏**。
+  机制：题面含 SLO 数字，gold landmark 之一=slo_attainment，模型复述题面数字即命中 = "照着题目念答案"的二阶形式。
+
+**处置**：
+- Q3 全系列（q3/q3e/q3m/q3p/q3q/q3r2）判分作废（本文件表中 Q3 行仅存仪器校准用途，不作任何相对结论）。
+- Q2 系列干净（题面与官方 q2_bare 逐字一致，已核）→ trade 结论（bare 0.75/0.96 >> graph 0.29-0.50）不受影响，维持。
+- 官方 q3_bare 0.68/0.52 用原题，是 Q3 域唯一干净参照。
+- 规则固化：**constrained 题面改造只能加"题面内自洽的约束"，禁止从 gold 树题头/节点抄细节**（gold 任何成分进题面 = 泄漏）。
