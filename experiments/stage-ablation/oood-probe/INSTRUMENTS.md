@@ -1,0 +1,39 @@
+# 仪器登记表（INSTRUMENTS）
+
+> origin: ai · 2026-12-01
+> **为什么有这张表**：本目录 58 个脚本、判分器四代并存，没有任何"哪个版本当前有效"的单一事实来源。
+> 每次迭代靠文件名猜辈分，记忆一压缩就丢 → 下一轮起个新名字再写一个 = 重复造轮子。
+> **规则**：新建任何判分/聚合/评分仪器前，先查本表。若目的已有 VALID 版本 → 原地改（加版本注释），不新起孪生文件。
+> 废弃 = 标 DEPRECATED + 写明被谁取代 + 日期，文件保留（探索过程不删）。
+
+## 判分器（judge / scorer）
+
+| 目的 | 当前有效 | 状态 | 备注 |
+|---|---|---|---|
+| gold 覆盖判分（节点级） | `score_per_node_judge.py` | **VALID** | per-node 独立调用，噪声 8→1 节点（r4 A/B 实证）。取代 batch 判分。 |
+| gold 覆盖判分（batch） | `score_gold_coverage_baseline.py` | DEPRECATED | 单遍 batch 匹配，噪声带 8 节点/27pp，节点级结论无效。历史参考。 |
+| 早期覆盖判分 | `score_gold_coverage.py` | DEPRECATED | 被 _baseline 取代。 |
+| 逐题判分（Q2/Q17 等） | `score_q2_bare.py` / `score_q17_bare.py` 等 | VALID（各题独立） | 按题隔离，非同一仪器代际。 |
+| O3 surprisal 加权 | `o3-surprisal-weighted.py` | VALID | 依赖 per-node judge 的 p̃。 |
+
+## 聚合器（aggregator）
+
+| 目的 | 当前有效 | 状态 | 备注 |
+|---|---|---|---|
+| n=5 命中率聚合 | `aggregate-n5-hitrates-v2.py` | VALID | v2 格式（verdicts[].gold_id/hit）。`aggregate-n5-hitrates.py`(v1, batch 格式) 已 DEPRECATED。 |
+
+## 版本演化纪律（防再次造轮子）
+
+1. **原地改优先**：同目的的仪器迭代，在原文件改 + 顶部加 `# vN: <date> <change>` 注释，不新起 `-v2` 孪生文件。
+   （实证：judge 的 batch→per-node 是**新架构**，起新文件合理；aggregate v1→v2 只是格式适配，本应原地改却起了孪生 = 反例。）
+2. **新起文件的判据**：只有"目的变了"或"架构变了"才新起文件；"格式/参数/bugfix"一律原地改。
+3. **废弃必登记**：DEPRECATED 文件在本表标状态 + 被谁取代 + 日期。文件本体保留（红线：探索过程不删）。
+4. **新建前查表**：写任何 score_/aggregate_/o3_ 前，先 grep 本表目的列。
+
+## Q3 域作废（2026-12-01 D 指令）
+
+Q3（推理基础设施/选框架）题面+gold+run 全作废，不修）。
+根因：题面="选框架"(GPU 固定) vs gold 半数节点=硬件物理量 → 域不匹配，不可修。
+- 作废清单：`Q3-DEPRECATED-20261201.md`
+- gold 归档：`projects/decomp/bench/archive/gold-inference-infra-domain-mismatch-20261201/`
+- **通用仪器（score_per_node_judge.py 等）不随 Q3 作废**，仍 VALID。
