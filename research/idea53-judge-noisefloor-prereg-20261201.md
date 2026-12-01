@@ -1,0 +1,57 @@
+# origin: ai
+# idea53 LLM judge 纯噪声底预注册（2026-12-01，Lead 验收设计）
+
+## 为什么做这个（服务于哪个验收项）
+
+D 原问："机械 judge 确认没问题吗，和人工以及 llm 一致吗，可以加速吗。"
+- "和 llm 一致"的分母 = **LLM judge 自己稳不稳**。judge 每次都抖 0.2，
+  那"机械分 vs judge 一致"无从谈起。
+- 现有 8 对 r1/r2 是**两次不同模型输出**各自判一次（混合方差，Δ 0.000–0.208），
+  分不开 judge 的纯贡献。**纯 judge 噪声底 = 0 数据**（没有任何输出被判过两次）。
+- 本探针补这个洞。直接服务阶段状态机子项③"judge 整合"的验收前置。
+
+## 方法（机械层执行，worker 跑）
+
+对现有 16 个 `*goldcov*.json` 引用的模型输出，**同一输出再判一次**（judge=qwen3.8-27b-mtp，
+与被评模型同族），得到每个输出的 (原判, 复判) 对。
+
+- 输入：`oood-probe/*-r?.json`（模型输出本体）+ 对应 gold 树
+- 复用现有 judge 脚本（worker 确认其接受"输出文件→goldcov"的调用签名；
+  若脚本不支持指定输出重判，则最小改造，不改判分逻辑）
+- 产出：`oood-probe/noisefloor/<run>-rejudge.json`（结构与 goldcov 一致）
+
+## 指标（每个输出算，16 个取中位数）
+
+| 指标 | 定义 |
+|---|---|
+| node Jaccard | 两次判定的 covered gold_id 集合 Jaccard = \|A∩B\|/\|A∪B\| |
+| coverage Δ | 两次 coverage 之差的绝对值 |
+| landmark flip | 4 个布尔 landmark 中翻转个数（0–4） |
+
+## 判据（预注册，先定死，看到数字不改）
+
+- **judge 稳定**：median Jaccard ≥ 0.90 且 median coverage Δ ≤ 0.05 且 median landmark flip ≤ 1
+  → 现有 coverage 数字（0.84 等）可信；"一致性"前提成立，G4 树级路线虽塌但
+  硬件级机制 + 稳定 judge 的组合仍有加速空间（边界 case 才送 judge）。
+- **judge 不稳定**：median Jaccard < 0.80 或 median coverage Δ > 0.10
+  → judge 自身是噪声源，子项③"judge 整合"要先解决 judge 稳定性（多次投票/
+  温度归零/换 judge 族），机械替代的讨论推迟。
+- **中间带**：按实测数字判，Lead 决策，不预设。
+
+## 成本
+
+13 min 串行（16 输出 × 双判，judge 单次 median 21s）。占共享 27b 推理，
+**排在 worker 跨域验证子步之后**（避免推理争抢）。
+
+## 与 G4 / 子项③ 的关系
+
+- 本探针**不**验证"机械分替代 judge"（树级机械分=深度计数器，该路线已塌，
+  见 idea53-tree-score-validity-20261201.md）。
+- 本探针量化的是**被替代对象（LLM judge）自身的可靠性**，独立于 G4。
+- 结果决定子项③"judge 整合"走哪条路：judge 稳→整合边界路由；judge 不稳→先稳 judge。
+
+## 出处
+
+- 一手测量 2026-12-01 Lead 会话：16 goldcov 结构、8 对 r1/r2 混合方差
+  （Δ 0.000–0.208）、judge=qwen3.8-27b-mtp、judge_wall_sec median 21s、
+  同输出多次判定=0。conf HIGH。
