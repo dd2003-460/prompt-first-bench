@@ -4,6 +4,12 @@
 > **数据源**：`pfb/experiments/stage-ablation/oood-probe/sm-t0-{bare,closure,r5a,r5c,r5e}-r{1,2}[-pernode-v5].json`（10 run × 44 gold 节点）；gold 树 `projects/decomp/bench/gold/tree.md`。
 > **judge**：qwen3.8-27b-mtp（与被测同族，temperature=0，per-node-independent）。
 > **已知偏差锚点**：gold `.8.3`（roofline 推导值 2.6%×η）在 8/10 run 判 hit，但 reason 全是"TC 利用率指标"泛谈，未真正命中 roofline 推导——本名单的 SUSPICIOUS_HIT 即按此形态机械捞取。
+>
+> **L2 预标注信号集（2026-12-02 新增）**：`../mechanical-judgment/l2-attribution.md` 已对 89 条 judge-hit/mech-miss 分歧全量做异族 LLM 归因，产出三分类实测（规则太窄 17 / judge真错 39 / 部分在场 33）。其中 **judge真错 39 + 部分在场 33 = 72 条已预标注的 judge FP 信号**（方向：机械层说"没"、judge 说"有"）。
+> **与本 12 条短名单的关系（已核验，非超集）**：两集合几乎正交，交集仅 1 条（N-3.2.9.2@r5c-r2）。
+> - 短名单 7 条 SUSPICIOUS_HIT：6 条是 mech=hit&judge=hit（机械层也判在场，只是 judge 的 reason 没写证据 = **reason 证据缺失**，非 FP）+ 1 条在 72 条内。
+> - 短名单 5 条 SUSPICIOUS_MISS：2 条在 25 条 mech-hit/judge-miss 内 + 3 条两层都判 miss（关键词在场但被漏 = 潜在 **judge FN**）。
+> **含义**：judge 的问题不止"FP 过度推断"（72 条抓的），还有"reason 证据缺失"（6 条）和潜在"FN"（5 条）三种独立形态。D 人判时 72 条 + 本 12 条应**并用**，各自覆盖不同缺陷方向，不可互相替代。
 
 ## 筛选规则（纯文本匹配，无主观判断）
 
