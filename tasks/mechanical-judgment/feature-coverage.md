@@ -71,6 +71,7 @@ C 类 11 节点 = 全部 N-3.2.x 过程级节点（v6 切分产物），与 gold
 - 判定语义：决定性特征（`decisive_absence=true`）缺席 → 确定 miss；决定性特征全在场 → hit；决定性全在场但确认性数值特征缺席 → inconclusive（不计入 coverage）。
 - 复算：`python3 /Users/a1-6/.hermes/cache/scratch/m1_build_v2.py`（scratch 目录，确定性，无网络无 LLM）。v1 脚本 `m1_build.py` 保留供对照；v1 数据快照 `feature-coverage.v1.json`。
 - 修复核验：`python3 /Users/a1-6/.hermes/cache/scratch/m1_verify_v2.py`（15 项检查：Lead 实证节点判 hit、8 翻转节点 judge 全 hit、千分位边界不误中 16000/1.600/11,600、v1→v2 verdict 翻转恰好 8 处全 miss→hit 且限 N-1.1.1/N-1.3.2、decidable/inconclusive/judge_hit 全 44 节点不变、per_node mech_hit==独立重算、json/md 数字一致）。2026-12-02 全过（15/15）。
+- inconclusive 效度探针：`python3 /Users/a1-6/.hermes/cache/scratch/m1_probe_inconclusive.py`（8 项检查：3 数值节点 5 个 gold 值任何形态 0 命中、`FLOP/byte` 0 run、千分位+小数尾格式 0 出现、扩展谓词 440 判定 0 差异）。2026-12-02 全过（8/8）。结论：21 个 inconclusive 是真缺席非格式盲区（见效度边界第 5 条）。
 
 ## v2 修正（2026-12-02，commit 见 git log）
 
@@ -117,3 +118,4 @@ C 类 11 节点 = 全部 N-3.2.x 过程级节点（v6 切分产物），与 gold
 2. **更稳健的信号仍是分歧集而非覆盖率**：覆盖率虽对锚点宽度稳健（±2pp），但"机械 miss / judge hit 的 89 个分歧"是**锚点缺席的硬证据**（gold 锚定值确实不在输出里），信息密度更高。M4 应优先消费这 89 个分歧集（judge 过度命中的候选），而不是只消费 95.2% 这个数字。
 3. **literal 93.2% 独大 = 本 bed 的测量结构，非普遍规律**：44 节点里"概念在场"型占多数，数值/符号锚定节点稀少（4+2 个）。换一个数值密集的 gold bed，numeric 覆盖率会上升、literal 相对下降。5 类的"必要性/充分性"结论（M2）不受此影响，但 per-class 覆盖率数字不可跨 bed 外推。
 4. **arithmetic/structural 0 激活是盲区非反证**：本批 gold 的分解公式/树边都由字面词代理锚定，未单列算式重算或树谓词实例 → 这两类"能不能判"在本 bed 上**未被测量**，不能据此判它们无效（M5 排除清单不应因此删这两类，只可降级为"备用/冷路径"）。
+5. **21 个 inconclusive 是真缺席，不是格式归一盲区（v2 补测，2026-12-02）**：担心 numeric 谓词的格式归一（千分位/小数尾/单位换算）漏掉"换了写法其实在场"的 gold 值，把本可判的误标 inconclusive。实测排除：① 3 个数值锚定节点（N-3.2.8.2/N-3.2.8.3/N-5.2）的 5 个 gold 值（774/1034/1574 GB/s、2.6%、2 FLOP/byte）在 10 run 全文里**任何形态**（原始/TB/s 换算 0.774/1.034/1.574/带单位后缀）都 0 命中，`FLOP/byte` 一词 10 run 全缺席——run 引用的是真实硬件规格（1008/2039/3350/819/5300 GB/s），从未出现 gold 锚定值。② 小数尾格式（`1,600.00`）在真实数据 0 出现；即使扩展谓词允许零小数尾，440 判定 verdict 与特征在场判定 **0 差异**（本 bed 无影响）。③ 欧式千分位（点分隔 `1.600`）本 bed 数据是美式逗号格式，不涉及。**结论**：21 个 inconclusive 是 gold 数值在 OOD 输出里**真实缺席**（输出可能用别的硬件/口径表达，数值缺席不构成确定 miss → 落 L2），不是机械层格式归一漏判。这强化了"机械天花板 95.2% 是真天花板"的结论——剩下的 4.8% 不可判是 gold 主张与 OOD 输出的**实质内容差距**，不是工具缺陷。
