@@ -37,3 +37,43 @@ gold v3 新加的 N-7 微架构分支（Roofline/SM-TC/量化物理/多卡通信
 - ChatGPT（chatgpt.com，已登录）：引 NVIDIA GA102 whitepaper Appendix A Table 9 + CUDA CC 表
 - Gemini（gemini.google.com/app，已登录）：引 NVIDIA whitepaper + Wikipedia，两源数值一致
 - 会话：ego-browser taskSpace "q3v3-spec-check"（p1=ChatGPT, p2=Gemini）
+
+## §2 第二轮核验（2026-12-01，N-7 过程级重写）
+
+D 指令：N-7 要具体到 decode 过程、L2/L1 cache 运算了什么、FFN vs attention、CUDA/SM/TC 效率。
+
+**双源核验（ChatGPT + Gemini，ego-browser session q3v3-n7-microarch-verify，均引 GA102 whitepaper v2.1）**：
+| 项 | 值 | 双源一致 |
+|---|---|---|
+| L2 cache | 6MB（6144KB，12 控制器×512KB） | ✓ |
+| SM 数 | 82（GA102 完整 84 屏蔽 2） | ✓ |
+| TC | 每 SM 4 个第 3 代，全卡 328 | ✓ |
+| BF16 TC 峰值 | 71 TFLOPS dense（FP32 累加，消费卡固件半速限制） | ✓ |
+| 显存带宽 | 936GB/s | ✓ |
+| decode GEMV 算术强度 | ≈1 FLOP/byte（BF16 权重） | ✓ |
+| Roofline 拐点 | 71/936 ≈ 76 FLOP/byte | ✓ |
+| M=1 有效算力 | ≈0.94 TFLOPS ≈ 峰值 1.3%（kernel 相关，非固定值） | ✓ |
+| mma.sync 对齐 | m16n8k16 → M=1 补零浪费 87.5–93.75% | ✓ |
+| KV 公式 | 2×n_kv×d_head×2B/token/层 | ✓ |
+
+**模型结构一手数据（非 LLM，本地 config.json）**：
+Qwen3.8-27B（服务器 /home/server/models/Qwen3.8-27B-INT8-W8A16-MTP/config.json）：
+hidden 5120 / 64 层 / 24 Q heads / 4 KV heads（GQA 6:1）/ head_dim 256 / intermediate 17408 / vocab 248320。
+→ KV = 2×4×256×2B = 4KB/token/层 × 64 = **256KB/token**（BF16）。
+初稿假设 4096/40 层/128 → 80KB/token，**已按一手数据修正为 256KB**。
+
+**落点**：tree.md N-7.1/N-7.2/N-7.3 按此重写（decode 双流分解 + L2 驻留判断 + prefill/decode 两相分离 + 量化改算术强度不改 TC 路径）。
+
+## §3 N-5.2 投机解码加速比（2026-12-01 追加）
+
+**问题**: 原卡"27B 自投机通常 1.3–1.8×"未标并发条件。双源核验加速比随 batch size 的变化。
+
+| 项 | ChatGPT (p1) | Gemini (p2) | 一致性 |
+|---|---|---|---|
+| batch=1 加速比 | 1.4–2.0× | 1.5–3.0×（强 draft 2.5–3.5×） | 交集 1.4–2.0×，方向一致 |
+| 高并发 (32+) | 1.0–1.3× | 0.9–1.25×（可 <1） | 一致：趋近 1 甚至负收益 |
+| 机制 | 验证 GEMM 随 batch 增大→compute-bound，draft 收益摊薄 | 同（M=batch×(K+1) GEMM 从 memory-bound 转 compute-bound） | 双源机制相同 |
+
+**结论**: 卡片改为分并发档（batch=1 约 1.4–2.5×；32+ 约 1.0–1.25× 可能负收益），
+执行动作要求分档实测。原"1.3–1.8×"单值作废。
+**会话**: ego-browser `q3v3-n7-microarch-verify`（p1=ChatGPT, p2=Gemini, 均已登录）。
