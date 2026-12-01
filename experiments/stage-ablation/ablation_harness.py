@@ -26,7 +26,7 @@ QUESTIONS = {
     "Q1": {
         "domain": "GPU硬件规格",
         "prompt_file": os.path.join(WORKSPACE, "projects/decomp/experiments/autoresearch-r1/run/prompt-minimal.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/experiments/autoresearch-r1/run/gold-facts.md"),
+        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-gpu-h100-pcie-sxm/tree.md"),
         "search_query": "NVIDIA H100 PCIe vs SXM LLM inference throughput benchmark",
     },
     "Q2": {

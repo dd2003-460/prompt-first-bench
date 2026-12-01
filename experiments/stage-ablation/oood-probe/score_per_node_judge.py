@@ -25,7 +25,7 @@ JUDGE_URL = "http://localhost:8787/v1/chat/completions"
 MODEL = "qwen3.8-27b-mtp"
 MAX_TOKENS = 4000  # thinking 模型: thinking + JSON 短输出; 2000 实测会截断 thinking (N-2.2/N-3.3 JUDGE_ERROR)
 
-GOLD_TREE_MD = f"{WS}/projects/decomp/bench/gold-inference-infra/tree.md"
+GOLD_TREE_MD = f"{WS}/projects/decomp/bench/gold-gpu-h100-pcie-sxm/tree.md"  # v3: 2026-12-01 Q3 树删除后默认切 Q1 树
 
 
 def parse_gold_nodes(md_path):
