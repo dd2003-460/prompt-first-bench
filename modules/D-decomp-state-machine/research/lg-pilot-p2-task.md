@@ -38,9 +38,11 @@ factor = `{id, name, status(pending/atomic), sub: List[str], note}`；gap = `{id
    - (c) 每个因素要么 status=atomic 且有备注，要么有非空 sub 列表（叶子原子性）
    - (d) 空缺清单存在（可为空列表，但字段必须在）
    - 把通过的因素分解写入 `output/01-decomposition-<slug>.md`（幂等：按 `## [id]` section 写，已存在则跳过，同 phase2 search 的幂等模式）。
-3. **gate**（确定性）：
-   - 有失败项 且 reworks < MAX_REWORKS(=2) → trace `gate:FAIL items=[...] reworks=N`，返回 reworks+1（环转回 decompose）
-   - 有失败项 且 reworks ≥ 2 → trace `gate:END-CAP`，END（不硬耗）
+3. **gate**（确定性，停止机制三层：LLM 动态判 + 零进展护栏 + 硬上限，2026-12-01 D 修订）：
+   - 有失败项 且 reworks < STOP_CAP(=6) 且 未触发零进展 且 LLM 未判停 → trace `gate:FAIL items=[...] reworks=N`，返回 reworks+1（环转回 decompose）
+   - 零进展护栏：state 维护 `last_fill_delta`（本轮正交性改善项数）；连续 2 轮 delta==0 → trace `gate:END-STOP reason=zero-progress`，END
+   - LLM 判停：返工轮 prompt 末尾要求追加一行 `continue<TAB>yes/no<TAB>理由`；no → trace `gate:END-STOP reason=llm-stop`，END
+   - 有失败项 且 reworks ≥ 6 → trace `gate:END-CAP`，END（硬上限兜底）
    - 有 basis 缺口 → trace `gate:INTERRUPT`，`interrupt("换基判断(不可逆, 等 D): " + 缺口)`
    - 否则 → trace `gate:PASS`，END
 
@@ -64,9 +66,10 @@ step = `{id, action, depends: List[str], output, accept, owner(agent/user)}`。
    - (c) 每步验收方式非空
    - (d) 依赖引用全部有效（无悬空 id）
    - 通过则写 `output/03-actions-<slug>.md`（幂等同上，按 `## [id]` section）。
-3. **gate**：
-   - 失败项 且 reworks<2 → 环转（reworks+1）
-   - 失败项 且 reworks≥2 → END-CAP
+3. **gate**（确定性，停止机制三层同 01：LLM 动态判 + 零进展护栏 + 硬上限 6）：
+   - 失败项 且 reworks<6 且 未触发零进展 且 LLM 未判停 → 环转（reworks+1）
+   - 零进展（连续 2 轮改善项数=0）或 LLM 判停 → `gate:END-STOP`，END
+   - reworks ≥ 6 → END-CAP
    - 存在 owner=user 步骤 → trace `gate:INTERRUPT`，`interrupt("user 步骤需确认: " + ids)`（在 END 前触发：user 步骤是同步阻塞点）
    - 否则 gate:PASS → END
 
