@@ -15,6 +15,10 @@ import json, os, sys
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 VER = sys.argv[1] if len(sys.argv) > 1 else "v4"
+# 敏感性剔除: measurement 类节点判官口径偏宽（2026-12-01 v5 抽检: .8.3 泛谈即 hit,
+# .6.2 通用安全系数冒充 η_gather 即 hit）。聚合时含/不含两套前沿区命中率对照,
+# 防偏宽节点稀释臂间差。
+EXCLUDE = {"N-3.2.6.2", "N-3.2.8.3"}
 ARMS = ["bare", "closure", "r5a", "r5c", "r5e"]
 NEW_NODES = {
     "v4": ["N-3.2.5", "N-3.2.6", "N-3.2.7", "N-3.2.8", "N-3.2.9"],
@@ -85,6 +89,21 @@ for arm in ARMS:
         if k in runs:
             errs = set(judge_err.get(k, []))
             fv = [runs[k][g] for g in frontier if g not in errs]
+            fcovs.append(sum(fv) / len(fv) if fv else float("nan"))
+    if fcovs:
+        fvals = " / ".join(f"{c:.3f}" for c in fcovs)
+        print(f"- {arm}: {fvals}  (mean {sum(fcovs)/len(fcovs):.3f})")
+
+# 敏感性: 剔除 measurement 偏宽节点后的前沿区命中率（对照用, 主口径仍是上面全量）
+frontier_x = [g for g in frontier if g not in EXCLUDE]
+print(f"\n## 前沿区命中率（敏感性: 剔除 {sorted(EXCLUDE)} 后 {len(frontier_x)} 节点）")
+for arm in ARMS:
+    fcovs = []
+    for rep in (1, 2):
+        k = f"{arm}-r{rep}"
+        if k in runs:
+            errs = set(judge_err.get(k, []))
+            fv = [runs[k][g] for g in frontier_x if g not in errs]
             fcovs.append(sum(fv) / len(fv) if fv else float("nan"))
     if fcovs:
         fvals = " / ".join(f"{c:.3f}" for c in fcovs)
