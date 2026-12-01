@@ -5,13 +5,17 @@ driver 经验(phase2 验证): 终态用 get_state().values; SqliteSaver 必须 w
 import json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 gm = __import__(os.environ["GRAPH_MODULE"])
+import journal as jmod
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 DB, THREAD, RESULT = os.environ["DB"], os.environ["THREAD"], os.environ["RESULT"]
 GOAL = os.environ.get("GOAL", "")
+JPATH = os.environ.get("JOURNAL") or os.path.join(os.path.dirname(os.path.abspath(__file__)), f"journal-{THREAD}.jsonl")
+jr = jmod.Journal(JPATH, THREAD)
+CB = [jmod.JournalCallback(jr)]
 with SqliteSaver.from_conn_string(DB) as ck:
     app = gm.build_graph(ck)
-    cfg = {"configurable": {"thread_id": THREAD}}
+    cfg = {"configurable": {"thread_id": THREAD}, "callbacks": CB}
     con = sqlite3.connect(DB)
     try:
         n = con.execute("select count(*) from checkpoints where thread_id=?", (THREAD,)).fetchone()[0]

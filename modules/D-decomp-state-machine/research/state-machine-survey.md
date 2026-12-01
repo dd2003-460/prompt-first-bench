@@ -68,7 +68,28 @@ ChatGPT 建议"三职责分离"（Graph Definition / Execution State / Execution
 2. **LG 可靠性短板可控**：我们当前场景的副作用主要是 LLM 调用（可重放/幂等）+ 文件写入（可覆盖写/幂等）+ checkpoint 本身——都可做成幂等，super-step 粒度 + 非 exactly-once 的影响可控。
 3. **补强路径（不换框架，补三件事）**：
    - ① 副作用幂等：LLM 调用 + 文件写入都做幂等键（已有 _drop_dead 清洗，扩展到所有副作用节点）。
-   - ② 三职责分离：把 Execution Journal 从 checkpoint 拆出来，落 append-only trace 文件（最便宜，不用换框架）。
+   - ② 三职责分离：把 Execution Journal 从 checkpoint 拆出来，落 append-only trace 文件（最便宜，不用换框架）。**✅ 2026-12-01 已落地**：`lg-pilot-p2/journal.py`（JournalCallback 挂 config['callbacks']，LG 原生回调）+ worker 接线 + run.py B 场景独立性断言。P2 回归 8/8 全绿。
    - ③ 必要时 Restate：如果要 event sourcing 级审计 + 副作用 exactly-once，Restate 比 Temporal 轻（官方支持 Python + 单二进制），给副作用节点加一层 durable step——当前不急。
 4. **"改图"需求已被 LG 覆盖**：1-loop 的阶段回退 = conditional edges + interrupt，不需要 XState 的 actor 动态 spawn 或 Camunda 的实例级修改。
 5. **对 P4/P5 的含义**：P4（04 执行上图）的降级方案（图内只做派单→等回执→验收核对，执行体留 sub/terminal）正好规避了 LG 副作用 exactly-once 的短板——执行体的副作用在图外，图内节点只做幂等的状态读写。这个降级方案被本次调研佐证为正确。
+
+## 补强②落地实证（2026-12-01，journal.py + P2 回归）
+
+**独立性验证**（B 场景改造）：删掉整个 checkpoints 表 + 换新 thread 重跑同一 goal，
+journal 文件仍在、seq 跨两次进程连续累加（4→8）——审计日志独立于 checkpoint 存活。
+checkpoint 全丢时执行时间线仍可回放，"三职责"真正分开了。
+
+**实测发现 1：super-step 非 exactly-once 有了第一手证据**（此前只是 LLM 转述）：
+01-B journal 显示崩溃后 `ortho-check` 被重新 enter（seq 3 enter → seq 4 再次 enter，
+中间无 exit = 崩溃点），resume 后整节点重跑。幸好 artifact 写入有幂等守卫
+（`if s not in ex`），所以产物无重复 section、trace 无重复条目。
+**推论：所有带副作用的节点必须自带幂等守卫，LG 不会帮你保证只跑一次。**
+
+**实测发现 2：LG callback 的坑**（踩过的，省后人时间）：
+- `callbacks` 必须放 `config['callbacks']`，不是 `invoke()` 的 kwarg（传 kwarg 静默失效，journal 空文件）。
+- `on_chain_end` 的 metadata **不带** `langgraph_node`（`on_chain_start` 带）——exit 要用 run_id→node 映射配对。
+- enter 无配对 exit = 崩溃点定位信号，journal 天然带这个诊断能力。
+
+**遗留（不影响 P4）**：LG 内部 super-step 调度会产生重复的 gate enter/exit 对
+（journal seq 6-9 可见），属 LG 内部事件噪声，journal 如实记录不清洗——
+它本来就是"发生了什么"的日志，不是"干净视图"。

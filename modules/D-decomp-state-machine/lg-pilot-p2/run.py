@@ -48,6 +48,15 @@ def ck_count(thread):
     finally:
         c.close()
 
+def jcount(path):
+    if not os.path.exists(path): return 0
+    with open(path) as f: return sum(1 for l in f if l.strip())
+
+def jread(path):
+    if not os.path.exists(path): return []
+    import json as _j
+    with open(path) as f: return [_j.loads(l) for l in f if l.strip()]
+
 def spawn(sc, thread, extra=None):
     env = os.environ.copy()
     env.update({"GRAPH_MODULE": sc["mod"], "THREAD": thread, "DB": DB, "RESULT": RESULT, "GOAL": sc["goal"], "EVIDENCE": EVIDENCE})
@@ -76,6 +85,8 @@ def clean(sc, tag):
     if os.path.exists(RESULT): os.remove(RESULT)
     ap = os.path.join(HERE, sc["art"])
     if os.path.exists(ap): os.remove(ap)
+    jp = os.path.join(HERE, "journal-p2-%s.jsonl" % tag)
+    if os.path.exists(jp): os.remove(jp)
     # 清该 thread 的 stale checkpoint (2026-12-01: B 场景曾因旧 thread resume 到脏状态挂掉)
     con = sqlite3.connect(DB)
     try:
@@ -121,10 +132,17 @@ def run_scenario(tag):
         st = load(); tr = (st or {}).get("trace", [])
         dup = sorted({t for t in tr if tr.count(t) > 1})
         secs = sec_counts(ap, sc["ids"])
+        # journal 独立性验证: 崩溃前后两次 run 的事件都在同一 append-only 文件,
+        # seq 单调递增, 末条=gate:exit (崩溃后 resume 完成)。不卡行数(kill 时机不定)。
+        jp = os.path.join(HERE, "journal-p2-%s.jsonl" % tag)
+        jrecs = jread(jp)
+        jseqs = [r["seq"] for r in jrecs]
+        jok = (len(jrecs) >= 3 and jseqs == sorted(jseqs) and len(set(jseqs)) == len(jseqs)
+               and jrecs[-1]["event"] == "exit" and jrecs[-1]["node"] == "gate")
         ok = (killed and done2 and st is not None and not dup and tr and tr[-1] == "gate:PASS"
-              and ck_at_restart >= 1 and all(v == 1 for v in secs.values()))
+              and ck_at_restart >= 1 and all(v == 1 for v in secs.values()) and jok)
         res["pass"] = ok
-        res.update(killed=killed, ck_at_restart=ck_at_restart, dup=dup, trace=tr, artifacts=secs)
+        res.update(killed=killed, ck_at_restart=ck_at_restart, dup=dup, journal_lines=len(jrecs), journal_ok=jok, trace=tr, artifacts=secs)
     elif tag.endswith("-C"):
         p = spawn(sc, thread)
         done = wait_done(p, 600)
