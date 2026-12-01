@@ -115,7 +115,7 @@ M1 ✅（v2 修 numeric 千分位 bug + 核验 15/15）、M2 ✅（feature-algeb
 3. ~~**"关键数值在场"第二道门**~~ [✅ 已完成 2026-12-02 v3：base==hit 且纯靠非定量 literal 达成（无关键数值锚在场）→ 降级 partial。只动 hit 不动 miss。实测降级 6 条（全 N-3.1，缺 40% 锚），judge 原判 hit 3 / miss 3，有效性 50%]
 4. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。（注：v3 的 ABC 修订是判据重分级，非 gold 改写；本项是真正改 tree.md 并复跑，仍开放）
 5. ~~**M2 反哺**~~ [✅ 已完成：feature-algebra.md 第 115 行"反向判别特征（M5 回写）"已补进代数定义（literal 禁止模式 + numeric 排除区间，谓词单极性→双极性，不增新类）]
-6. **反向 22 条 L2 归因**（M3 子任务 1）：judge-miss/mech-hit 区分 judge FN（judge 漏判）vs 机械层 FP（机械误判）。v3 后反向分歧 25→22（扩规则吸收了 3 条）。明细需从 v3 规则复算（per_node_v3 只有聚合计数，无 (run,gold_id) 级）→ 落盘 reverse-22-detail.json 再归因。正向 89 条已归因（l2-attribution.md），本项是其镜像方向，方法可复用（ego-browser ChatGPT）。
+6. ~~**反向 22 条 L2 归因**~~ [✅ 已完成 2026-12-02：reverse-22-detail.json（明细复算，22 条全 judge=miss 独立对照原始数据核验）+ reverse-22-attribution.md（Lead 逐条复判：22 条全 mech FP，judge FN=0——修正 sub 初判的 18/1/3；judge reason 全部具体扎实，未走 ChatGPT，方法决策已记录）。**双向合并结论**：judge 命中判据=方向/概念一致性，缺"gold 定量值/结构在场"闸；正向 89 偏松 + 反向 22 偏严但正确。新发现：机械层 literal 也系统性偏松（94 snippet 42 个≤4字符），与 judge 偏松镜像，改进方向=literal 加机制/数值锚约束]
 7. ~~**A/B/C 判据修订**~~ [✅ 已完成 2026-12-02 v3：residual 只计"缺席时不可判"部分。C 类 11→4（②档 3 节点 + ③档 4 节点升 B，①档 4 节点保留窄因果核）。A 9 不变，B 24→31]
 
 ## L1 v3 实测结果（2026-12-02，commit 0333d10bd）
