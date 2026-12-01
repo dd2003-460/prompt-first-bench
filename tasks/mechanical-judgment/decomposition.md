@@ -110,11 +110,13 @@
 M1 ✅（v2 修 numeric 千分位 bug + 核验 15/15）、M2 ✅（feature-algebra.md 两源交叉验证）、环外校验 ✅（ring-check-m1.md 双源 3 节点）、M3/M4/M5 ✅（cascade-strategy.md / exclusion-list.md / gold-rewrite.md，均判断-Lead 完成）。
 
 **goal 主体闭合**。剩余 = 执行层落地（不再是设计）：
-1. **L2 全量分歧归因**（把 M4 的 30/59 估计变成实测）：89 条 judge-hit/mech-miss 逐条送异族 LLM 归因（规则太窄 vs judge 真错）→ 修正分流比例 + 产出 judge 校准信号集给 autonomous-reliability。载体 sub-27b 起草 + ego-browser 异族执行（sub 无网络，Lead 代查或逐批）。
-2. **L1 扩规则**（M4 ③a 归约项落地）：literal any_of 加同义表述（"单卡整机市场"等），重算覆盖率，验证 inconclusive 下降。
-3. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。
-4. **M2 反哺**：反向判别特征（exclude_range，值在场→miss）补进 feature-algebra.md 代数定义（M5 发现的新特征形态）。
-5. **A/B/C 判据修订**：residual 只计"缺席时不可判"部分，不计"在场时解释"（M5 发现 M1 分类偏严）。
+1. ~~**L2 全量分歧归因**~~ [✅ 已完成 2026-12-02：l2-attribution.md，89 条全量实测三分类 17/39/33（规则太窄/judge真错/部分在场），原二分 30/59 漏掉"部分在场"整类；judge 校准信号集 39+33 条已产出给 autonomous-reliability。ego-browser ChatGPT 16 节点单源 + 双源 3 节点]
+2. **L1 扩规则**（M4 ③a 归约项落地）：literal any_of 加同义表述（"单卡整机市场"等），重算覆盖率，验证 inconclusive 下降 + 天花板是否从 95.2% 上移。
+3. **"关键数值在场"第二道门**（L2 归因新增建议）：加"有词无数值→不判 hit"门，实测会不会误杀真命中。
+4. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。
+5. **M2 反哺**：反向判别特征（exclude_range，值在场→miss）补进 feature-algebra.md 代数定义（M5 发现的新特征形态）。
+6. **反向 25 条 L2 归因**（M3 子任务 1）：judge-miss/mech-hit 区分 judge FN vs 机械层 FP。
+7. **A/B/C 判据修订**：residual 只计"缺席时不可判"部分，不计"在场时解释"（M5 发现 M1 分类偏严）。
 
 ## M5 对 M1/M2 的回写（2026-12-02）
 - M1 的 A/B/C 判据偏严：把"在场时的解释性残差"算进了 C 类 → 修订判据后 C 从 11 缩到 ~3-5（gold-rewrite.md §注意事项4）。
