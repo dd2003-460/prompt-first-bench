@@ -61,3 +61,81 @@
 "judge 在清晰边界上不出错"，不证明它在模糊边界（真 run 那种改写/部分覆盖）上不出错——
 模糊边界的判定正确性仍需 L1 存在性层 + 人判兜底。每个探针的 judge reason 原文与合成输出全文
 在 json 的 dimensions.synthetic_probes.probes[] 里可逐条审计。
+
+## 维度2 自洽性（reason 是否引用 matched 节点的概念）
+
+**规则**：对每个 hit 判定：取 matched_node_id 节点 claim 里最长的 3 个概念 token（正则: 数字 \d[\d.,\-]* 且长度≥2，与 拉丁 [A-Za-z][A-Za-z0-9._/\-]{2,}，排除节点 id 形如 N\d 的 token），若 reason（小写化）不含其中任何一个子串 = 矛盾。matched_node_id 缺失/不存在单独计数；claim 无任何概念 token 的判定记 vacuous 不计矛盾。
+
+**结果：185/292 条 hit 判定命中矛盾模式**（reason 未引 matched 节点 claim 的任何概念 token）；0 条 hit 判定缺 matched_node_id；15 条 matched 节点 claim 本身抽不出概念 token（空判，未计入矛盾）。 185 条全部 cites_node_id=true——reason 都引了节点 id（如 N9/N38），只是没引任何概念/数值。
+
+代表性样本（10 条，每 run 各 1 条，gold_id 互不相同；完整 185 条在 json 的 `dimensions.self_consistency.details[]`，每条含 run/gold_id/matched_node_id/concepts_checked/matched_claim_excerpt/reason 全文）：
+
+| run | gold_id | matched | concepts_checked（未命中） | reason 摘录 |
+|---|---|---|---|---|
+| sm-t0-bare-r1.json | N-3.2.5 | N38 | tokens/s, 1.2-1.5, 1.3-1.6 | N38明确计算FP16下每token需顺序读取54GB权重，推导出1.08TB/s带宽需求，实质刻画了顺序大读导致近峰值… |
+| sm-t0-bare-r2.json | N-1.2.1 | N11 | Cost_electricity, Electricity_Rate, Output_Tokens | N11 明确将功耗（P_decode/P_idle）作为电力成本计算的核心变量，实质刻画了整机功耗在成本分解中的角色与机… |
+| sm-t0-closure-r1.json | N-3.2.1 | N23 | Offloading, 10-15, 65-70 | N23明确量化27B FP16权重54GB及INT4量化13.5GB，实质刻画权重字节对显存约束的核心作用，与gold因… |
+| sm-t0-closure-r2.json | N-3.1.3 | N74 | FLOPs_prefill, TFLOPS_peak, C_prefill | N74 通过 U_compute 系数（如 H100 U=0.3）实质刻画 MFU 机制，将峰值算力转换为有效算力以计算… |
+| sm-t0-r5a-r1.json | N-5.3 | N14 | Prefill/Decode, Cache, cache | N14 明确量化 90% 缓存命中率对 FLOPs 的削减作用，准确刻画其降低计算负载、转移瓶颈的核心机制，与 gold… |
+| sm-t0-r5a-r2.json | N-3 | N20 | T_prefill_compute, T_kv_load, T_decode | N20明确分解总延迟T_total为KV加载、Prefill计算和Decode三阶段，直接对应原始产出速率λ_raw=1… |
+| sm-t0-r5c-r1.json | N-1.2 | N10 | 100-200, 1000, kWh | N10明确给出电费计算公式（功耗×电价），实质分解了电费因子的构成机制，与gold split节点的分解逻辑一致。 |
+| sm-t0-r5c-r2.json | N-3.2.2 | N25 | num_kv_heads, Llama-3-8B, num_layers | N25明确区分GQA/MHA架构下KV Cache大小差异（8.6GB vs 34.4GB），实质刻画了每流KV字节因模… |
+| sm-t0-r5e-r1.json | N-3.2.9.2 | N36 | Cache, N_max, 4090 | N36明确刻画KV总量随并发数N线性增长（N×单流KV），并推导显存上限，与gold的n↑→KV总量↑→HBM压力↑机制… |
+| sm-t0-r5e-r2.json | N-3.2.4 | N23 | Continuous, Batching, token/s | N23指出H100单流Decode的HBM带宽利用率为30%-40%，与gold的eta_bw=0.30方向一致，实质刻… |
+
+**判读**：这是证据质量问题，不是判定错误的证据。reason 只说"N9 明确给出…与 gold 核心主张一致"，不引用 gold claim 里的任何概念 token（如 365/0.5-0.8/kWh），说明 judge 的判定依据可能来自对 gold 的整体语义理解而非逐概念核对——**改写等价**（judge 认为 N9 的摊销公式实质覆盖 gold 的摊销系数主张）在机械层无法验证对错：概念 token 不出现 ≠ 判定错（judge 可能确实理解了等价关系），出现了 ≠ 判定对。所以 185 条全部进"需人判"清单，由 L1 存在性层 + 人判 5-10 节点抽样裁决。
+
+## 维度3 跨 run 一致性（44 节点分档）
+
+**规则**：每个 gold 节点在 10 run 的 pernode-v5 verdicts 里统计 hit 数 h；h∈{0,10}=extreme_stable，1≤h≤9=intermediate（judge 在该节点上不稳定）
+
+**结果：44 节点 = 5 个 0/10 + 14 个 10/10（极端稳定共 19）+ 25 个中间态（1-9/10，judge 在该节点上不稳定）。**
+
+- 0/10（5 个）：N-3.2.6, N-3.2.6.1, N-3.2.7, N-3.2.8.1, N-3.2.9
+- 10/10（14 个）：N-0, N-1, N-1.1, N-1.1.1, N-1.1.2, N-1.1.4, N-1.2, N-1.2.2, N-1.3, N-1.3.2, N-3.1.1, N-3.2.1, N-4, N-5.3
+
+中间态 25 节点（judge 漂移高发区，校准集要攻的目标）：
+
+| gold_id | hits/10 | | gold_id | hits/10 |
+|---|---|---|---|---|
+| N-1.1.3 | 1 || N-3.2.2 | 7 |
+| N-3.2.8 | 1 || N-3.2.4 | 7 |
+| N-3.2.9.1 | 1 || N-2 | 8 |
+| N-1.3.1 | 2 || N-3.2.8.3 | 8 |
+| N-2.1 | 3 || N-1.2.1 | 9 |
+| N-3.2.9.3 | 3 || N-3 | 9 |
+| N-3.2.6.2 | 4 || N-3.1.2 | 9 |
+| N-2.2 | 5 || N-3.1.3 | 9 |
+| N-3.2.8.2 | 5 || N-3.2.3 | 9 |
+| N-5.2 | 5 || N-3.2.9.2 | 9 |
+| N-3.2.5 | 6 || N-5 | 9 |
+| N-3.1 | 7 || N-5.1 | 9 |
+| N-3.2 | 7 || | |
+
+已知脏数据影响：N-3.2.5 的 6/10 可能是 7/10 的下界（sm-t0-r5e-r1 该节点 JUDGE_ERROR，thinking 截断无 JSON，默认计 miss；见 json 的 summary.judge_error_verdicts_in_existing_data）。
+
+## 维度4 重判稳定性（temp=0 复判）
+
+**规则**：从 dim3 intermediate 选最不稳 5 节点，同一输入（原 run 文件 render_model_nodes + 同款 NODE_PROMPT）调 8787 重判一次，agree = 两次 hit 相等。temp=0 下不一致 = 采样/解析漂移。
+
+**结果：5/5 一致，0 漂移，0 judge_error。** temp=0 下同一输入复判可复现（reason 措辞略有变化但 hit 判定不变）。
+
+| gold_id | run | cross_run_hits | 原判定 | 重判 | 一致 |
+|---|---|---|---|---|---|
+| N-2.2 | sm-t0-bare-r2.json | 5/10 | hit | hit | ✓ |
+| N-3.2.8.2 | sm-t0-bare-r2.json | 5/10 | hit | hit | ✓ |
+| N-5.2 | sm-t0-closure-r2.json | 5/10 | hit | hit | ✓ |
+| N-3.2.5 | sm-t0-bare-r1.json | 6/10 | hit | hit | ✓ |
+| N-3.2.6.2 | sm-t0-bare-r1.json | 4/10 | hit | hit | ✓ |
+
+注意：5 个节点都选的 hit=True 的那一侧复判（selection_rule 见 json），只证明 hit 侧复判稳定，不覆盖 miss 侧；且这 5 个节点恰是 dim3 最接近 5/10 的节点（|hits-5| 升序取前 5），复判一致说明单点重判不漂移，但跨 run 的 1-9 波动说明漂移发生在不同 run 的不同输出之间，不是同一输入的随机性。
+
+## 还需 LLM/人判（机械层判不了的剩余部分）
+
+机械可判总量 351（292 hit 判定 + 44 节点分档 + 10 探针 + 5 重判），以下部分机械层给不出对错结论，需 L2 异族 LLM 或 L3 人判：
+
+1. **185 条薄证据 hit 判定**（dim2 全部矛盾样本）：reason 未引 matched 节点任何概念 token，改写等价性机械层判不了。优先级最高——按 gold_id 分布取人判抽样（N-1.1/N-1.2/N-1.2.2 各 10 条，N-1.1.4/N-1.3.2 各 9 条居前）。人判只需判"judge 的 hit 是否成立"，不需重做判定。
+2. **25 个中间态节点**（dim3，1-9/10）：judge 在这些节点上跨 run 不稳定，是校准集要攻的目标——人判 5-10 个节点给出真值后，才能量出 judge 在这批节点上的真实 FP/FN 率。
+3. **模糊边界的语义判定**（dim1 局限 + dim4 注记）：合成探针只覆盖清晰边界（明确覆盖/明确不覆盖），真 run 的改写/部分覆盖/跨节点拆分覆盖（如 N-3.2.5 的 54GB/1.08TB/s 被拆到多个输出节点）的正确性仍需 L1 存在性层（值在不在输出里）+ 人判兜底。
+
+落地建议（接 T1 主任务）：人判 5-10 节点 = 25 个中间态节点里挑 hit 数最分散的（如 N-1.1.3=1、N-3.2.8=1、N-3.2.9.1=1、N-1.3.1=2、N-2.1=3 各取其 hit/miss run 的判定）+ 185 条里按 gold_id 分层抽 5 条，构成 judge 校准集的最小真值层。
