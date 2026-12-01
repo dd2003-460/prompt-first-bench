@@ -58,10 +58,13 @@ def parse_gold_nodes(md_path):
 
 
 def render_model_nodes(d):
-    lines = [f"题面: {d.get('question','')}"]
-    for n in d["nodes"]:
-        lines.append(f"{n['id']} | L{n.get('level')} | {n.get('claim')} | src={n.get('source')}")
-    return "\n".join(lines)
+    """sm-* 状态机 run 有结构化 nodes；ablation_harness 裸臂只有 output_text（纯文本兜底）。"""
+    if "nodes" in d:
+        lines = [f"题面: {d.get('question','')}"]
+        for n in d["nodes"]:
+            lines.append(f"{n['id']} | L{n.get('level')} | {n.get('claim')} | src={n.get('source')}")
+        return "\n".join(lines)
+    return f"题面: {d.get('question', d.get('qid',''))}\n【模型输出（纯文本, 未结构化）】\n{d.get('output_text','')}"
 
 
 NODE_PROMPT = """你是严格的学术评审。判断【gold 节点】的核心主张是否被【模型输出节点树】覆盖。
@@ -125,8 +128,9 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
     model = render_model_nodes(d)
+    n_model = d.get('n_nodes', len(d.get('nodes', [])) or 1)
     print(f"[pernode] run={os.path.basename(run_fp)} n_gold={len(gold_nodes)} "
-          f"n_model={d['n_nodes']} {time.strftime('%H:%M:%S')}", flush=True)
+          f"n_model={n_model} {'(plain-text fallback)' if 'nodes' not in d else ''} {time.strftime('%H:%M:%S')}", flush=True)
     results = []
     t0 = time.time()
     for i, g in enumerate(gold_nodes):
