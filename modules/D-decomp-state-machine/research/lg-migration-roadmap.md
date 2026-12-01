@@ -60,9 +60,10 @@ D 要看项目状态，不看 graph。三层：
 - **P2 经验（P3 已沿用）**：① 生成节点不校验，校验+清洗+delta 归确定性 check 节点；② kill 时机按产物 section 轮询；③ 产物 slug 按场景隔离；④ sub 写大代码撞 27b 输出上限（两次实证），图代码 Lead 直接写，sub 只跑验证/写报告。
 - **P3 新增经验**：① reviewer 模式可行（LLM 判证据充分性、确定性核引用完整性，与生成模式同构）；② `interrupt()` 抛出时节点返回值不提交——验收判据用 `get_state().interrupts` 载荷，不用 trace 末条。
 - **LLM-live 新增经验（2026-12-01）**：① 机械场景（`FORCE_FIXED` 注入）只证机制不证 LLM 行为，"骨架成立"必须补 LLM-live 探针（去 `FORCE_FIXED` 跑真实路径）才算补齐；② 发散/崩的病根常是 prompt 没说清结构（平铺 vs 分层 / id 方案+列数+示例行），不是模型能力或上限冲突——修 prompt 比加约束/改图便宜且治本；③ 分层（顶层 3-7 + 细节进 sub）比压制（"只保留 3-7 个"）对——信息全留、只归层，压制会真丢信息；④ **reviewer 模式同族自评判定有 run 间漂移（ok↔contradiction），关键判决必须 arena 交叉（interrupt 外包），不能信单模型自评**；⑤ LLM 节点输出格式必须钉死（id 方案+列数+示例行），parser 硬编码 id 是生产隐患——应像 graph045 用 `_section_markers` 动态提取合法标记。
+- **P0 完成（2026-12-01）**：graph01 二级层强化。prompt 加 `===SUBS===` 段（每个二级一行：一级id/二级名/交付物/验收标准），parser 挂 `sub_detail`，gate 仅 LLM 路径检查（SUBS 段完全缺失才 fail，部分缺失只记 trace 不 rework——避免格式螺旋），artifact 落盘二级要素。**LLM-live 验证：28/28 二级全带 work package 要素（100%，此前四条件判据实测仅 17%），reworks=0 首轮 PASS**。样例质量具体可验收（"命名规则配置文件 | 所有文件 100% 匹配正则校验"）。
+- **driver 修复（2026-12-01）**：`run.py clean()` 原来只删 RESULT+artifact，不清 DB 里该 thread 的 stale checkpoint——B（崩溃续跑）场景第二次跑时首次 spawn 就 resume 到脏状态，`ck_at_restart>=1` 断言挂掉。表现为"机械回归 6/8"（01-B/03-B False），与图机制无关。修复：clean() 加 `delete from checkpoints where thread_id='p2-<tag>'`。验证：B 场景连跑两遍（第二遍带残留）PASS，全量 8/8 不需预清 DB。
 - **下一步（2026-12-01 优先级修正）**：
-  - **P0（新增，最高）**：graph01 二级层强化——prompt 让二级直接产出 work package 要素（交付物+验收标准），LLM-live 探针验证。理由：二级层质量 17% 原子（29 个仅 5 个 ready），骨架再完美分解质量不行下游接不住；这是比 P4/P5 管道活更基本的质量问题。
-  - **P0.5（新增）**：LG 接一个真实小 goal 跑一遍端到端。理由：8/8 PASS 全在 fixture 上，"LG 配当骨架"只证了机制没证真实 goal 能跑通；fixture 验证 ≠ 生产验证。
+  - **P0.5（最高，未做）**：LG 接一个真实小 goal 跑一遍端到端。理由：8/8 PASS 全在 fixture 上，"LG 配当骨架"只证了机制没证真实 goal 能跑通；fixture 验证 ≠ 生产验证。
   - P1：P4（04 执行上图，降级方案：图内只做派单→等回执→验收核对，执行体留 sub/terminal）。
   - P2：P5（全管线串联+状态视图，D 可见性）。
   - graph025 claim id 动态提取已修完（`_claim_markers` 风格，机械回归 8/8 + LLM-live 验证）。

@@ -72,15 +72,24 @@ def sec_counts(path, ids):
     content = open(path).read()
     return {i: content.count("## [%s]" % i) for i in ids}
 
-def clean(sc):
+def clean(sc, tag):
     if os.path.exists(RESULT): os.remove(RESULT)
     ap = os.path.join(HERE, sc["art"])
     if os.path.exists(ap): os.remove(ap)
+    # 清该 thread 的 stale checkpoint (2026-12-01: B 场景曾因旧 thread resume 到脏状态挂掉)
+    con = sqlite3.connect(DB)
+    try:
+        con.execute("delete from checkpoints where thread_id=?", ("p2-" + tag,))
+        con.commit()
+    except Exception:
+        pass
+    finally:
+        con.close()
 
 def run_scenario(tag):
     sc = SCENARIOS[tag]
     thread = "p2-%s" % tag
-    clean(sc)
+    clean(sc, tag)
     ap = os.path.join(HERE, sc["art"])
     res = {"scenario": tag}
     if tag.endswith("-A"):

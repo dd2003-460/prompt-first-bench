@@ -39,13 +39,20 @@ def _is_gap_id(p0):
     return False
 
 def _parse_factors(text):
-    factors, gaps, llm_stop = [], [], False
+    factors, gaps, llm_stop, subs = [], [], False, {}
     gap_mode = False
+    sub_mode = False
     for ln in text.splitlines():
         ln = ln.strip()
         if not ln: continue
-        if "===" in ln and "gaps" in ln.lower():
+        low = ln.lower()
+        if "===" in ln and "gaps" in low:
             gap_mode = True
+            sub_mode = False
+            continue
+        if "===" in ln and "subs" in low:
+            sub_mode = True
+            gap_mode = False
             continue
         parts = ln.split("\t")
         p0 = parts[0].strip()
@@ -61,12 +68,22 @@ def _parse_factors(text):
                     elif any(k in gt for k in ("文献","论文","arxiv","外部")): kind = "external"
                     gaps.append({"id":p0,"text":gt,"kind":kind})
             continue
+        if sub_mode:
+            if len(parts) >= 4 and p0 and p0 != "一级id":
+                subs.setdefault(p0, []).append(
+                    {"name": parts[1].strip(), "deliverable": parts[2].strip(), "acceptance": parts[3].strip()})
+            continue
         if len(parts) >= 2 and p0 not in ("id",""):
             fid, fn = p0, parts[1].strip()
-            subs = [s.strip() for s in parts[2].split(",") if s.strip()] if len(parts)>2 else []
+            subs_row = [s.strip() for s in parts[2].split(",") if s.strip()] if len(parts)>2 else []
             note = parts[3].strip() if len(parts)>3 else ""
             if fn:
-                factors.append({"id":fid,"name":fn,"status":"atomic" if note else "pending","sub":subs,"note":note})
+                factors.append({"id":fid,"name":fn,"status":"atomic" if note else "pending","sub":subs_row,"note":note})
+    # 挂二级 work package 要素 (P0: 二级层质量)
+    for f in factors:
+        sd = subs.get(f["id"])
+        if sd:
+            f["sub_detail"] = {s["name"]: {"deliverable": s["deliverable"], "acceptance": s["acceptance"]} for s in sd}
     return factors, gaps, llm_stop
 
 def _validate_factors(factors):
@@ -93,7 +110,14 @@ def _write_artifact(goal, factors, gaps):
     secs = []
     for f in factors:
         s = f"## [{f['id']}]"
-        if s not in ex: secs.append(f"{s} {f['name']}\n- status: {f['status']}\n- sub: {', '.join(f['sub'])}\n- note: {f['note']}\n")
+        if s not in ex:
+            sec = f"{s} {f['name']}\n- status: {f['status']}\n- sub: {', '.join(f['sub'])}\n- note: {f['note']}\n"
+            sd = f.get("sub_detail")
+            if sd:
+                sec += "- sub_detail:\n"
+                for nm, wp in sd.items():
+                    sec += f"  - {nm}: 交付物={wp['deliverable']} | 验收={wp['acceptance']}\n"
+            secs.append(sec)
     for g in gaps:
         s = f"## [gap:{g['id']}]"
         if s not in ex: secs.append(f"{s} {g['text']} (kind={g['kind']})\n")
@@ -126,6 +150,10 @@ def decompose(state):
 严格行格式(TAB分隔):
 id\t一级因素名\t子因素(二级细节, 逗号分隔)\t备注(原子因素填"atomic", 否则空)
 
+===SUBS===
+然后对每个二级子因素给出 work package 要素(每个二级一行, TAB分隔, 一级id必须与上表一致):
+一级id\t二级子因素\t交付物(完成后产生的可检查产物: 文档/配置/数据集/报告)\t验收标准(客观的done判据)
+
 ===GAPS===
 然后空缺清单(每行 g序号\t缺口描述):
 g1\t缺口描述
@@ -138,6 +166,10 @@ g1\t缺口描述
 修正要求: 顶层(id)只保留 3-7 个正交一级因素, 多余细节归入对应一级因素的"子因素"列, 不要平铺。
 严格行格式(TAB分隔):
 id\t一级因素名\t子因素(二级细节, 逗号分隔)\t备注(原子因素填"atomic", 否则空)
+
+===SUBS===
+然后对每个二级子因素给出 work package 要素(每个二级一行, TAB分隔, 一级id必须与上表一致):
+一级id\t二级子因素\t交付物(完成后产生的可检查产物)\t验收标准(客观的done判据)
 
 ===GAPS===
 空缺清单(每行 g序号\t缺口描述):
@@ -166,6 +198,15 @@ def ortho_check(state):
     valid, dropped, fail = _validate_factors(factors)
     if dropped: trace.append(f"ortho-check:dropped={dropped}")
     if "gaps" not in state: fail.append("d:no-gaps")
+    # P0: 二级层质量 — 仅 LLM 路径; SUBS 段完全缺失才 fail, 部分缺失只记 trace
+    llm_path = any(t.startswith("decompose:llm") for t in trace)
+    if llm_path and valid:
+        with_sub = [f for f in valid if f.get("sub")]
+        missing = [f["id"] for f in with_sub if not f.get("sub_detail")]
+        if with_sub and len(missing) == len(with_sub):
+            fail.append("e:no-subs")
+        elif missing:
+            trace.append(f"ortho-check:subs-partial missing={missing}")
     prev = len(state.get("prev_factors",[]))
     delta = len(valid)-prev if prev>0 else len(valid)
     zpc = (state.get("zero_progress_count",0)+1) if delta<=0 else 0
