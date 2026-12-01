@@ -25,8 +25,9 @@
 |---|---|
 | DESIGN.md | 实验总设计（臂定义 S0-S5、假设 H1-H3） |
 | README.md | 快速上手（怎么跑 score.py） |
-| questions/ | Q1-Q5 完整题目（GPU 选型/27B 部署/推理框架/RAG/统计范式） |
+| questions/ | Q1-Q5 完整题目（Q3 已删 2026-12-01，见 oood-probe/Q3-DEPRECATED-20261201.md） |
 | gold/ | Q1-Q5 gold 锚点文档（定性：规格表+常见误读+正确结论，非数值目标） |
+| PREFLIGHT.md | **派发 run 前三轴对齐检查**（题面↔gold↔判官变量轴一致，Q3 事故最小修复） |
 
 ## 层 2：原始数据
 | 文件 | 内容 |
