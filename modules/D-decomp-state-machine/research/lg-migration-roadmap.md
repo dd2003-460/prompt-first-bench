@@ -80,3 +80,19 @@ D 要看项目状态，不看 graph。三层：
 - 检索管线（检索→提取→显式补入）：架构成立，效应大小当前不可判。
 - 仪器教训：跨实验比分数先核同一把尺（关键词 vs 语义判官差 2 倍）；同族 thinking 判官有 ±8pp 采样噪声。
 - 详见：bare-vs-graph-20261201.md / retrieval-node-20261201.md / official-rescore-20261201/
+
+## 2026-12-01 最终图景：图机制 = trade，非免费午餐（官方尺首组干净对照）
+Q2 同题同模型同判官：bare 自由散文 recall 0.75/0.96 >> graph 脚手架 0.29-0.50。
+- **recall 轴**：bare >> graph（脚手架牺牲语义覆盖——约束表格只列因子名，说不出实质主张）
+- **结构轴**：graph >> bare（100% 可执行 work-package vs 散文 0 可解析）
+- **结论**：图机制不是"提升分解质量"，是**用 recall 换结构**的 trade。值不值取决于下游：
+  要可执行任务分解→graph；要知识覆盖/论证深度→bare。
+- 多轮补入（q2m 0.50, landmarks 2/3）是缩小 recall gap 的有效杠杆（方向成立，n=1 在噪声边缘）。
+- 此前"recall 轴相当"是关键词尺假象，已推翻（见 official-rescore-20261201/）。
+
+## 2026-12-01 晚：Q3 域复现 + 题面污染修复
+- Q3 原题×gold 双向污染坐实（gold 题头含编造 SLO，原题无；constrained 题面又从 gold 题头抄）→ Q3 全系列旧数据作废。
+- Q3-v2 干净组合（原题+自洽 SLO，SLO 经 ChatGPT 环外核验 aggressive-but-feasible）：bare r1 = 0.80，graph01 = 0.52（28pp >> 噪声带）→ **trade 结论从 Q2 单域升级为两域复现**。
+- 判官噪声带修正：Q2 r1/r2 波 21pp → 噪声是输入相关的，不是固定 ±8pp。
+- 自指环去偏（ChatGPT+Gemini 两源一致）：排序 = 确定性判分 > 人工核验 gold > 异族判官 > 增大 n；gold 核验降级抽检版（3 landmark + 未命中节点）。
+- 详见：official-rescore-20261201/README.md / web-llm-selfref-debias-20261201.md / q3-slo-validity-20261201.md
