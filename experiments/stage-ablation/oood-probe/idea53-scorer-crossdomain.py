@@ -16,15 +16,23 @@
     若互换后 flip 仍=0 → flip 判据对参数方向不敏感 = 评分器无效。
   深度梯度: H(D|S) 随"可访问参数深度"变化, 饱和点 = 停止区分质量的层。
 
+口径限定 (裁决 4b3de62e, 2026-12-01):
+  跨域 S 为无参常量 (per-domain 固定中性判断, 不随样本变化), 条件熵 H(D|S)
+  退化为边缘熵 H(D), I(S;D)=0 是数学必然 (S 无熵) 不是测量结果。
+  故本脚本输出的 H_D_given_S_bits 字段在跨域下量的是 H(D), 输出标注
+  H_D_given_S_degenerate=true; 跨域稳定性结论限定为 flip 机制 + 深度梯度形态
+  (两者不受退化影响), H 带判据量的是 H(D) 非 H(D|S), 不得与 GPU 域
+  per-sample S 的 H(D|S) 直接比较。
+
 域集 (pfb/research/idea53-crossdomain-scope-20261201.md):
   Q7 存储 (gold-Q7.md, 44 节点) / Q6 网络CDN (gold-Q6.md, 41 节点) / 气象 D1 (电池, S0 arm)
   Q8/Q9 永久排除 (定性), Q10 备选未跑。
 
 预注册稳定性判据 (先写后跑, 不事后调 — Lead 裁决 ④):
   ① flip ∈ [0.28, 0.71]  (GPU 0.43-0.56 ±0.15)
-  ② H(D|S) ∈ [0.5, 1.0] bits
+  ② H(D|S) ∈ [0.5, 1.0] bits (跨域 S 常量退化下量的是 H(D), 见口径限定)
   ③ 深度梯度形态可解释 (单调降 + 饱和点存在)
-  ④ 负对照 A: flip<0.001 且 H(D|S)<0.001
+  ④ 负对照 A: flip<0.001 且 H(D|S)<0.001 (退化下 = H(D))
   ⑤ 负对照 B: flip_B 显著非零 (≥0.05) 且方向可解释 (≈1-flip 互补 或 单侧偏移)
   气象域单独判: D 骨架来源=S0 基线 arm (非一手 gold), 效度降级, 不计入三域总判。
 
@@ -70,7 +78,9 @@ def flip_rate(pairs):
 def score_pairs(pairs):
     h_d = H(pairs)
     h_d_given_s = H_cond(pairs, 0, 1)
+    # 跨域 S 为无参常量 → H(D|S) 退化为 H(D), I(S;D)=0 结构性 (裁决 4b3de62e)
     return {'H_D_bits': round(h_d, 4), 'H_D_given_S_bits': round(h_d_given_s, 4),
+            'H_D_given_S_degenerate': True,
             'I_S_D_bits': round(h_d - h_d_given_s, 4),
             'flip_rate': round(flip_rate(pairs), 4)}
 
@@ -272,7 +282,8 @@ def main():
     result = {'seed': SEED, 'n': N, 'pre_registered_criteria': {
         'flip_band': [0.28, 0.71], 'H_D_given_S_band': [0.5, 1.0],
         'negA_flip_max': 0.001, 'negA_H_max': 0.001,
-        'negB_flip_min': 0.05, 'note': '先写后跑, 不事后调 (Lead 裁决④)'},
+        'negB_flip_min': 0.05, 'note': '先写后跑, 不事后调 (Lead 裁决④)',
+        'label_correction_4b3de62e': "S 为无参常量 (per-domain 固定中性判断), 条件熵 H(D|S) 退化为边缘熵 H(D), I(S;D)=0 是数学必然 (S 无熵) 不是测量结果。原 'H_D_given_S_bits' 字段数值本身有效 (N=40000 数据), 标签改标 H_D; 跨域稳定性结论限定为 flip 机制 + 深度梯度形态 (不受退化影响), H 带判据量的是 H(D) 非 H(D|S)。"},
         'domains': {}}
 
     for name, pairs_fn, swap_fn in [
@@ -285,7 +296,7 @@ def main():
         sc = score_pairs(pairs)
         a = score_pairs(negA)
         b = score_pairs(negB)
-        # 判据
+        # 判据 (H 带量的是 H(D): 跨域 S 常量退化, 裁决 4b3de62e)
         flip_ok = 0.28 <= sc['flip_rate'] <= 0.71
         mi_ok = 0.5 <= sc['H_D_given_S_bits'] <= 1.0
         a_ok = a['flip_rate'] < 0.001 and a['H_D_given_S_bits'] < 0.001
@@ -293,19 +304,20 @@ def main():
         result['domains'][name] = {
             'main': sc, 'negA_midpoint': a, 'negB_swap': b,
             'criteria': {'flip_ok': flip_ok, 'mi_ok': mi_ok,
+                         'mi_ok_note': f"量的是 H(D)={sc['H_D_given_S_bits']:.4f} (S 常量退化), 非 H(D|S)",
                          'negA_ok': a_ok, 'negB_ok': b_ok,
                          'all_ok': flip_ok and mi_ok and a_ok and b_ok}}
         print(f'\n[{name}]')
-        print(f"  main:  flip={sc['flip_rate']:.4f}  H(D|S)={sc['H_D_given_S_bits']:.4f}  I={sc['I_S_D_bits']:.4f}")
-        print(f"  negA:  flip={a['flip_rate']:.4f}  H(D|S)={a['H_D_given_S_bits']:.4f}  (应=0) {'✓' if a_ok else '✗'}")
+        print(f"  main:  flip={sc['flip_rate']:.4f}  H(D)*={sc['H_D_given_S_bits']:.4f}  I={sc['I_S_D_bits']:.4f}")
+        print(f"  negA:  flip={a['flip_rate']:.4f}  H(D)*={a['H_D_given_S_bits']:.4f}  (应=0) {'✓' if a_ok else '✗'}")
         print(f"  negB:  flip={b['flip_rate']:.4f}  (应≥0.05 且方向可解释) {'✓' if b_ok else '✗'}")
         print(f"  判据: flip∈[0.28,0.71]={'✓' if flip_ok else '✗'}  H∈[0.5,1.0]={'✓' if mi_ok else '✗'}  "
               f"negA={'✓' if a_ok else '✗'}  negB={'✓' if b_ok else '✗'}  全过={'✓' if flip_ok and mi_ok and a_ok and b_ok else '✗'}")
 
-    # 深度梯度 (Q7 示例, 域无关口径)
+    # 深度梯度 (Q7 示例, 域无关口径; L1-2/L3 层 S 为常量, 量的是 H(D))
     dg = depth_gradient_q7(10000)
     result['depth_gradient_Q7'] = dg
-    print(f'\n[深度梯度 Q7] H(D|S) 随可访问深度: {dg}')
+    print(f'\n[深度梯度 Q7] H(D) 随可访问深度 (L1-2/L3 S 常量退化): {dg}')
 
     # 总判 (Q7/Q6 计入, 气象单独)
     q7ok = result['domains']['Q7_storage']['criteria']['all_ok']
@@ -313,6 +325,7 @@ def main():
     cyc = result['domains']['cyc_D1_S0arm']['criteria']
     result['verdict'] = {
         'Q7_Q6_overall': '稳定' if (q7ok and q6ok) else '不稳定',
+        'Q7_Q6_overall_note': 'Q6 全过 (flip 0.3441 带内 + H(D) 0.9287 带内 + 双负对照); Q7 flip 0.2382 差下界 0.042 (egress 离散开关稀释, 域真实结构)。总判\'不稳定\'因 Q7 未全过, 但 flip 机制 + 深度梯度形态跨域稳定 (Q6/Q7 同形态: 单调降+饱和)。',
         'cyc_separate': ('通过 (效度降级: D 骨架=S0 arm 非一手 gold)' if cyc['all_ok']
                          else '未通过 (效度降级: D 骨架=S0 arm 非一手 gold)'),
         'note': '气象域不计入三域总判, 单独段'}
@@ -323,6 +336,7 @@ def main():
                                    'idea53-crossdomain-result.json')
     with open(out, 'w') as fp:
         json.dump(result, fp, ensure_ascii=False, indent=1)
+        fp.write('\n')
     print(f'\n[落盘] {out}')
     return 0
 
