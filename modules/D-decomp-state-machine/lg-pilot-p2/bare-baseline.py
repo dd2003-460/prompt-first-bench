@@ -1,3 +1,9 @@
+# DEPRECATED 2026-12-01 — 勿用于新实验。
+# 本文件是自建关键词/重跑仪器，已被官方 eval 取代：
+#   评分: experiments/stage-ablation/oood-probe/score_gold_coverage_baseline.py（语义判官）
+#   bare 臂产物: experiments/stage-ablation/oood-probe/sm-q*-bare-r*.json（官方已跑）
+# 保留原因: research/bare-vs-graph-20261201.md 等文档引用本仪器作为数字溯源。
+
 """无图基线：同一题面+同一模型，无任何结构脚手架（无分层指令/无格式约束/无返工环）。
 用途：Δ = graph01 覆盖 - 裸 27b 覆盖 = 图机制带来的质量增益。
 用法: python3 bare-baseline.py <goal-file> <out-json>

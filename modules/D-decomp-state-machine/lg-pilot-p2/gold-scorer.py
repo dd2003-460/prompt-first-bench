@@ -1,3 +1,9 @@
+# DEPRECATED 2026-12-01 — 勿用于新实验。
+# 本文件是自建关键词/重跑仪器，已被官方 eval 取代：
+#   评分: experiments/stage-ablation/oood-probe/score_gold_coverage_baseline.py（语义判官）
+#   bare 臂产物: experiments/stage-ablation/oood-probe/sm-q*-bare-r*.json（官方已跑）
+# 保留原因: research/bare-vs-graph-20261201.md 等文档引用本仪器作为数字溯源。
+
 """gold 叶子覆盖 scorer：关键词匹配（保守口径：gold 叶子的核心词出现在产物文本中=命中）。
 用法: python3 gold-scorer.py <result.json|raw.txt> <Q3|Q2|Q4> [--field text|auto]
 result.json 自动拼 factors+subs+gaps 全文；raw.txt 直接用全文。
