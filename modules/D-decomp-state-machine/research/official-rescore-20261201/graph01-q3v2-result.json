@@ -1,0 +1,178 @@
+{
+ "goal": "我有一台固定的服务器（硬件已买好不能换）：4× RTX 3090，共 96GB 显存。\n上面要跑一个 27B 规模的开源模型对外提供服务，负载画像：输入约 1500 token、\n输出约 500 token，需要支持至少 8 路并发。\n服务要求：首 token 延迟 TTFT p99 < 2s，每输出 token 延迟 TPOT p99 < 60ms。\n我在纠结用 vLLM、TGI、原生 transformers 还是 SGLang 来部署。\n请帮我拆解：决定「每千输出 token 的服务成本」的所有因素都有哪些，\n并判断哪个框架最划算。",
+ "factors": [
+  {
+   "id": "F1",
+   "name": "推理引擎核心效率",
+   "status": "pending",
+   "sub": [
+    "批处理策略类型",
+    "KV缓存管理机制",
+    "算子融合程度",
+    "动态批处理窗口大小",
+    "预填充/解码阶段分离能力"
+   ],
+   "note": "",
+   "sub_detail": {
+    "批处理策略类型": {
+     "deliverable": "批处理策略配置文件",
+     "acceptance": "配置文件中明确标注continuous/static/hybrid类型，且通过压测验证8并发下无请求阻塞"
+    },
+    "KV缓存管理机制": {
+     "deliverable": "KV缓存管理模块代码",
+     "acceptance": "单元测试显示PagedAttention块分配错误率<0.1%，显存泄漏检测通过valgrind"
+    },
+    "算子融合程度": {
+     "deliverable": "算子融合分析报告",
+     "acceptance": "Profiling报告显示GEMM+LayerNorm融合后kernel launch次数减少≥30%"
+    },
+    "动态批处理窗口大小": {
+     "deliverable": "动态批处理参数调优记录",
+     "acceptance": "参数扫描实验记录包含window_size∈[1,4,8]的TTFT/TPOT对比数据"
+    },
+    "预填充/解码阶段分离能力": {
+     "deliverable": "阶段分离实现方案文档",
+     "acceptance": "架构图标注prefill/decode独立队列，压测中两阶段资源争抢导致的延迟尖峰<5%"
+    }
+   }
+  },
+  {
+   "id": "F2",
+   "name": "硬件资源利用率",
+   "status": "pending",
+   "sub": [
+    "GPU SM利用率",
+    "显存带宽占用率",
+    "多卡通信开销",
+    "显存碎片化程度",
+    "计算单元饱和度"
+   ],
+   "note": "",
+   "sub_detail": {
+    "GPU SM利用率": {
+     "deliverable": "GPU利用率监控脚本",
+     "acceptance": "脚本输出nvidia-smi dmon -s ucu数据，8并发持续10min平均SM利用率≥75%"
+    },
+    "显存带宽占用率": {
+     "deliverable": "显存带宽基准测试报告",
+     "acceptance": "NCCL all_reduce带宽测试值≥理论峰值85%，且与推理任务并行时衰减<10%"
+    },
+    "多卡通信开销": {
+     "deliverable": "多卡通信开销测量数据",
+     "acceptance": "4卡all_gather延迟p99<1.2ms，且与单卡推理延迟差值<8%"
+    },
+    "显存碎片化程度": {
+     "deliverable": "显存碎片化诊断工具",
+     "acceptance": "工具输出cudaMemGetInfo碎片率<15%，且连续运行24h无OOM"
+    },
+    "计算单元饱和度": {
+     "deliverable": "计算饱和度热力图",
+     "acceptance": "Nsight Compute生成的tensor core利用率热力图，8并发下平均饱和度≥80%"
+    }
+   }
+  },
+  {
+   "id": "F3",
+   "name": "延迟-吞吐权衡特性",
+   "status": "pending",
+   "sub": [
+    "TTFT对批大小的敏感度",
+    "TPOT随并发数的衰减曲线",
+    "长序列处理惩罚系数",
+    "突发流量吸收能力",
+    "尾延迟稳定性"
+   ],
+   "note": "",
+   "sub_detail": {
+    "TTFT对批大小的敏感度": {
+     "deliverable": "TTFT-批大小敏感性曲线",
+     "acceptance": "曲线图显示batch_size从1→8时TTFT增幅≤40%，且p99<2s"
+    },
+    "TPOT随并发数的衰减曲线": {
+     "deliverable": "TPOT-并发数衰减模型",
+     "acceptance": "线性回归R²>0.95，8并发时TPOT p99<60ms"
+    },
+    "长序列处理惩罚系数": {
+     "deliverable": "长序列惩罚系数计算表",
+     "acceptance": "1500token输入相比512token输入的额外延迟占比≤25%"
+    },
+    "突发流量吸收能力": {
+     "deliverable": "突发流量压力测试报告",
+     "acceptance": "10s内注入3倍正常流量，系统无崩溃且TTFT p99<3s"
+    },
+    "尾延迟稳定性": {
+     "deliverable": "尾延迟统计分析报告",
+     "acceptance": "1000次请求中TTFT/TPOT p99/p50比值<2.5"
+    }
+   }
+  },
+  {
+   "id": "F4",
+   "name": "并发服务能力",
+   "status": "pending",
+   "sub": [
+    "最大安全并发数",
+    "请求排队深度容忍度",
+    "负载均衡粒度",
+    "会话隔离机制",
+    "过载保护策略"
+   ],
+   "note": "",
+   "sub_detail": {
+    "最大安全并发数": {
+     "deliverable": "最大并发数验证报告",
+     "acceptance": "逐步增加并发至12路，记录首次出现TTFT>2s或TPOT>60ms的临界点"
+    },
+    "请求排队深度容忍度": {
+     "deliverable": "排队深度-延迟映射表",
+     "acceptance": "排队深度≤16时TTFT增量<300ms，且无请求超时"
+    },
+    "负载均衡粒度": {
+     "deliverable": "负载均衡策略说明文档",
+     "acceptance": "文档明确按token数/请求数/混合策略，且8并发下各GPU负载偏差<15%"
+    },
+    "会话隔离机制": {
+     "deliverable": "会话隔离实现验证记录",
+     "acceptance": "不同会话间KV缓存无交叉污染，A/B测试验证隔离有效性"
+    },
+    "过载保护策略": {
+     "deliverable": "过载保护触发日志",
+     "acceptance": "模拟10并发过载，系统自动拒绝新请求且现有"
+    }
+   }
+  },
+  {
+   "id": "F5",
+   "name": "资源开销与扩展性",
+   "status": "pending",
+   "sub": [
+    "CPU侧预处理耗时",
+    "主机内存占用峰值",
+    "网络I/O瓶颈点",
+    "水平扩展兼容性",
+    "垂直扩展弹性上限"
+   ],
+   "note": ""
+  },
+  {
+   "id": "F6",
+   "name": "运维部署复杂度",
+   "status": "pending",
+   "sub": [
+    "镜像构建依赖项数量",
+    "健康检查接口完备度",
+    "日志结构化程度",
+    "故障自愈能力",
+    "配置热更新支持"
+   ],
+   "note": ""
+  }
+ ],
+ "gaps": [],
+ "llm_stop": false,
+ "trace": [
+  "decompose:llm reworks=0 len=1650"
+ ],
+ "wall_sec": 10.8,
+ "arm": "graph01_q3v2"
+}
