@@ -63,7 +63,8 @@ for arm in ARMS:
         means = [c[0] for c in covs]
         errs_tot = sum(c[1] for c in covs)
         tag = f"  [JUDGE_ERROR 剔除 {errs_tot} 节点]" if errs_tot else ""
-        print(f"- {arm}: {covs[0][0]:.3f} / {covs[1][0]:.3f}  (mean {sum(means)/len(means):.3f}){tag}")
+        vals = " / ".join(f"{c[0]:.3f}" for c in covs)
+        print(f"- {arm}: {vals}  (mean {sum(means)/len(means):.3f}){tag}")
 
 # 2026-12-01 D 批评落地：总分轴无臂间分辨力（L1 饱和撑分），主计分轴 = 前沿区命中率。
 # 前沿区 = 非饱和节点（h<n_runs）；饱和节点（STABLE_HIT）降级 sanity check 不参与排序。
@@ -79,7 +80,8 @@ for arm in ARMS:
             fv = [runs[k][g] for g in frontier if g not in errs]
             fcovs.append(sum(fv) / len(fv) if fv else float("nan"))
     if fcovs:
-        print(f"- {arm}: {fcovs[0]:.3f} / {fcovs[1]:.3f}  (mean {sum(fcovs)/len(fcovs):.3f})")
+        fvals = " / ".join(f"{c:.3f}" for c in fcovs)
+        print(f"- {arm}: {fvals}  (mean {sum(fcovs)/len(fcovs):.3f})")
 
 print(f"\n## 第五刀 5 节点（过程级）命中")
 for g, h, cls, arms_hit in rows:
