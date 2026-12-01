@@ -16,8 +16,10 @@ D 原问："机械 judge 确认没问题吗，和人工以及 llm 一致吗，�
 与被评模型同族），得到每个输出的 (原判, 复判) 对。
 
 - 输入：`oood-probe/*-r?.json`（模型输出本体）+ 对应 gold 树
-- 复用现有 judge 脚本（worker 确认其接受"输出文件→goldcov"的调用签名；
-  若脚本不支持指定输出重判，则最小改造，不改判分逻辑）
+- **调用签名已确认（2026-12-01 Lead 一手核过脚本）**：
+  `python3 score_gold_coverage.py --run <模型输出.json> --gold <gold树.md> --qid <q2|q3> --out noisefloor/<run>-rejudge.json`
+  （自定义模式用 `--qid-label` + 显式 `--to-gold-n`，按原 goldcov 文件的口径传）
+  脚本**无缓存**，重判直接生效；`--out` 指定新路径不覆盖原 goldcov。零改造。
 - 产出：`oood-probe/noisefloor/<run>-rejudge.json`（结构与 goldcov 一致）
 
 ## 指标（每个输出算，16 个取中位数）
@@ -34,9 +36,15 @@ D 原问："机械 judge 确认没问题吗，和人工以及 llm 一致吗，�
   → 现有 coverage 数字（0.84 等）可信；"一致性"前提成立，G4 树级路线虽塌但
   硬件级机制 + 稳定 judge 的组合仍有加速空间（边界 case 才送 judge）。
 - **judge 不稳定**：median Jaccard < 0.80 或 median coverage Δ > 0.10
-  → judge 自身是噪声源，子项③"judge 整合"要先解决 judge 稳定性（多次投票/
-  温度归零/换 judge 族），机械替代的讨论推迟。
+  → judge 自身是噪声源，子项③"judge 整合"要先解决 judge 稳定性（judge 已是
+  temp=0，温度无调节空间；出路 = 收紧 judge prompt 的判分边界 / 多 judge 投票/
+  换 judge 族），机械替代的讨论推迟。
 - **中间带**：按实测数字判，Lead 决策，不预设。
+- **解读注记（temp=0 的含义）**：judge 调用是 temperature=0（max_tokens=8000，
+  timeout 600s 带重试）。所以本探针测的不是采样噪声，而是**解码 + prompt 边界
+  的残余抖动**。若 temp=0 下 Jaccard 仍 <0.90，说明不稳定是系统性的
+  （judge prompt 的判分边界模糊），调温度修不了，出路在 prompt 边界收紧
+  或多 judge 投票；若 temp=0 下稳定（≥0.90），则 judge 可直接用于边界路由。
 
 ## 成本
 
