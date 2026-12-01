@@ -106,3 +106,18 @@ D 指出 Q3 题面"看起来是 GPU 题，但是 AI 弄错了之后自己造的"
 **处置建议（待 D 裁或 arena 外部核验）**：Q3 gold 不合格，修法二选一：
 ① gold 删 SLO/硬件节点回原题口径；② 题面补 SLO 约束（题面自洽写法，不从 gold 抄）。
 两种都动 gold（自指环里最接近真值的组件），不宜 Lead 单方面改。
+
+## Q3-v2 干净基线（2026-12-01 晚）
+题面=gold 去重后的 Q3-v2（原题+自洽 SLO，SLO 经 ChatGPT 环外核验 aggressive-but-feasible）。
+官方 runner 复用（run_q3v2_bare.py，只换题面文件），官方 scorer（--qid q3 预设，25 节点 gold）。
+- **r1: coverage 20/25 = 0.80**, landmarks 1/3（slo_attainment=True 首次命中；n_min_coupling=False, load_profile_first_var=False）, bonus=3, to_gold=False
+- 对比：污染前 q3_bare_old_question 0.68/0.52（仅参考旗标）→ 题面自洽后 0.80
+- 机制验证（双向）：题面←gold 泄漏抬高复述命中；反之题面不给 SLO 数字则 slo_attainment 永远够不着。r1 题面给了 SLO → slo_attainment 首次 True。
+- r2 跑中（补 n=2，±8pp 噪声带下 n=1 不作结论）。
+- to_gold 判据：coverage ≥ 20/25 且 3 landmarks 全覆盖 → r1 差 2 个 landmark。
+
+### 噪声带修正（同轮观察）
+Q2 官方基线 r1=0.75 / r2=0.958（21pp 波动），landmarks 也在抖（r1 license=True, r2 license=False）。
+比我之前在 Q3 上测的 ±8pp 宽得多 → **判官噪声带是输入相关的，不能假定固定 ±8pp**。
+解读 r2 的规则：Q3-v2 r1=0.80 落在 Q2 两域的 0.75-0.96 带内 = 与 Q2 一致（干净组合下 bare ≈ 0.8±0.1）；
+r2 出来后若 |r2-r1| > 15pp，先怀疑噪声而非效应。
