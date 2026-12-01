@@ -37,6 +37,11 @@ def llm(prompt, tag):
             time.sleep(2)
     return ""
 
+def _claim_markers(ev):
+    """从证据工件动态提取合法 claim 标记(## [xx]), 对齐 graph045 _section_markers 风格。
+    不硬编码 id: 生产中证据标记任意, LLM 照抄证据标记, 校验列表必须与证据一致。"""
+    return re.findall(r"^##\s*\[([^\]]+)\]", ev or "", re.M)
+
 def _parse_claims(raw, valid_ids):
     claims, llm_stop = [], False
     for ln in raw.split("\n"):
@@ -118,7 +123,7 @@ def cross_check(state):
                       "证据工件:\n" % fi + ev)
         raw = llm(prompt, "cross-check")
         trace.append("cross-check:llm reworks=%d len=%d" % (reworks, len(raw)))
-        claims, llm_stop = _parse_claims(raw, [c["id"] for c in state.get("claims", [])] or ["c1", "c2", "c3"])
+        claims, llm_stop = _parse_claims(raw, _claim_markers(ev) or [c["id"] for c in state.get("claims", [])] or ["c1", "c2", "c3"])
     # 注入(仅首轮, 两条路径共用)
     if os.environ.get("INJECT_SINGLE_SOURCE") == "1" and reworks == 0:
         for c in claims:
@@ -135,7 +140,7 @@ def cross_check(state):
 def contradiction(state):
     claims = state.get("claims", [])
     trace = list(state.get("trace", []))
-    valid, dropped, fail = _validate(claims, ["c1", "c2", "c3"])
+    valid, dropped, fail = _validate(claims, _claim_markers(state.get("evidence", "")) or ["c1", "c2", "c3"])
     if dropped: trace.append("contradiction:dropped=%s" % dropped)
     prev = len(state.get("prev_claims", []))
     delta = len(valid) - prev if prev > 0 else len(valid)

@@ -60,5 +60,5 @@ D 要看项目状态，不看 graph。三层：
 - **P2 经验（P3 已沿用）**：① 生成节点不校验，校验+清洗+delta 归确定性 check 节点；② kill 时机按产物 section 轮询；③ 产物 slug 按场景隔离；④ sub 写大代码撞 27b 输出上限（两次实证），图代码 Lead 直接写，sub 只跑验证/写报告。
 - **P3 新增经验**：① reviewer 模式可行（LLM 判证据充分性、确定性核引用完整性，与生成模式同构）；② `interrupt()` 抛出时节点返回值不提交——验收判据用 `get_state().interrupts` 载荷，不用 trace 末条。
 - **LLM-live 新增经验（2026-12-01）**：① 机械场景（`FORCE_FIXED` 注入）只证机制不证 LLM 行为，"骨架成立"必须补 LLM-live 探针（去 `FORCE_FIXED` 跑真实路径）才算补齐；② 发散/崩的病根常是 prompt 没说清结构（平铺 vs 分层 / id 方案+列数+示例行），不是模型能力或上限冲突——修 prompt 比加约束/改图便宜且治本；③ 分层（顶层 3-7 + 细节进 sub）比压制（"只保留 3-7 个"）对——信息全留、只归层，压制会真丢信息；④ **reviewer 模式同族自评判定有 run 间漂移（ok↔contradiction），关键判决必须 arena 交叉（interrupt 外包），不能信单模型自评**；⑤ LLM 节点输出格式必须钉死（id 方案+列数+示例行），parser 硬编码 id 是生产隐患——应像 graph045 用 `_section_markers` 动态提取合法标记。
-- **下一步**：① **graph025 claim id 改动态提取**（`_section_markers` 风格，不硬编码 c1/c2/c3，消除 LLM-live 下 LLM 照抄 fixture 标记会全丢的生产隐患）；② P4（04 执行上图，采降级方案：图内只做派单→等回执→验收核对，执行体留 sub/terminal）；③ P5（全管线串联+状态视图，D 可见性）。
+- **下一步**：① P4（04 执行上图，采降级方案：图内只做派单→等回执→验收核对，执行体留 sub/terminal）；② P5（全管线串联+状态视图，D 可见性）。graph025 claim id 动态提取已在本轮修完（`_claim_markers` 风格，机械回归 8/8 + LLM-live 验证）。
 - **不做的事**：graph 可视化渲染（D 明确不需要）、04 图内执行（降级方案）。
