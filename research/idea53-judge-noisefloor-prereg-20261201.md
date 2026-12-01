@@ -58,8 +58,38 @@ D 原问："机械 judge 确认没问题吗，和人工以及 llm 一致吗，�
 - 本探针量化的是**被替代对象（LLM judge）自身的可靠性**，独立于 G4。
 - 结果决定子项③"judge 整合"走哪条路：judge 稳→整合边界路由；judge 不稳→先稳 judge。
 
+## 结果与判决（2026-12-01 执行完毕，Lead 直跑 — worker 幻影锁，确定性批处理降级 Lead）
+
+**执行**：`noisefloor-run.py` 串行重判 16 输出，13 完成 / 3 因 ClashX 代理层
+挂起被 kill 跳过（r5c-r1 及后续 2 个；8787 直连健康 0.016s，卡点在代理非 vLLM）。
+产出：`oood-probe/noisefloor/*-rejudge.json` + `noisefloor/summary.json`。
+
+**中位数（n=13）**：J=0.8519 / dC=0.054 / flip=0
+**判决：中间带**（稳定线 J≥0.90 未达；不稳定线 J<0.80 ∨ dC>0.10 未触发）。
+**稳健性**：3 个缺失样本取极端值，median J ∈ [0.841, 0.864]、median dC ∈
+[0.034, 0.081]——判决不翻转，无需补判。
+
+**分布特征（比中位数更有信息）**：双峰。6/13 行 J∈[0.90,0.96] 且 dC≤0.027
+（几乎零抖动）；7/13 行 J∈[0.60,0.88] 且 dC 最大 0.24。不是均匀抖动，是
+**部分输出落在 judge 判分边界模糊区**。flip 全低（median 0，最大 2/4）说明
+landmark 层比 node 层稳——landmark 是粗粒度布尔，node 级 covered 集合
+才是抖的地方。
+
+**Lead 决策（预注册授权中间带按实测判）**：
+1. judge **不能**直接用于边界路由（稳定线未达，"一致性"前提不成立）。
+2. 但也不是"judge 整体不可用"：稳定臂（6/13）说明 judge prompt 对明确
+   输出是可靠的；模糊臂集中在 node 级细粒度判定。
+3. 子项③"judge 整合"路线修正：不是"先整体稳 judge 再整合"，而是
+   **landmark 层可直接用（flip 稳），node/coverage 层走多 judge 投票或
+   收紧 prompt 判分边界**——两层的噪声结构不同，分开处理。
+4. 同族 judge 注记不变：judge 与被评模型同族（qwen3.8-27b），本结果
+   置信度封顶"中"，环外校验（异族 judge 复判稳定臂+模糊臂各 2 个）
+   列为下一步最便宜探针。
+
 ## 出处
 
 - 一手测量 2026-12-01 Lead 会话：16 goldcov 结构、8 对 r1/r2 混合方差
   （Δ 0.000–0.208）、judge=qwen3.8-27b-mtp、judge_wall_sec median 21s、
   同输出多次判定=0。conf HIGH。
+- 执行回执 2026-12-01：`oood-probe/noisefloor/summary.json`（n=13 逐行
+  J/dC/flip + 中位数 + 判据原文）。
