@@ -3,6 +3,7 @@
 
 日期: 2026-12-01
 探针基线: commit 220435b13 (A/B/C 全 PASS)
+本 commit: c17ef54a7 (lg-pilot-phase2/ + research/lg-pilot-phase2-task.md, sqlite 运行时文件已排除)
 本目录: pfb/modules/D-decomp-state-machine/lg-pilot-phase2/
 模型: localhost:8787 qwen3.8-27b-mtp（单飞，节点内串行）
 真实 goal: "调研本地 27B autoresearch 系统的预算控制机制：有限推理预算如何在研究子任务间分配，本地 repo 已有哪些相关工作/结论"
