@@ -82,7 +82,7 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T1c L3 语义锚点人判（4 条：C1/C6 异族vs本地分裂 + C9/C10 异族矛盾） | T1a（候选已备） | candidates.md + crossfamily-battle-check.json | calibration-set.json 回填 | [待D判] | D |
 | T1d judge 机械判定层四维基线（合成探针 10/10、自洽性 185 薄证据、跨 run 25 中间态、重判 0 漂移） | 无 | 10 run + pernode-v5 + gold | mechanical-baseline.md + judge-mechanical-checks.json | 3559d9632+d50fa9e17 ✅ | sub-27b |
 | T1e L2 异族 battle 独立判定（9 条语义残余，三源一致 5/9，C1/C6 坐实 judge 偏松） | T1a | candidates + battle 通道 | crossfamily-baseline.md + crossfamily-battle-check.json | 501fa16ca ✅ | arena+ego |
-| T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | [待] | sub-27b |
+| T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | d650134ba ✅ | sub-27b |
 | T3 缺口日志+间接真值（缺口后续命中率） | 无 | 缺口日志 | 命中率脚本 | [待] | 判断-Lead |
 | T4 置信度门控阈值 | T1b（基线给数据） | calibration-baseline.json | 门控规则 | [待] | 判断-Lead |
 | T5 Goal Contract 冻结（stage-gate goal JSON 加 invariants+change_policy=explicit_approval，改动需显式审批） | 无 | stage-gate goals/*.json | schema+检查脚本 | [待] | sub-27b |
@@ -93,6 +93,6 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 **外部交叉验证（2026-12-02 ChatGPT，conf 0.85 本地操作史印证）**：五平面架构（Goal Integrity/Execution Control/Verification&Drift/Durable State/Resource&Safety）；候选 T9 压缩审计、T10 分层预算熔断、T11 事件溯源对账（高收益高成本，先观察）。全文 `external-crossval-agent-reliability-20261202.md`。
 
 ## 下一步
-- **T2 漂移报警**（进行中，2026-12-02 派发）：脚本 judge_drift_probe.py，探针=12 冻结锚点重判+机械真值比对，基线按 judge prompt sha 版本化（v6 rubric 采纳后需重测 baseline-v6，不是报警）。
+- **T2 漂移报警**（完成 d650134ba）：首测 no-alert（hamming 2/12，C1/C6 翻转=已知 flaky 形态，阈值 3 吸收）；accuracy 0.5833 与 T1b 一致（水位未变）。v6 rubric 落地后跑 `--record-baseline` 换新基线。
 - **T1c 等 D**：4 条终判（C1/C6/C9/C10），材料在 crossfamily-battle-check.json，D 花 5 分钟。
 - v6 全量重判（mechanical-judgment 线）跑完后：翻转矩阵 vs 噪声底（20% flaky 基线）→ 决定 rubric 永久 patch。
