@@ -205,3 +205,8 @@ R_prefill represents the wasted compute from re-doing the 5760 token prefill on 
 > - **C15** `N-3.2.9.2`（n↑→KV↑→显存压力）@sm-t0-bare-r1：bare 的 N36"KV Cache 随并发数 N 线性增长+最大并发数计算"在两臂都被判 hit（r5e 归因同一 N36，因 r5e 树继承 bare 节点）。**判据：该 gold 的 L4 层级标注是否过深——若 L2/L3 节点天然能覆盖，gold 树层级与系统粒度错位（OOD 附带信号"gold 口径与系统粒度错位"的具体实例）。**
 > **含义**：若 D 判 C13-C15 为"机制等价即 hit"，则 v5 判官的跨层归因是**合理**的，R5e 强 claim（12%→100%）的死亡原因不是判官宽松而是**裸基线本来就覆盖了这些机制**（深度悬崖是术语层不是机制层，与 synthesis 探针 NCU grep=0 互证）；若 D 判"必须同层/同术语才 hit"，则 v5 判官存在系统性跨层 FP，需在校准集加 CROSS_LAYER 形态的机械检测（agent 树无该层节点时判官 hit 该层 gold = 自动标可疑）。**两种判读对 R5e claim 的影响不同，D 的判读决定 judge 校准集要不要加第四种形态。**
 > **数据源**：`oood-probe/sm-t0-{bare,r5e}-r{1,2}-pernode-v5.json`（verdicts[].gold_id 按点号深度>=3 提取 L4 层）。
+
+## C16（2026-12-02, 异族盲检引出）: 指标名称提及 ≠ 机制实质表达（同族判官偏松）
+- **证据**: r5e 异族盲检（r5e-xfamily-blind-check-20261202.md）: C2(η_gather 带宽折损)/C5(向量核利用率 roofline 恒等式) 同族判官判两臂 HIT, 两个独立异族(ChatGPT+Gemini)都判两臂 MISS——同族把"提到相关指标名称/安全系数"当成"实质表达了机制"。
+- **形态**: 细粒度机制层(gold L4)同族判官系统性偏松; 两臂对称抬高→臂间相对结论不受影响, 但绝对覆盖数被高估。
+- **待人判**: 同族判官对 C2/C5 的 HIT 是否成立（即 bare N38 安全系数带宽 / r5e N12.4 HBM 有效带宽利用率 是否算"实质表达"对应机制）?
