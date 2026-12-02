@@ -84,6 +84,7 @@
 ## §2 对我们框架设计的直接含义
 
 1. **logprob 探针有存在性证据**（A1, 2505.21399）：模型内部有 factual self-awareness signal，可被读出。D 的"logprob 做优先级不做触发"有文献支撑。
+   - **⚠️ 2026-12-02 实测修正（T6-LOCAL exp1h）**：上述存在性证据的口径是 **hidden states linear probe**（读 residual stream 内部特征，事实回忆任务）。我们在本地 27b 上实测的是 **token logprob**（生成序列似然，深层多步推理题）：位置控制后 wrong−correct 残差 +0.040，**无信号**（`D1-persona-align/tasks/understanding-d/local-verify/exp1h-position-control-correction.md`）。即：**token logprob 这条廉价的探针路线在 27b 深层推理上不成立**；hidden states probe 路线未被否定但成本高（HF 推理 + probe 训练），降级为候选（GAP-003）。**触发层设计应基于已验证有效的断言校验/外部核验，不要依赖 token logprob。**
 2. **harness 填的是 monitoring+control 缺口**（A2, 2408.05568）：SM 的 checkpoint/分解/验证/预算 = 外部提供元认知循环。
 3. **harness 自我改进必须用统计 gate，不能贪心**（B2, 2611.10787）：pfb bench 分数不能单次涨就接受改动，需要多次重跑+显著性。这是新发现的设计约束。
 4. **RSI 有界**（B1, 1312.6764）：harness 自我改进被设计者边界约束，不是无限。
