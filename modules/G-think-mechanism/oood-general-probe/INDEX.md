@@ -1,6 +1,6 @@
 # oood-general-probe — 纯索引
 
-> 入口 = `decomposition.md`（唯一权威时间线：立项 11-27 → R6 最终判决 12-02，每节点带日期戳+证据路径）。
+> 入口 = `decomposition.md`（唯一权威时间线：立项 11-27 → R6 最终判决 12-02 → R6 载体错位纠正 12-03，每节点带日期戳+证据路径）。
 > 无记忆接手路径：本 INDEX → decomposition.md（要求/预注册判据/判决/产物路径）→ oood-probe/ 产物。
 
 ## 下一层条目
@@ -19,6 +19,6 @@
 
 ## 产物位置（不在本目录）
 
-- 实验产物/判分/日志：`experiments/stage-ablation/oood-probe/`（r6-result.md = R6 最终报告）
+- 实验产物/判分/日志：`experiments/stage-ablation/oood-probe/`（r6-result.md = R6 报告, 含 12-03 载体错位纠正注记——"L4 悬崖非检索缺失"主结论作废, 有效残留限 Q2 整体覆盖率口径）
 - 生产检索器：`experiments/stage-ablation/research_hook.py`（term-density 重排 @571317dc9）
 - L4 概念词典：`knowledge-base/hardware/l4-metrics-concepts.md`
