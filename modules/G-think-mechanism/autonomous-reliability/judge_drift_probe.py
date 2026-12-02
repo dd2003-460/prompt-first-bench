@@ -52,6 +52,7 @@ judge_error 处理: 每条锚点失败重试 3 次 + 10s backoff, 仍失败标 j
   python3 judge_drift_probe.py --probe           # 同上
   python3 judge_drift_probe.py --record-baseline # rubric 改版后强制重录基线
   python3 judge_drift_probe.py --threshold 3     # 阈值（默认 3）
+  python3 judge_drift_probe.py --prompt-source v5 # T2c: prompt 版本开关（默认 v6, v5 保留回滚）
   python3 judge_drift_probe.py --calibrate       # T2b: 离线算 Lee-Lab 校正层
                                                   # (q0/q1 从校准集重算, p 用
                                                   # existing_judge_verdict 当前水位,
@@ -88,6 +89,27 @@ N_TRIES = 3
 BACKOFF_S = 10.0
 SLEEP_BETWEEN_ANCHORS_S = 1.0
 CARD_PLACEHOLDER = "（无独立卡片, 以树内标注为准）"
+PROMPT_SOURCE = "v6"  # 由 main() 的 --prompt-source 覆盖（v5 保留回滚用）
+
+
+# ---- T2c: v6 prompt 模板（来源: rejudge_rubric_v6.py, 2026-12-02 生产 judge 已切 v6）----
+# 构造逻辑与 rejudge_rubric_v6.mk_prompt 逐字一致（OLD_SEG_END + ADDITIVE 追加式条款,
+# 不删原句）; 常量在此复制并注明来源, 不修改 rejudge_rubric_v6.py 本身。
+# 调用/解析仍复用 spj.judge_call / spj.parse_verdict（端点/模型/temp/max_tokens 与 v6 脚本一致）。
+V6_OLD_SEG_END = """**方向一致性必须**：数值方向相反、结论与 gold 核心主张矛盾（包括与 gold 卡片中标注的已核验事实矛盾）= 未覆盖，并在 reason 中指出矛盾。"""
+V6_ADDITIVE = """**定量锚一致性（追加条款）**：若 gold 节点标签中含明确定量值（百分比/数值/倍数/档位），则覆盖要求模型输出给出与之兼容的定量内容（相同值、等价换算、或不矛盾的机制推导）；仅方向一致而无任何定量内容 = 未覆盖。若 gold 标签不含定量值（纯机制/结构主张），则按上述原有口径判定。"""
+assert V6_OLD_SEG_END in spj.NODE_PROMPT and spj.NODE_PROMPT.count(V6_OLD_SEG_END) == 1, \
+    "v6 模板构造前提破坏: OLD_SEG_END 在 NODE_PROMPT 中不存在或不唯一"
+NODE_PROMPT_V6 = spj.NODE_PROMPT.replace(V6_OLD_SEG_END, V6_OLD_SEG_END + "\n" + V6_ADDITIVE)
+
+
+def node_prompt_template(src):
+    """prompt 模板字符串: v5 = spj.NODE_PROMPT（原版）; v6 = 追加定量锚一致性条款."""
+    if src == "v6":
+        return NODE_PROMPT_V6
+    if src == "v5":
+        return spj.NODE_PROMPT
+    die(f"unknown --prompt-source: {src} (v5|v6)")
 
 
 def now_iso():
@@ -98,9 +120,12 @@ def sha256_text(s):
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 
 
-def prompt_sha():
-    """prompt 版本 = sha256(NODE_PROMPT 模板字符串)（格式化前的模板）."""
-    return sha256_text(spj.NODE_PROMPT)
+def prompt_sha(src=None):
+    """prompt 版本 = sha256(prompt 模板字符串)（格式化前的模板）.
+
+    src=None → 用模块级 PROMPT_SOURCE（main 解析 --prompt-source 后设置）。
+    """
+    return sha256_text(node_prompt_template(PROMPT_SOURCE if src is None else src))
 
 
 def load_json(fp, default):
@@ -133,16 +158,17 @@ def verify_frozen(fi):
 
 
 def build_prompt(fi):
-    """从 frozen_input 逐字节重建 v5 judge prompt。
+    """从 frozen_input 逐字节重建 judge prompt（v5 或 v6, 由 --prompt-source 定）。
 
     kind 用 score_per_node_judge.parse_gold_nodes 的同一谓词
     （'split' in label）作用于冻结的 label —— 与 v5 当时的推导完全一致,
     不依赖 gold 树现状（树可能被 v6 改动）。card 直接用冻结值
     （校准集 note: 已与 v5 judge prompt 输入一致, 含占位符替换）。
+    v6 仅替换模板（追加定量锚一致性条款）, 格式化字段与 v5 相同。
     """
     label = fi["gold_claim"]
     kind = "split" if "split" in label else "leaf"
-    return spj.NODE_PROMPT.format(
+    return node_prompt_template(PROMPT_SOURCE).format(
         gid=fi["gold_id"], kind=kind, label=label,
         card=fi["gold_card"] or CARD_PLACEHOLDER,
         model=fi["agent_output_text"])
@@ -478,6 +504,9 @@ def main():
                     help="强制用当前 prompt sha 重录基线（rubric 改版后用; 改版=新基线不是报警）")
     ap.add_argument("--threshold", type=int, default=DEFAULT_THRESHOLD,
                     help=f"报警阈值: hamming ≥ 该值 → ALERT（默认 {DEFAULT_THRESHOLD}）")
+    ap.add_argument("--prompt-source", choices=["v5", "v6"], default="v6",
+                    help="T2c: judge prompt 版本（默认 v6 = 生产 rejudge_rubric_v6 追加条款; "
+                         "v5 = 原版 NODE_PROMPT, 保留回滚用）")
     ap.add_argument("--calibrate", action="store_true",
                     help="T2b: 离线算 Lee-Lab 校正层 (不调 judge 端点, 不写基线/历史)。"
                          "p 默认取校准集 existing_judge_verdict 当前水位, 可用 --p 覆盖; "
@@ -487,6 +516,8 @@ def main():
     ap.add_argument("--n", type=int, default=None, metavar="N",
                     help="--calibrate 用: 指定测试集大小 n (p 的分母), 默认 = 有效锚点数")
     a = ap.parse_args()
+    global PROMPT_SOURCE
+    PROMPT_SOURCE = a.prompt_source
 
     calib = load_json(CALIB_FP, None)
     if calib is None:

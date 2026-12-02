@@ -99,5 +99,7 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 
 ## 下一步
 - **T2 漂移报警**（完成 d650134ba）：首测 no-alert（hamming 2/12，C1/C6 翻转=已知 flaky 形态，阈值 3 吸收）；accuracy 0.5833 与 T1b 一致（水位未变）。v6 rubric 落地后跑 `--record-baseline` 换新基线。
+- **T2c 漂移探针 v6 对齐**（2026-12-02 Lead 核验发现，活的失明风险）：①探针 import 的是 v5 prompt（experiments/stage-ablation/oood-probe/score_per_node_judge.py），生产 judge 已是 v6（modules/A-eval-infra/mechanical-judgment/rejudge_rubric_v6.py）→ 现跑 --record-baseline 录的是已下线 judge 的基线，生产 judge 漂移无人监测；②12 锚点 v5→v6 翻转 3/12（C1/C7 hit→miss, C12 miss→hit），fp_rate 0.5833→0.5000（机械真值全"缺席"口径，只测 FP 不测 FN）；③drift-baselines.json 仅 1 条 v5 时代 sha（seeded-from-T1b）。修法：探针 prompt 源切 v6（import rejudge_rubric_v6 的模板）→ --record-baseline 录 v6 基线（应等于 rubric-v6/ 已落盘 verdicts：C1F C2T C3T C4T C5T C6T C7F C8F C9F C10F C11F C12T）→ --probe 验证 no-alert。
+- **校准集单边局限登记（暂不立项，等 D）**：12 锚点机械真值全"缺席"（definite_miss）→ 只能测 FP 测不了 FN；补 hit 侧锚点需人判（L3），T1c 已排队。
 - **T1c 等 D**：4 条终判（C1/C6/C9/C10），材料在 crossfamily-battle-check.json，D 花 5 分钟。
 - v6 全量重判（mechanical-judgment 线）跑完后：翻转矩阵 vs 噪声底（20% flaky 基线）→ 决定 rubric 永久 patch。
