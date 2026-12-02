@@ -189,3 +189,19 @@ R_prefill represents the wasted compute from re-doing the 5760 token prefill on 
 **未入选的可疑池规模**（供参考，非候选）：SUSPICIOUS_HIT 共 44 条、SUSPICIOUS_MISS 共 36 条、REASON_OUTPUT_MISMATCH（收紧口径）若干——本名单取其排序前列且分布达标者。
 
 > 备注：本文件由机械脚本从源 JSON 逐字引用生成，reason/claim 原文未改写。若某条 [匹配弱] 经 D 判定后确为 judge 漏判/误判，可作为校准真值回填。
+
+---
+
+## C13-C15 · 跨层归因形态（2026-12-02 Lead 从 R5e 复判中发现，非机械脚本捞取）
+
+> **新形态：CROSS_LAYER_ATTRIBUTION（跨层归因）**——与上述三种形态（泛谈命中/关键词漏判/reason 证据缺失）正交。
+> **一手事实**（pernode-v5.json 逐概念提取，两 rep 结构性一致）：
+> - bare 树 40 节点**全部是 L1/L2/L3，0 个 L4 节点**（r5e 树才有 15 个 L4 节点）。
+> - 但 v5 判官把 bare 的 L2/L3 节点判成命中 L4 gold 概念：r1 命中 {N-3.2.6.2←N38, N-3.2.8.3←N3, N-3.2.9.2←N36}；r2 命中 {N-3.2.8.2←?, N-3.2.8.3, N-3.2.9.2, N-3.2.9.3}。
+> - r5e 臂同 rep 的 L4 命中集与 bare **完全相同**（r1 3/8、r2 4/8），只是归因节点从 bare 的 L2/L3 换成 r5e 的 L4 节点（N12.4/N13.2/N36）。
+> **待 D 人判的真值问题**（每条一个判据）：
+> - **C13** `N-3.2.6.2`（gather 粒度失配→η_gather<1）@sm-t0-bare-r1：bare 的 N38 用"安全系数 1.2-1.5 量化带宽折损"表达了该机制但无 gather 粒度概念。judge 判 hit 算不算真覆盖？**判据：机制等价但术语/成因不同，算 hit 还是 half？**
+> - **C14** `N-3.2.8.3`（向量核实际 util%）@sm-t0-bare-r1：bare 的 N3 是"评估 90:9:1 下算力利用效率"（泛），r5e 的 N13.2 是"TC Pipe Active %"（具体指标）。同一 gold 在两臂一泛一具体都判 hit。**判据：泛谈版与指标版是否应分档？**
+> - **C15** `N-3.2.9.2`（n↑→KV↑→显存压力）@sm-t0-bare-r1：bare 的 N36"KV Cache 随并发数 N 线性增长+最大并发数计算"在两臂都被判 hit（r5e 归因同一 N36，因 r5e 树继承 bare 节点）。**判据：该 gold 的 L4 层级标注是否过深——若 L2/L3 节点天然能覆盖，gold 树层级与系统粒度错位（OOD 附带信号"gold 口径与系统粒度错位"的具体实例）。**
+> **含义**：若 D 判 C13-C15 为"机制等价即 hit"，则 v5 判官的跨层归因是**合理**的，R5e 强 claim（12%→100%）的死亡原因不是判官宽松而是**裸基线本来就覆盖了这些机制**（深度悬崖是术语层不是机制层，与 synthesis 探针 NCU grep=0 互证）；若 D 判"必须同层/同术语才 hit"，则 v5 判官存在系统性跨层 FP，需在校准集加 CROSS_LAYER 形态的机械检测（agent 树无该层节点时判官 hit 该层 gold = 自动标可疑）。**两种判读对 R5e claim 的影响不同，D 的判读决定 judge 校准集要不要加第四种形态。**
+> **数据源**：`oood-probe/sm-t0-{bare,r5e}-r{1,2}-pernode-v5.json`（verdicts[].gold_id 按点号深度>=3 提取 L4 层）。
