@@ -21,3 +21,11 @@
 - 典型量级: 大 batch prefill GEMM 的 tensor core utilization 常 50%-80% [待核验]；decode 阶段 GEMV 形状瘦长，TC 利用率常 <20% [待核验]。
 - 可从规格推: h100.json 的 flops_fp16_tflops 给出峰值分母（H100 80GB-SXM 该字段当前为 null [待核验]，需补 NVIDIA 官方 fp16 dense 峰值）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
 - 常见误区: 看 TC 利用率必须配 flop 口径（dense/sparse、fp16/bf16/int8）；不同精度的 TC 利用率不可直接比较。
+
+## L2 Cache Hit Rate (L2 命中率 / L2 cache hit rate / NCU: lts__t_sectors_srcunit_tex_op_read.sum 与 lts__t_sectors_op_read.sum 之比)
+- 定义(大白话): L2 cache hit rate 衡量 L2 缓存读请求里有多少被 L2 接住（hit），而不是穿透到 HBM 显存（miss）。
+- 公式: L2 cache hit rate = L2 命中读 sector 数 / 总读 sector 数（第一性原理: 命中率 = 命中 / (命中+未命中)，NCU 按 sector 粒度计数）。
+- 典型量级: 大模型 decode 的 KV cache 反复读使 L2 命中率常 40%-70% [待核验]；纯流式一次性读（如 prefill 首过）L2 命中率常 <20% [待核验]。
+- 可从规格推: h100.json 无 L2 容量字段 [待核验]（H100 SXM L2 ≈50MB 量级 [待核验]），容量决定可驻留 KV cache 大小，进而决定 L2 命中率上限。
+- 与 HBM SOL 的关系: L2 命中率越高，穿透 HBM 的流量越少，HBM 带宽利用率（HBM SOL）越低——两指标联动解读，不能孤立看。
+- 常见误区: L2 命中率受工作集大小主导，换 batch size / seq len 后不可跨配置比较 L2 命中率。
