@@ -43,3 +43,7 @@
 - **step 3 fail**: 判官 L4 分数 4/6 < 实验版 6/6。根因 = 同族判官"点名不算覆盖"口径对 2 个 L4 叶（SM 占用率/L2 命中率）判 miss, 而这 2 叶在生产臂里实质有对应节点。卡主判据（人工判读 5 概念）PASS, 判官分数为辅。不硬凑 pass, 如实报 fail 在判官分数。
 - 建议（不属本卡范围, 供 D 决策）: ① 补代码级域门控（step 4 保留项）; ② step 3 若需达标, 可人工复核 2 个 miss 叶是否"内容对判官漏"（decomposition.md 已列此为最便宜探针）, 或换异族判官交叉。
 
+## 后续补记（2026-12-03, Lead）
+- **step 4 保留项已解决**: 代码级域门控已补（commit ee75c2fab, 12-03）: 题面层 domain_re 不命中即 early-return + 节点层删 fallback-to-all-L3（cands 空即 return）。静态双 case 测试 0 真实 LLM 调用: case1 气旋题面 0 调用/0 节点, case2 T0 触发 3 次 fake 调用/新增 6 个 L4 节点构造正确, 回执 `r5e-gate-step4b-domain-gate.json` (pass=true)。已知边界: domain_re 含"模型/卡/推理"等宽词, 两级启发式非严格域判定, flag 默认关, 风险可接受。
+- **门禁实质状态更新为 4/4 PASS**（step 3 判官口径 caveat 维持原判: 人工判读 5 概念 5/5 为主判据, 判官 4/6 为辅, 不硬凑; 环外校验已由 12-02 异族盲检补上, r5e-xfamily-blind-check-20261202.md, "translator 非 amplifier" 判决 conf 中→高）。
+
