@@ -27,7 +27,17 @@
 
 **结论**：L1 不能作为 novelty 主张。"长度偏倚"在论文里只能作为**机制解释引用**上述文献，不能说"我们发现"。
 
-## L2 gap 初步判断（待全文深读确认）
+## L2 gap 确认（concept-level 深读完成, 2026-12-03 下午）
+
+**方法**：Lead 拉两篇最接近论文 arXiv HTML 全文落盘本地（sub 无网络），grep L2 distinctive terms + 读核心章节判机制。
+- Stackelberg (2606.23026v1, 301KB/63KB txt)：resource governance as contextual Stackelberg game，controller 承诺 quality target + cost incentive，executor 在 context/prompting/tool 上分配资源。核心实验 = "repaired controller 减少 token 用量、无统计检测到的质量差异"。这是**资源分配优化**（game theory + policy learning），"budget 减少 cost 无 quality 差异"是 allocation 优化的副作用观察，**不是 causal measurement of "what does budget buy"**。
+- autoresearch (2603.24647v5, 364KB/56KB txt)：经典 HPO 算法 vs LLM agent 在固定 compute budget 下调超参。domain = HPO，不是 research agent 研究质量测量。
+
+**distinctive terms grep（两篇全文）**：cost knob / quality knob / volume / truncation / length-immune / coverage score / research agent / research quality **全部 0 hits**。Stackelberg 的 "budget" 25 次/"verbosity" 6 次是通用词非 L2 concept；autoresearch 的 "compute budget" 1 次 context 是 HPO。
+
+**Verdict**：🟡 combination gap，**conf 0.65 → 0.8**。两篇最接近的全文确认"adjacent theme, different mechanism"（非 collision）。**conf 封顶 0.8 不能升"高"**：① arXiv blind spot（under-review 未上 arXiv 论文不可见）② 只深读 2 篇未做完整 citation graph trace ③ 无 OpenReview/ACL Anthology 交叉。投稿前需 rolling re-check + 这三项补齐。
+
+## L2 初步判断（abstract 层, 已被上方 concept-level 深读取代）
 
 最接近的 3 篇（基于 abstract）：
 - **A Stackelberg Framework for Resource-Aware LLM Agents** (2026-06)：有限预算下分配 context/verbosity/tool access —— 是 resource **allocation 优化**，不是"budget 买的是体量还是质量"的**测量发现**。机制不同。
