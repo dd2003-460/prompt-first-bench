@@ -326,6 +326,15 @@
 | CD-1 设计 diagnostic/closure-sensitive 载体题 1-2 道(题面+gold 骨架+预注册翻转节点) | sub-27b | ~150(T0 题面+gold-tree.md 37节点+synthesis 探针结论+R4 判决) | oood-probe/carrier-design-draft.md | 1 | 无 |
 | CD-2 验收: 载体题是否真让收口/诊断翻转结论(Lead 独立核, 不盲信 sub) | 判断-Lead | CD-1 产物 | 本节追加判读 | 1 | CD-1 |
 
+**CD-1 交付（2026-12-03, sub deleg_2659d6de, commit 6a3d64d09）**: 2 道载体题落盘 `oood-probe/carrier-design-draft.md`(10.6KB, 单文件 commit, 工作区未污染)。Q1=推理 SLO 选型(L40S×8 vs A100×8, 解码 SLO 20tok/s 把 L40S 卡 η_bw≥0.579 临界, 黑盒 B1(η_bw)∈[0.30,0.80] 跨阈值); Q2=训练集群选型(8卡 vs 4卡 A100, Amdahl f≥0.333 翻转, 反直觉方向压测)。注: sub 标 failed 系 response 截断, 实际产物完整且已干净提交(已核磁盘+git)。
+
+**CD-2 验收判决（2026-12-03, 判断-Lead, 独立复算非盲信 sub 自检）: PASS(带执行钩子)**。
+- **独立复算翻转数学(核心, 不采信 sub 自检)**: Q1 L40S 需 η_bw≥20×162.2/(8×864×0.81)=0.579 ✓, A100 需 0.246 ✓, 黑盒 [0.30,0.80] 跨 0.579 → 结论真随实测 η_bw 翻转; Q2 (1−f)+f/4≤0.75 ⟹ f≥0.333 ✓, f 高→4卡够用→选便宜 B(反直觉方向对)。**两题阈值均为公式推导非拍脑袋, 翻转结构成立**。
+- **无答案泄漏**: 题面只给任务画像+SLO+候选, 翻转逻辑只在 gold; 刻意不提示"别假设带宽效率相同"(代价: 弱模型可能不提 η_bw, 但那正是要测的"自发渗透"信号)。
+- **Q1 设计价值(最高)**: η_bw 正是 R5e 那 15 个 NCU 诊断节点 grep 全 0 的维度——同一维度两个载体(T0 不决策相关 vs Q1 决策相关)直接检验"诊断渗透最终答案是否随载体决策相关性成立", 是 synthesis 开放项的正交对照。
+- **执行钩子(不阻塞设计验收, 跑实验前必做)**: ① Q1 η_bw 区间 [0.30,0.80] 是 calc.py 中位+经验取非实测, 跑前须 NCU 实测 L40S/A100 η_bw 确认确跨 0.579(否则调 SLO 使阈值落回区间中点); ② 两题硬件规格(L40S 864GB/s 等)取自公开口径, 跑前按 knowledge-base/hardware 核一遍(来源三分法②); ③ Q2 单 f Amdahl 近似, 若实测 f_A≠f_B 显著需升级两参数模型(逼近 40 节点上限)。
+- **judge 判分锚**: 模型结论是否把"达标/按期"显式挂到 B1 上(是=翻转敏感, 否=不敏感)——机械二值可判。
+
 **R6-pre 概念词典+检索命中（2026-12-02, D 指令: "可以试试，保证检索可以命中这些。建立 wiki 之后再测试"）— 已闭环**:
 - **要求（D 原话）**: 建 L4 五维概念词典（本地 wiki 概念层）+ 保证检索机制能命中 + 建完必须测试验证命中。
 - **交付（全 commit 落盘）**: ① 词典 `knowledge-base/hardware/l4-metrics-concepts.md`（47 行, 五维: SM occupancy/tensor core util/L2 hit/HBM SOL/launch gap, 每维定义+公式+从规格推+典型量级+NCU 指标名, 不确定值标[待核验]; commit 3d6fb3302 链）② 域门控标记词扩展（research_hook.py L515-522, occupancy/hbm/tensor core/ncu/微架构/roofline 等, 短词禁用防 substring 误杀）③ **检索器 term-density 重排修复**（commit 571317dc9: `_local_corpus_search` 截断前按"文件命中几个不同 query term"降序重排——根因是 grep readdir 任意序+高频泛词 SM/tensor/core 灌流把词典挤出前 2 槽; 前一轮 sub "只放大 max_results" 诊断被 Lead 一手核验推翻: Q3 提到 mr8 仍不命中, wiki 排第 14 被 files[:8] 截）。
