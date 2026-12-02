@@ -514,7 +514,12 @@ def _probe_network():
 
 GPU_QUERY_MARKERS = ("gpu", "显卡", "rtx", "a100", "h100", "h200", "b200", "b300",
                      "nvidia", "amd", "intel", "显存", "vram", "kv cache",
-                     "tok/s", "tpot", "ttft", "推理服务器")
+                     "tok/s", "tpot", "ttft", "推理服务器",
+                     # R6-pre (2026-12-02): L4 微架构 query 门控扩展——短词禁用（sm/sol/l2 会误杀
+                     # small/solution/无关词），只用 ≥3 字符或带空格的复合 substring。
+                     "occupancy", "hbm", "tensor core", "ncu", "microarchitecture",
+                     "微架构", "launch gap", "l2 hit", "l2 cache", "profiler",
+                     "带宽利用率", "sol%")
 
 
 def _query_is_gpu_related(query):
