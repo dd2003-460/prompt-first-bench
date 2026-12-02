@@ -329,6 +329,7 @@
 - **执行约束**: 27b MTP max_tokens≥32000; 不动生产 graph025.py（R5e 刚固化, 实验臂在实验脚本接线）; webllm 本 run 不启用（sub 无网络, 本地 8/8 命中 fallback 预期不触发）。
 - **产物**: oood-probe/r6-{arm}-r{N}.json + r6-result.md（含预注册判据对照表）。任务卡: scratch/rework-retrieval-taskcard.md（含关键路径: Q2 题面 q2-question.txt / 臂 A 基线 sm-q2-bare-r1*.json / scorer / 检索器）。
 - **背景定性**: GAP-004（gap-registry.yaml, D1-persona-align commit 46dcf459）——"rework 无检索环"= 决定→接线断链（机制 11-03 定过, 11-24 承认 gap, S0 崩溃后明知 degraded 还拿无检索态当基线跑 6 域电池）。R6 若翻转某域判决, 既有结论要重标。
+- **中间判决（2026-12-02 23:15, Lead 核查, 证据 oood-probe/r6-judge-noise-evidence.md, commit 7b9aba3c1）**: run 全完（B/C 各 40 节点）, 记分初值 B=14/24=0.583 / C=19/24=0.792 / A=18/24=0.75 与 23/24=0.958。**但同一份 B 答卷被 judge 双判分摆 16 节点（30/24=1.25 → 14/24=0.583, 30>24 是 scorer 未去重/封顶的伪影）, A 两 rep 摆 5 节点 → 仪器噪声下限 ≥±20pp, 高于预注册 8pp 阈值** → 三臂差异全在噪声带内, **判决 = 测量无效（indeterminate）, 不是"检索无效"的负结果**。修正: ①scorer 加固（covered_nodes 按 gold_id 去重 + min(n, gold_total) 封顶）②judge ≥3 pass 取中位再算臂间 Δ（或等 C13-C16 校准 judge）③之后才可复判 R6。
 
 **R5a-agent 设计规格（2026-11-30 23:58, 判断-Lead; D 二问: 交给专职 agent, 不控制流程只要求目标）**:
 - 核心形态: **目标 + 预算**, 非目标 + 自由。LLM 判不了"什么时候够了", 完全自由 = 死循环/成本失控; 现有状态机的 max_depth/max_rework/低收益停止就是防这个的, 预算边界保留, 流程放开。
