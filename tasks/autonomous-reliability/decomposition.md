@@ -85,6 +85,12 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | [待] | sub-27b |
 | T3 缺口日志+间接真值（缺口后续命中率） | 无 | 缺口日志 | 命中率脚本 | [待] | 判断-Lead |
 | T4 置信度门控阈值 | T1b（基线给数据） | calibration-baseline.json | 门控规则 | [待] | 判断-Lead |
+| T5 Goal Contract 冻结（stage-gate goal JSON 加 invariants+change_policy=explicit_approval，改动需显式审批） | 无 | stage-gate goals/*.json | schema+检查脚本 | [待] | sub-27b |
+| T6 锚点分层扩充（命中锚点+judge-机械不一致锚点进校准集；T2 探针从行为漂移到质量方向可判） | T1a | 双向归因数据(l2-attribution) + 10 run | judge-calibration-set.json v2 | [待] | sub-27b |
+| T7 分解器漂移度量（任务树 Coverage 机械核对：goal 约束清单 vs 任务表行覆盖，每周期算） | T5 | goal JSON + decomposition.md 任务表 | 覆盖率脚本 | [待] | sub-27b |
+| T8 幂等键（派发前查重 Hash(run_id,task_id,action_id)，防重复派发事故复发） | 无 | 派发台账 | 查重脚本 | [待] | sub-27b |
+
+**外部交叉验证（2026-12-02 ChatGPT，conf 0.85 本地操作史印证）**：五平面架构（Goal Integrity/Execution Control/Verification&Drift/Durable State/Resource&Safety）；候选 T9 压缩审计、T10 分层预算熔断、T11 事件溯源对账（高收益高成本，先观察）。全文 `external-crossval-agent-reliability-20261202.md`。
 
 ## 下一步
 - **T2 漂移报警**（进行中，2026-12-02 派发）：脚本 judge_drift_probe.py，探针=12 冻结锚点重判+机械真值比对，基线按 judge prompt sha 版本化（v6 rubric 采纳后需重测 baseline-v6，不是报警）。
