@@ -9,7 +9,7 @@
 ## SM Occupancy (SM占用率 / active warps per SM / NCU: sm__warps_active.avg.pct_of_peak_sustained_active)
 - 定义(大白话): SM occupancy 衡量 SM 装得有多满——当前驻留的 warp 数占 SM 最大可驻留 warp 数的比例。
 - 公式: occupancy = active_warps_per_SM / max_warps_per_SM（第一性原理: warp 是 SM 的调度单位，occupancy = 活跃 warp / 驻留上限）。
-- NCU profiling 指标: sm__warps_active.avg.pct_of_peak_sustained_active 是该 metric 的直接读数；上限 max_warps_per_SM 由每 SM 最大驻留线程数 ÷ 32 推出（H100 ≈64 warps [待核验]）。
+- NCU profiling 指标: sm__warps_active.avg.pct_of_peak_sustained_active 是该 metric 的直接读数；上限 max_warps_per_SM 由每 SM 最大驻留线程数 ÷ 32 推出（H100 = 64 warps/SM，即 2048 线程/SM，Ampere→Hopper 不变；来源: Wikipedia Hopper 架构页，2026-12-02 核验）。
 - 典型量级: compute-bound kernel 的 SM occupancy 目标 50%-90% [待核验]；decode GEMV 是带宽 bound，occupancy 偏低（常 <30%）不一定代表性能差 [待核验]。
 - 可从规格推: h100.json 无 occupancy 直接字段，只能经 SM 数 × 每 SM 最大驻留线程上限间接约束（h100.json 无 SM 数字段 [待核验]）。
 - 常见误区: SM occupancy ≠ 性能；occupancy 过高会挤占寄存器与 L2 cache（register pressure 权衡）[待核验]。
@@ -19,14 +19,14 @@
 - 公式: tensor core utilization = TC 活跃周期数 / 总周期数（第一性原理: 利用率 = 有效工作周期 / 观测窗口总周期，NCU 按 pipe 计数）。
 - 等价口径: tensor core utilization 也可用 TC 实际吞吐 / 峰值 TC 吞吐 表达（fp16 matmul 峰值 = flops_fp16_tflops，见 h100.json 字段）。
 - 典型量级: 大 batch prefill GEMM 的 tensor core utilization 常 50%-80% [待核验]；decode 阶段 GEMV 形状瘦长，TC 利用率常 <20% [待核验]。
-- 可从规格推: tensor core utilization 的分母 = h100.json 的 flops_fp16_tflops（H100 80GB-SXM 该字段当前为 null [待核验]，需补 NVIDIA 官方 fp16 dense 峰值）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
+- 可从规格推: tensor core utilization 的分母 = h100.json 的 flops_fp16_tflops（H100 80GB-SXM 该字段当前为 null；NVIDIA 官网规格表: FP16 Tensor Core = 1979 TFLOPS with sparsity → **dense ≈ 990 TFLOPS**，2026-12-02 核验 nvidia.com/en-us/data-center/h100）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
 - 常见误区: 看 tensor core 利用率必须配 flop 口径（dense/sparse、fp16/bf16/int8）；不同精度的 tensor core 利用率不可直接比较。
 
 ## L2 Cache Hit Rate (L2 命中率 / L2 cache hit rate / NCU: lts__t_sectors_srcunit_tex_op_read.sum 与 lts__t_sectors_op_read.sum 之比)
 - 定义(大白话): L2 cache hit rate 衡量 L2 缓存读请求里有多少被 L2 接住（hit），而不是穿透到 HBM 显存（miss）。
 - 公式: L2 cache hit rate = L2 命中读 sector 数 / 总读 sector 数（第一性原理: 命中率 = 命中 / (命中+未命中)，NCU 按 sector 粒度计数）。
 - 典型量级: 大模型 decode 的 KV cache 反复读使 L2 命中率常 40%-70% [待核验]；纯流式一次性读（如 prefill 首过）L2 命中率常 <20% [待核验]。
-- 可从规格推: h100.json 无 L2 容量字段 [待核验]（H100 SXM L2 ≈50MB 量级 [待核验]），容量决定可驻留 KV cache 大小，进而决定 L2 命中率上限。
+- 可从规格推: h100.json 无 L2 容量字段（H100 SXM L2 = 50MB；来源: NVIDIA Hopper 架构 blog + Wikipedia Hopper 页，2026-12-02 核验），容量决定可驻留 KV cache 大小，进而决定 L2 命中率上限。
 - 与 HBM SOL 的关系: L2 命中率越高，穿透 HBM 的流量越少，HBM 带宽利用率（HBM SOL）越低——两指标联动解读，不能孤立看。
 - 常见误区: L2 命中率受工作集大小主导，换 batch size / seq len 后不可跨配置比较 L2 命中率。
 
