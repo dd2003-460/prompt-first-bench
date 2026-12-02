@@ -412,6 +412,39 @@ def shuffle_numeric_nodes(nodes: List[Dict], seed: int = 42) -> List[Dict]:
     return new_nodes
 
 
+def shuffle_structure(nodes: List[Dict], seed: int = 42) -> List[Dict]:
+    """
+    A3 v2 结构打乱：打乱 parent_ids（结构重配），保留节点 claim 数值不变。
+    实现：收集所有非根节点的 parent_ids 列表，随机打乱后重新分配回这些节点。
+    根节点（level=L1 或无 parent_ids）保持 parent_ids=[]。
+    返回新节点列表（不改原列表）。
+    """
+    rng = random.Random(seed)
+    # 非根节点 = 有 parent_ids 的节点
+    non_root = [nd for nd in nodes if nd.get('parent_ids')]
+    if len(non_root) < 2:
+        return [dict(nd) for nd in nodes]
+    # 收集所有 parent_ids
+    all_pids = []
+    node_pid_map = {}
+    for nd in non_root:
+        pids = list(nd.get('parent_ids') or [])
+        node_pid_map[nd.get('id')] = pids
+        all_pids.extend(pids)
+    rng.shuffle(all_pids)
+    # 重新分配
+    new_nodes = []
+    idx = 0
+    for nd in nodes:
+        new_nd = dict(nd)
+        if nd.get('id') in node_pid_map:
+            reassigned = all_pids[idx:idx + len(node_pid_map[nd.get('id')])]
+            idx += len(reassigned)
+            new_nd['parent_ids'] = reassigned
+        new_nodes.append(new_nd)
+    return new_nodes
+
+
 def _rebuild_claim_with_vals(claim: str, vals: List[Tuple[float, str, str]]) -> str:
     """把 claim 中的数值替换为打乱后的数值（保留单位）。"""
     # 找到 claim 中所有数值 token 的位置，按序替换
@@ -547,34 +580,59 @@ def main():
               f"distinct_QA={g['n_distinct_qa']}")
     print(f"  A1 判据: {'PASS' if a1_pass else 'FAIL'} (≥50%)")
 
-    # 7.5 A3 打乱负对照：数值打乱后 Q_A 应显著下降（Δ ≥ 0.3，配对）
-    print("\n[5] A3 打乱负对照（数值打乱重配后 Q_A 下降 Δ ≥ 0.3，配对，seed=42）")
-    a3_pairs = []
+    # 7.5 A3 打乱负对照
+    # v1（数值打乱）：已判设计缺陷，保留为记录（不删）
+    # v2（结构打乱）：打乱 parent_ids，保留 claim 数值 → 判据
+    print("\n[5] A3 打乱负对照")
+    print("  [5a] A3 v1 数值打乱（设计缺陷记录，保留不删）")
+    a3_v1_pairs = []
     for group, tree_id, root, nodes in all_trees:
         qa_orig = compute_qa(nodes, rule='main')
         if qa_orig['n_judgeable'] < 5:
-            continue  # 分母太小不参与打乱对照
+            continue
         nodes_shuf = shuffle_numeric_nodes(nodes, seed=42)
         qa_shuf = compute_qa(nodes_shuf, rule='main')
         delta = qa_orig['q_a'] - qa_shuf['q_a']
-        a3_pairs.append({'tree_id': tree_id, 'q_a_orig': qa_orig['q_a'],
-                         'q_a_shuf': qa_shuf['q_a'], 'delta': round(delta, 4),
-                         'n_judgeable': qa_orig['n_judgeable']})
-    if a3_pairs:
-        deltas = [p['delta'] for p in a3_pairs]
-        mean_delta = sum(deltas) / len(deltas)
-        n_drop = sum(1 for d in deltas if d > 0)
+        a3_v1_pairs.append({'tree_id': tree_id, 'q_a_orig': qa_orig['q_a'],
+                            'q_a_shuf': qa_shuf['q_a'], 'delta': round(delta, 4),
+                            'n_judgeable': qa_orig['n_judgeable']})
+    if a3_v1_pairs:
+        deltas_v1 = [p['delta'] for p in a3_v1_pairs]
+        mean_delta_v1 = sum(deltas_v1) / len(deltas_v1)
+        n_drop_v1 = sum(1 for d in deltas_v1 if d > 0)
+        print(f"    参与树数={len(a3_v1_pairs)}, 平均 Δ={mean_delta_v1:.3f}, "
+              f"下降树数={n_drop_v1}/{len(a3_v1_pairs)}")
+        print(f"    v1 结论: 设计缺陷（打乱数值破坏同量纲对齐 → flip 反升），保留为记录")
+    else:
+        mean_delta_v1 = 0.0
+
+    print("  [5b] A3 v2 结构打乱（打乱 parent_ids，保留 claim 数值）→ 判据")
+    a3_v2_pairs = []
+    for group, tree_id, root, nodes in all_trees:
+        qa_orig = compute_qa(nodes, rule='main')
+        if qa_orig['n_judgeable'] < 5:
+            continue
+        nodes_shuf = shuffle_structure(nodes, seed=42)
+        qa_shuf = compute_qa(nodes_shuf, rule='main')
+        delta = qa_orig['q_a'] - qa_shuf['q_a']
+        a3_v2_pairs.append({'tree_id': tree_id, 'q_a_orig': qa_orig['q_a'],
+                            'q_a_shuf': qa_shuf['q_a'], 'delta': round(delta, 4),
+                            'n_judgeable': qa_orig['n_judgeable']})
+    if a3_v2_pairs:
+        deltas_v2 = [p['delta'] for p in a3_v2_pairs]
+        mean_delta = sum(deltas_v2) / len(deltas_v2)
+        n_drop = sum(1 for d in deltas_v2 if d > 0)
         a3_pass = mean_delta >= 0.3
-        print(f"  参与树数={len(a3_pairs)}, 平均 Δ={mean_delta:.3f}, "
-              f"下降树数={n_drop}/{len(a3_pairs)}")
-        print(f"  A3 判据: {'PASS' if a3_pass else 'FAIL'} (平均 Δ ≥ 0.3)")
-        for p in sorted(a3_pairs, key=lambda x: x['delta'])[:5]:
-            print(f"    {p['tree_id'][:34]:34s} orig={p['q_a_orig']:.3f} "
+        print(f"    参与树数={len(a3_v2_pairs)}, 平均 Δ={mean_delta:.3f}, "
+              f"下降树数={n_drop}/{len(a3_v2_pairs)}")
+        print(f"    A3 v2 判据: {'PASS' if a3_pass else 'FAIL'} (平均 Δ ≥ 0.3)")
+        for p in sorted(a3_v2_pairs, key=lambda x: x['delta'])[:5]:
+            print(f"      {p['tree_id'][:34]:34s} orig={p['q_a_orig']:.3f} "
                   f"shuf={p['q_a_shuf']:.3f} Δ={p['delta']:.3f}")
     else:
         a3_pass = False
         mean_delta = 0.0
-        print("  ✗ 无足够分母的树参与打乱对照")
+        print("    ✗ 无足够分母的树参与结构打乱对照")
 
     # 7.6 A5 规则敏感性：主规则 vs 替代规则 Spearman ρ ≥ 0.7
     print("\n[6] A5 规则敏感性（主规则 vs 替代规则 Spearman ρ ≥ 0.7）")
@@ -591,16 +649,18 @@ def main():
     print(f"  A5 判据: {'PASS（规则不敏感）' if a5_pass else 'FAIL（规则敏感，Q_A 降级）'} (ρ ≥ 0.7)")
 
     # 7.7 B1 辅助轴 sanity：Q_B 与 Q_A 相关 ρ ∈ [0.3, 0.9]
-    print("\n[7] B1 辅助轴 sanity（Q_B 与 Q_A Spearman ρ ∈ [0.3, 0.9]）")
+    # Lead 批 2 裁决：方向假设错误（实测负相关），B 轴降级为描述性统计
+    print("\n[7] B1 辅助轴 sanity（Q_B 与 Q_A Spearman ρ）")
     b1_xs, b1_ys = [], []
     for ts in tree_scores:
         if not ts['insufficient']:
             b1_xs.append(ts['q_a'])
             b1_ys.append(ts['q_b'])
     b1_rho = spearman(b1_xs, b1_ys) if len(b1_xs) >= 3 else None
-    b1_pass = (b1_rho is not None) and (0.3 <= b1_rho <= 0.9)
+    # Lead 裁决：B 轴降级为描述性统计（不参与判据），只报告 ρ
+    b1_pass = None  # 不再判 PASS/FAIL，降级为描述性
     print(f"  参与树数={len(b1_xs)}, Spearman ρ={b1_rho if b1_rho is None else round(b1_rho, 4)}")
-    print(f"  B1 判据: {'PASS' if b1_pass else ('FAIL（ρ<0.3, B 无信息删除）' if (b1_rho is not None and b1_rho < 0.3) else 'FAIL')}")
+    print(f"  B1 裁决: 方向假设错误（预注册假设正相关 [0.3,0.9]，实测负相关），B 轴降级为描述性统计")
 
     # 7.8 A2 judge 双分（见 batch2-judge-dual.py 驱动，此处读结果）
     print("\n[8] A2 一致性（Q_A 与 judge 树级分 Spearman ρ ≥ 0.4，n ≥ 10）")
@@ -627,11 +687,23 @@ def main():
         'a1': {'pass': a1_pass, 'rate': round(a1_rate, 4),
                'n_groups': n_groups, 'n_var_gt0': n_var_gt0,
                'groups': {str(k): v for k, v in a1_groups.items()}},
-        'a3': {'pass': a3_pass, 'mean_delta': round(mean_delta, 4),
-               'n_trees': len(a3_pairs), 'pairs': a3_pairs},
+        'a3': {
+            'v1_numeric_shuffle': {
+                'note': '设计缺陷记录（打乱数值破坏同量纲对齐 → flip 反升），保留不删',
+                'mean_delta': round(mean_delta_v1, 4),
+                'n_trees': len(a3_v1_pairs), 'pairs': a3_v1_pairs,
+            },
+            'v2_structure_shuffle': {
+                'note': '打乱 parent_ids 保留 claim 数值 → 判据',
+                'pass': a3_pass,
+                'mean_delta': round(mean_delta, 4),
+                'n_trees': len(a3_v2_pairs), 'pairs': a3_v2_pairs,
+            },
+        },
         'a5': {'pass': a5_pass, 'spearman_rho': a5_rho, 'n_trees': len(a5_xs),
                'trees': a5_trees},
-        'b1': {'pass': b1_pass, 'spearman_rho': b1_rho, 'n_trees': len(b1_xs)},
+        'b1': {'pass': b1_pass, 'spearman_rho': b1_rho, 'n_trees': len(b1_xs),
+               'note': 'Lead 批 2 裁决：方向假设错误（实测负相关），B 轴降级为描述性统计'},
         'a2': a2_result,
         'caliber': {
             't53b_source': 'runs_sm_matched（排除 runs/ gpu_formula_r06/r09/r10）',
@@ -651,9 +723,10 @@ def main():
     print("=" * 60)
     print(f"  A4 解析器锚点: {'PASS' if anchors_pass else 'FAIL'}")
     print(f"  A1 区分度:     {'PASS' if a1_pass else 'FAIL'} (占比 {a1_rate:.1%})")
-    print(f"  A3 打乱负对照: {'PASS' if a3_pass else 'FAIL'} (平均 Δ {mean_delta:.3f})")
-    print(f"  A5 规则敏感性: {'PASS' if a5_pass else 'FAIL'} (ρ {a5_rho if a5_rho is None else round(a5_rho,4)})")
-    print(f"  B1 辅助轴:     {'PASS' if b1_pass else 'FAIL'} (ρ {b1_rho if b1_rho is None else round(b1_rho,4)})")
+    print(f"  A3 v1 数值打乱:  设计缺陷记录 (平均 Δ {mean_delta_v1:.3f})")
+    print(f"  A3 v2 结构打乱:  {'PASS' if a3_pass else 'FAIL'} (平均 Δ {mean_delta:.3f})")
+    print(f"  A5 规则敏感性:   {'PASS' if a5_pass else 'FAIL'} (ρ {a5_rho if a5_rho is None else round(a5_rho,4)})")
+    print(f"  B1 辅助轴:       描述性统计 (ρ {b1_rho if b1_rho is None else round(b1_rho,4)}, 降级)")
     print(f"  A2 一致性:     {'PASS' if a2_pass else 'FAIL'} (ρ {a2_rho if a2_rho is None else round(a2_rho,4)}, n {a2_n})")
     return result
 

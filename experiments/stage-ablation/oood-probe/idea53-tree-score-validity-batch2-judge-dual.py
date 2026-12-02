@@ -91,6 +91,12 @@ def get_qid(run_fp: str) -> str:
     return 't0'  # 默认
 
 
+# 域匹配约束（Lead 批 2 裁决）：
+# a2-d4 族（4 run）+ q17 族（3 run）的 L1 claim 属物理/热传导域，非 inference-infra 域
+# → judge coverage=0（gold 不匹配，正确行为）→ 剔除
+NON_INFRA_QIDS = {'a2-d4', 'q17'}
+
+
 def main():
     print("=" * 60)
     print("批 2 A2 judge 双分驱动（20 run × 2 重判）")
@@ -103,17 +109,28 @@ def main():
     print(f"\n[1] 候选 run 数: {len(run_files)}")
 
     # 2. 每个 run 算 Q_A（分母 ≥5 才进 A2 样本）
+    # 域匹配约束（Lead 批 2 裁决）：剔除非 inference-infra 域 run（a2-d4 + q17 族）
     samples = []
+    excluded = []
     for f in run_files:
         d = json.load(open(f))
         ns = d.get('nodes', [])
         qa = compute_qa(ns, rule='main')
         if qa['n_judgeable'] < 5:
             continue
+        qid = get_qid(f)
+        if qid in NON_INFRA_QIDS:
+            excluded.append({'run': os.path.basename(f), 'qid': qid,
+                             'reason': '非 inference-infra 域（L1 claim 属物理/热传导域）'})
+            continue
         samples.append({'run': os.path.basename(f), 'path': f,
-                        'qid': get_qid(f), 'q_a': qa['q_a'],
+                        'qid': qid, 'q_a': qa['q_a'],
                         'n_judgeable': qa['n_judgeable']})
-    print(f"[2] A2 样本（Q_A 分母 ≥5）: {len(samples)} run")
+    print(f"[2] A2 样本（Q_A 分母 ≥5 + 域匹配）: {len(samples)} run")
+    if excluded:
+        print(f"    剔除 {len(excluded)} 个非 inference-infra 域 run:")
+        for e in excluded:
+            print(f"      {e['run']} ({e['qid']}): {e['reason']}")
     for s in samples:
         print(f"    {s['run']:30s} qid={s['qid']:6s} Q_A={s['q_a']:.3f} "
               f"(分母 {s['n_judgeable']})")
@@ -180,8 +197,9 @@ def main():
         'edge_band': edge_band,
         'stratified': stratified,
         'rows': rows,
+        'excluded': excluded,
         'judge': 'qwen3.8-27b-mtp temp=0（同族判官，置信度封顶中）',
-        'caliber': '逐节点聚合，goldcov coverage 字段，node 级 2 次重判取均值',
+        'caliber': '逐节点聚合，goldcov coverage 字段，node 级 2 次重判取均值 + 域匹配约束（剔除非 inference-infra 域 run）',
         'judged_at': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
     }
     out_path = BASE / 'idea53-tree-score-validity-batch2-a2.json'
