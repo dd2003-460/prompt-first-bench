@@ -13,14 +13,19 @@ Hermes cron 每 5 分钟唤醒一个全新 agent session → 读 stage-gate 状�
    → 得到：哪些 goal 在哪个 stage，current_index 是多少
 
 2. 判优先级（USER.md 权重：对齐0.6 / 效率 / 数学 / 拓展）：
-   a. 有 goal 卡在 06-find-next-goal？
+   a. 有 runner down？（RUNNERS.json 探活）
+      - 产物已齐 → 收尸：核验产物真实性（存在+非空+可被 analyze 读）→ 跑 analyze/记分
+        → 更新 stage-gate current_index/context → 从 RUNNERS 移除 → commit
+      - 产物不全（崩在半路）→ 自愈：setsid nohup 重启同一脚本（幂等，已完成的 skip）
+        → 新 PID 写回 RUNNERS → 结束本次等下次
+   b. 有 goal 卡在 06-find-next-goal？
       → 执行 1-loop 01 分解：读目标 + 偏好 → 拆子任务 → 排序 → create 新 goal
-   b. 有 goal 在进行中（01-05）？
+   c. 有 goal 在进行中（01-05）且无在跑 runner？
       → 推进当前 stage：按该 stage JSON 的 reminder 执行下一步
-        （派 sub / 检查结果 / 过 gate / stage_advance）
-   c. 全部 goal 完成或无活跃 goal？
+        （长任务 setsid nohup 起+PID 注册 / 短任务直接做完 / 过 gate / stage_advance）
+   d. 全部 goal 完成或无活跃 goal？
       → 从 stage-gate 06 的判据里选下一个最高产投比目标
-   d. 无事可做？
+   e. 无事可做？
       → 写一行 "idle" 到 log，结束
 
 3. 写回：
@@ -36,7 +41,7 @@ Hermes cron 每 5 分钟唤醒一个全新 agent session → 读 stage-gate 状�
 - **状态全在磁盘**：stage-gate JSON 是唯一真相源。session 崩了/断了/压缩了，下一次唤醒从磁盘恢复，不丢状态。
 - **fail-open**：任何一步出错 → 写 error 到 log.jsonl → 结束本次唤醒 → 下次重试。不阻塞整个循环。
 - **不重复劳动**：唤醒后先检查上次 log 的时间戳和动作，如果上次刚做过同一件事且没新输入 → idle 跳过。
-- **sub 在跑时不抢**：如果 stage 状态显示有 sub 在跑（PID 活着）→ 只检查进度，不派新 sub，idle 等下次。
+- **runner 在跑时不抢**：如果 RUNNERS.json 里有活着的 runner → 只探活不干预，idle 等下次。
 
 ## 实现方式
 
@@ -69,7 +74,8 @@ cron 配置：
 1. cron 连续 3 次唤醒，每次都做了不同的有效动作（不是 idle）
 2. 杀掉 session 后下一次唤醒能从磁盘恢复继续
 3. 无活跃 goal 时正确进入 idle 而不是乱做
-4. 有 sub 在跑时不重复派 sub
+4. 有 runner 在跑时不重复起同一 runner（探活确认）
+5. runner 崩在半路时自愈重启（幂等 skip 已完成部分）
 
 ## 不做的事
 
