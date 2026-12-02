@@ -99,9 +99,9 @@
 | M3 cascade 设计（最优切分）✅ 完 | M1+环外校验 | feature-coverage.json + ring-check-m1.md | cascade-strategy.md | feeff40fb+ | 判断-Lead |
 | M4 排除/归约清单 ✅ 完 | M1+M3 | feature-coverage.json + ring-check-m1.md | exclusion-list.md | 同上 | 判断-Lead |
 | M5 gold 改写建议（C 类 → B/A）✅ 完 | M1 | feature-coverage.json (C 类 residual) | gold-rewrite.md | 同上 | 判断-Lead |
-| judge rubric v6 全量重判 ⏳ 在跑（追加"定量锚一致性"条款；探针验证追加式>替换式） | 双向归因(任务6) | oood-probe 10 run + v5 判定 + l2-attribution 节点类别 | rubric-v6/*.json + rejudge_rubric_v6.py | de34eb3c9 | bash-batch（PID 94304） |
+| judge rubric v6 全量重判 ✅ 完 12-02 (b7106ec70; 追加"定量锚一致性"条款) | 双向归因(任务6) | oood-probe 10 run + v5 判定 + l2-attribution 节点类别 | rubric-v6/*.json + rejudge_rubric_v6.py | b7106ec70 | bash-batch |
 | judge 解码噪声底测量 ✅ 完（10 样本×3 重判；temperature=0 下 20% flaky，2/10 均 2:1 分裂且多数票与 v5 原判定相反；抖动集中于"部分在场"类语义模糊节点 N-1.3.1/N-0 → 与"形式约束稳定/存在约束不稳"框架吻合） | v6 重判 | v5 判定采样 + 8787 | judge-noise-floor.json | f563d0d11 | sub-27b（deleg_dea72ace） |
-| v6 vs v5 翻转矩阵分析（按 L2 类别翻转率 + 反向 22 保持率 + 噪声底校正） | 上两项 | rubric-v6/*.json + v5 + noise-floor | rubric-v6-analysis.json/.md + analyze_rubric_v6.py | de34eb3c9 | 脚本-Lead |
+| v6 vs v5 翻转矩阵分析 ✅ 完 12-02 (b7106ec70; judge_error 翻转 69%/rule_narrow 0% 误伤/反向 22 条 0/22 保持; 总覆盖率 66%→48% 待 T1 锚定) | 上两项 | rubric-v6/*.json + v5 + noise-floor | rubric-v6-analysis.json/.md + analyze_rubric_v6.py | b7106ec70 | 脚本-Lead |
 
 ## M1 实测结果（v2，2026-12-02）
 - 机械天花板 419/440 = 95.2%（对 literal 锚点宽度稳健 ±2pp）；per-class 可判定 literal 410 / numeric 40 / symbolic 20 / arithmetic 0 / structural 0（后两者 = 本 bed 盲区非反证）。
@@ -116,7 +116,7 @@ M1 ✅（v2 修 numeric 千分位 bug + 核验 15/15）、M2 ✅（feature-algeb
 1. ~~**L2 全量分歧归因**~~ [✅ 已完成 2026-12-02：l2-attribution.md，89 条全量实测三分类 17/39/33（规则太窄/judge真错/部分在场），原二分 30/59 漏掉"部分在场"整类；judge 校准信号集 39+33 条已产出给 autonomous-reliability。ego-browser ChatGPT 16 节点单源 + 双源 3 节点]
 2. ~~**L1 扩规则**~~ [✅ 已完成 2026-12-02 v3：4 节点加 10 条 any_of（N-1.1.2/N-5/N-3.2.9.2/N-3.1.3），每条 grep 验证 + evidence_run 标注，只加不减。吸收 19 条 JH/MM（89→70），机械 hit 214→233。天花板不变 419/440=95.2%（扩规则只把 miss→hit，在 decidable 内部）]
 3. ~~**"关键数值在场"第二道门**~~ [✅ 已完成 2026-12-02 v3：base==hit 且纯靠非定量 literal 达成（无关键数值锚在场）→ 降级 partial。只动 hit 不动 miss。实测降级 6 条（全 N-3.1，缺 40% 锚），judge 原判 hit 3 / miss 3，有效性 50%]
-4. **M5 改写进 gold**：①档 numeric 锚 + ②档 literal 补全 + ③档重分级，改 gold tree.md（标 SHARED）→ 重跑 M1 测天花板抬升。（注：v3 的 ABC 修订是判据重分级，非 gold 改写；本项是真正改 tree.md 并复跑，仍开放）
+4. ~~**M5 改写进 gold**~~ [⚠️ 受控测量先行 2026-12-02，m5-landed-measure.json：改 tree.md 前按 TASK-m5-landed.md 做 decisive vs non-decisive 锚受控实验。**主变体（锚无 context，按任务书字面）天花板 95.2%→95.2% 不动**——锚值 2 在全部 6 条 N-3.2.8.2 输出里被无关语境（'2 bytes'）误命中，锚恒在场，无区分力。敏感性探针（锚加算术强度语境）：天花板 95.2%→96.6%（+1.4pp，6 条 inconc 全转 miss），但这 6 条全是"说了机制没报数字"的压缩型回答（5/6 judge 原判 hit）→ 真信号与压缩惩罚在该节点不可分离。**结论：机械收益完全取决于锚是否带语境；不带=0，带=+6/440 但全数落在压缩惩罚候选上。改 tree.md 前必须先解决"锚语境化"设计，否则 M5 落文=把压缩惩罚写进 gold。**]
 5. ~~**M2 反哺**~~ [✅ 已完成：feature-algebra.md 第 115 行"反向判别特征（M5 回写）"已补进代数定义（literal 禁止模式 + numeric 排除区间，谓词单极性→双极性，不增新类）]
 6. ~~**反向 22 条 L2 归因**~~ [✅ 已完成 2026-12-02：reverse-22-detail.json（明细复算，22 条全 judge=miss 独立对照原始数据核验）+ reverse-22-attribution.md（Lead 逐条复判：22 条全 mech FP，judge FN=0——修正 sub 初判的 18/1/3；judge reason 全部具体扎实，未走 ChatGPT，方法决策已记录）。**双向合并结论**：judge 命中判据=方向/概念一致性，缺"gold 定量值/结构在场"闸；正向 89 偏松 + 反向 22 偏严但正确。新发现：机械层 literal 也系统性偏松（94 snippet 42 个≤4字符），与 judge 偏松镜像，改进方向=literal 加机制/数值锚约束]
 7. ~~**A/B/C 判据修订**~~ [✅ 已完成 2026-12-02 v3：residual 只计"缺席时不可判"部分。C 类 11→4（②档 3 节点 + ③档 4 节点升 B，①档 4 节点保留窄因果核）。A 9 不变，B 24→31]
