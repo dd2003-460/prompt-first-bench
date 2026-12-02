@@ -29,3 +29,11 @@
 - 可从规格推: h100.json 无 L2 容量字段 [待核验]（H100 SXM L2 ≈50MB 量级 [待核验]），容量决定可驻留 KV cache 大小，进而决定 L2 命中率上限。
 - 与 HBM SOL 的关系: L2 命中率越高，穿透 HBM 的流量越少，HBM 带宽利用率（HBM SOL）越低——两指标联动解读，不能孤立看。
 - 常见误区: L2 命中率受工作集大小主导，换 batch size / seq len 后不可跨配置比较 L2 命中率。
+
+## HBM SOL (HBM 带宽利用率 / bandwidth utilization / SOL = Speed Of Light / NCU: dram__throughput.avg.pct_of_peak_sustained_elapsed)
+- 定义(大白话): HBM SOL 即 HBM 带宽利用率——实际显存读写流量占 HBM 峰值带宽的比例，SOL (Speed Of Light) 指离峰值还有多远。
+- 公式: HBM 带宽利用率 = 实际 HBM 流量 (GB/s) / mem_bw_tbps（第一性原理: 利用率 = 实际吞吐 / 峰值吞吐；H100 80GB-SXM 分母 = 3.35 TB/s，见 h100.json mem_bw_tbps）。
+- 典型量级: decode 场景（GEMV + KV 读为主）HBM 带宽利用率常 30%-60% [待核验]；prefill 大 GEMM 是 compute bound，HBM SOL 常 <30% [待核验]。
+- Roofline 判据: 算术强度 (FLOP/byte) 低于 roofline 拐点 = mem_bw_tbps/flops_fp16_tflops 时，kernel 是 memory bound，HBM SOL 是首要瓶颈指标。
+- 可从规格推: h100.json 的 mem_bw_tbps 与 mem_gb（HBM 容量约束 KV cache 上限）联合决定 decode 的 HBM 带宽利用率天花板。
+- 常见误区: HBM SOL 高 ≠ 性能好（可能只是流量大）；要结合 tok/s 与 TPOT 一起读。
