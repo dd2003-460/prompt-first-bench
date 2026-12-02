@@ -37,3 +37,11 @@
 - Roofline 判据: 算术强度 (FLOP/byte) 低于 roofline 拐点 = mem_bw_tbps/flops_fp16_tflops 时，kernel 是 memory bound，HBM SOL 是首要瓶颈指标。
 - 可从规格推: h100.json 的 mem_bw_tbps 与 mem_gb（HBM 容量约束 KV cache 上限）联合决定 decode 的 HBM 带宽利用率天花板。
 - 常见误区: HBM SOL 高 ≠ 性能好（可能只是流量大）；要结合 tok/s 与 TPOT 一起读。
+
+## Kernel Launch Gap (kernel 启动间隙 / launch overhead / GPU idle gap between kernels)
+- 定义(大白话): kernel launch gap 是相邻两个 kernel 之间的 GPU 空隙——CPU 下发 kernel 到 GPU 真正开始执行之间的空闲时间，是纯开销。
+- 公式: launch gap = Σ(相邻 kernel 间隔) / 总 kernel 数（第一性原理: 空隙 = 时间线上 kernel 外的空闲段，profiler timeline 直接可读）。
+- 典型量级: 单次 kernel launch 开销常 2-10 μs 量级 [待核验]；小 kernel 密集的场景（如 attention 逐层多小 kernel）launch gap 占总时长常 10%-30% [待核验]，此时 CUDA graph 是标准解法。
+- 与 SM occupancy 的关系: launch gap 期间 SM occupancy = 0，timeline 上表现为 occupancy 周期性跌零，是 profiler 识别 launch-bound 的特征签名。
+- 可从规格推: launch 开销与 h100.json 规格字段弱相关（主要是 CPU→GPU 命令通路延迟），h100.json 无对应字段 [待核验]；PCIe vs NVLink 拓扑影响多卡 launch 同步 [待核验]。
+- 常见误区: 大 kernel（>1ms）场景 launch gap 占比极低，优化 launch 无收益——先看 kernel 时长分布再决定。
