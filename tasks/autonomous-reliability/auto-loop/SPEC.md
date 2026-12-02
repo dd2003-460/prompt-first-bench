@@ -4,7 +4,17 @@
 
 ## 架构（一句话）
 
-Hermes cron 每 5 分钟唤醒一个全新 agent session → 读 stage-gate 状态 → 执行一个原子动作 → 写回状态 → 结束。
+Hermes cron 每 5 分钟跑一次 monitor 脚本（零 LLM），指纹不变则跳过，变了才唤醒 agent session。
+
+**monitor 指纹四分量**（`~/.hermes/scripts/auto_loop_monitor.py`）：
+1. 活跃 goal 列表（goal_id:idxN）——stage 推进/新 goal 时变
+2. runner 死活（kill -0 RUNNERS.json 里的 PID）——进程死时变
+3. runner 进度（expect_glob 匹配文件数）——每完成一个 run 时变
+4. 心跳桶（epoch//1800，30 分钟一变）——兜底"活着但卡死"的 runner（不产出文件也不退出，1-3 都看不到，靠心跳强制醒来检查）
+
+**RUNNERS.json 字段**：`{id: {pid, desc, started, expected, goal, expect_glob, on_complete}}`
+- `expect_glob`：产物文件 glob，monitor 数文件数当进度
+- `on_complete`：收尸时要跑的 analyze/记分命令
 
 ## 每次唤醒的动作（原子，只做一件）
 
