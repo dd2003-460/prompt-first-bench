@@ -181,7 +181,17 @@ def score(run_fp, preset, out_fp, gold_override=None, landmarks_override=None,
     obj = parse_judge_json(text)
 
     covered = obj.get("covered_nodes") or []
-    n_covered = len(covered)
+    # 加固: judge 可能返回重复 gold_id（R6 B r1 首判 30 条仅 9 个唯一 gold_id → 30/24=1.25 伪影）
+    # ① 按 gold_id 去重（保留每个 gold_id 第一条）② n_covered 封顶 gold_total，保证 coverage ≤ 1.0
+    n_covered_raw = len(covered)
+    seen = set(); deduped = []
+    for c in covered:
+        gid = c.get("gold_id")
+        if gid in seen: continue
+        seen.add(gid); deduped.append(c)
+    covered = deduped
+    n_covered = min(len(covered), gold_total)
+    n_covered_dup_removed = n_covered_raw - len(covered)
     coverage = round(n_covered / gold_total, 4)
     lm = obj.get("landmarks") or {}
     lm_covered = sum(1 for v in lm.values() if v is True)
@@ -201,6 +211,8 @@ def score(run_fp, preset, out_fp, gold_override=None, landmarks_override=None,
         "covered_nodes": covered,
         "coverage": coverage,
         "coverage_n": n_covered,
+        "n_covered_raw": n_covered_raw,
+        "n_covered_dup_removed": n_covered_dup_removed,
         "coverage_estimate_from_judge": obj.get("coverage"),
         "landmarks": {name: (lm.get(name) is True) for name in landmarks},
         "landmarks_covered": lm_covered,
