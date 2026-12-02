@@ -306,3 +306,15 @@ research-agi-budget（D 硬件条件下，预算控制 AI 在 Pareto 边界上�
 - **catchup 链结构核验 + 记忆纠正（2026-11-25 16:14, subagent · 5h 关键路径唯一未碰环节）**：通读 vllm-catchup.sh 实际 69 行，纠正此前凭记忆的两处不准确（来源③→①）：①**第 5 步不是"post armc-prime-post"**（此前记忆错），实际是 **VERIFY 块**（L58-68 产物级新鲜度：mtime > 启动时间戳 → FRESH/STALE/MISSING），查 3 产物 = C1 synth.json / C3 gptr summary.json / C4 adjudicated.json；②**链是容错的**（`set -uo pipefail` 无 `-e`）→ C1/C2/C3/C4 任一步 rc≠0 **不中断链**，rc 记 log 继续跑，靠 VERIFY 抓产物 STALE/MISSING。**验收标准因此明确**：不能只看 CATCHUP-DONE 标记，要查 4 条 `Cx ... rc=` 行 + VERIFY 的 3 行 FRESH（C1/C3/C4 产物新鲜）。**C2 无落盘产物是设计非缺口**：l4-disambig-judge.py 全文 0 行文件写入、出口 print（判读 JSON 由 L42 `>> "$LOG"` 捕获进 catchup log）→ VERIFY 不查 C2 合理，C2 验收 = 看 log 里判读输出（A/B/C/D 结论）。另注：C4 docstring L7 说输出 `...-gpu-adjudicated.json` 但实际 OUT=L14 `...-all-adjudicated.json`（docstring 过时，VERIFY 查 all 版=正确）。至此 catchup 链 5 步（C1-C4 + VERIFY）结构 + 容错语义 + 验收标准全核验。
 - **P-A 间接观察口径风险（2026-11-25 16:12 提出 → 16:20 实证修正, subagent · 解读注记非改脚本）**：读 `event_modes()`（L81-93 按 mode 字段分桶）+ 用真实 runs json 核验。**主判别不可测（确认）**：P-A 主判别读 `value_mismatch` mode 桶，但两臂该桶皆 `None`（VM 类事件 baseline 路由到 `angle`、Fix-A 后路由到 `directed`，从不用 `value_mismatch` 作 mode 值）→ `testable:false` 恒成立，与 prereg 效度注记 + happy path 冒烟一致。**间接观察修正（16:20，fixA r2 落盘后）**：原假设"angle_fixA 被 VM 事件迁移到 directed 而压低（口径污染）"**被数据推翻**——实测 angle 计数 fixA r1=r2=**80 稳定**（baseline 50/77/66），directed 为**叠加新增**（r1=4/r2=5，baseline 全 0），非从 angle 迁移而来。故间接观察的 angle 对比**未被污染**，反而干净地显示 Fix-A 在不蚕食 angle 路径的前提下**新增了 directed 修复路径**（directed>0 即正向机制信号，n=2 可复现）。**核心判别仍以节点级修复率（b vs a，`node_repair` L72-78）为准**（不受 mode 路由影响）；angle 间接观察可读但 n=2 仅 suggestive。另注：`load_arm_runs` glob 是嵌套路径 `arms/{arm}/{arm}-r*.json`（L44），与真实落盘布局一致，文件发现逻辑正确（早期探针误用扁平路径致空结果，已纠正）。
 
+## 主线状态总览 + 战略拐点（2026-12-03 · 判断-Lead · General 检查触发）
+
+**①-⑦ 子项状态（一手核实 line 264-273）**：① matched 批 ✅ / ② T-PR-17 ✅ / ③ merge 消融 ✅ / ④ 预算扫描 ✅ / ④b 测量仪器 ✅结案 / ⑤ AGI 题面+gold ✅(12-02 冻结) / ⑥ 思考触发 ✅ / ⑦ E-SYNTH ✅。**主线七个子项全部收口。**
+
+**OOD 前沿（子项⑦ 延伸 R5 系列）**：R5a 负结果 / R5c 被 R5e 取代 / R5e 强 claim 三重证据否（降级弱 claim）/ R5b 载体题 12-03 D 判漂移作废入队 IDEA-INDEX #59 / R6 检索对照 12-03 不立项 / 6 域电池 11-30 STOP / Q2/Q3 结案。**前沿已立项未跑实验已清空（sub deleg_d9308a39 核验 + Lead 独立复核 ①-⑦ 状态表）。**
+
+**战略拐点**：主线执行阶段完成——无未跑子项、无干净 top-1。已有可发表 claim：④b"预算买体量不买质量，coverage 轴本 harness 不可测（长度-分数耦合，机制级）"+ ⑦"预算=成本旋钮非质量旋钮 / 饱和点是域属性 / 推荐工作点 budget=300"+ OOD"域味该删 / 核 general / config 层净值负"+ 收口层缺口画像"能列因子、偶能组标量、不能收黑盒、不筛约束"。**下一步 = 收口成论文以检验是否达 D 2026-11-23 定的"顶会里程碑"，而非再开能力实验**（能力实验均卡在"载体题未构造+性价比未判"前置，且 D 12-03 判过漂移）。
+
+**directive_source**：③Lead 推导层（从 D 2026-11-22 goal + 2026-11-23 里程碑指令推出，D 未明确批准"收口成论文"这个动作）。硬约束：诚实标注这是推导非 D 指令；D 质疑时重审推导链。D 可随时纠正（若 D 想再跑某能力实验，本决策作废）。
+
+**收口成论文第一步（低风险，零 LLM 算力）**：claim 盘点——把 ①-⑦ 所有已落盘 claim 汇总成表（claim + 证据 commit + 强度评级 + 是否到顶会门槛）。
+
