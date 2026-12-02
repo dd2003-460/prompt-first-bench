@@ -83,6 +83,7 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T1d judge 机械判定层四维基线（合成探针 10/10、自洽性 185 薄证据、跨 run 25 中间态、重判 0 漂移） | 无 | 10 run + pernode-v5 + gold | mechanical-baseline.md + judge-mechanical-checks.json | 3559d9632+d50fa9e17 ✅ | sub-27b |
 | T1e L2 异族 battle 独立判定（9 条语义残余，三源一致 5/9，C1/C6 坐实 judge 偏松） | T1a | candidates + battle 通道 | crossfamily-baseline.md + crossfamily-battle-check.json | 501fa16ca ✅ | arena+ego |
 | T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | d650134ba ✅ | sub-27b |
+| T2b 漂移报警统计升级（Lee-Lab 2511.21140 诊断试验校正：theta=(p+q0-1)/(q0+q1-1)+双源 CI，报警判据从"翻转计数>3"改为"校正后 theta CI 下界跌破基线"；q0/q1 从 12 锚点 T1b 基线重算，p 从 V6 flip 分析取；保留 Hamming 作诊断量） | T2+T1b | judge-noise-floor.json + V6 flip 分析 + Lee-Lab calibration.py 两函数 | judge_drift_probe.py 加校正层+回执 | [待] | sub-27b |
 | T3 缺口日志+间接真值（缺口后续命中率） | 无 | 缺口日志 | 命中率脚本 | [待] | 判断-Lead |
 | T4 置信度门控阈值 | T1b（基线给数据） | calibration-baseline.json | 门控规则 | [待] | 判断-Lead |
 | T5 Goal Contract 冻结（stage-gate goal JSON 加 invariants+change_policy=explicit_approval，改动需显式审批） | 无 | stage-gate goals/*.json | schema+检查脚本 | [待] | sub-27b |
