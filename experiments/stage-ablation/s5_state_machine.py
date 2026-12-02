@@ -851,7 +851,7 @@ class DecompStateMachine:
                 node.evidence = f"[rework-angle r{node.rework_count}] {evidence}"
                 node.corrected_claim = corrected or node.claim
                 print(f"  [SM] rework-angle {node.id}: verified via '{q[:40]}'", flush=True)
-            return True
+                return True
         return False
 
     def _rework_contradiction(self):
@@ -1528,11 +1528,6 @@ class DecompStateMachine:
             # 度量：contradiction_rate + fix_success_rate（定向修复后转 verified 比例）。
             self._scan_contradictions(rnd)
 
-            # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
-            if self.cfg.contradiction_rework:
-                print(f"  [SM] r{rnd}: contradiction_rework 臂开启, 触发 _rework_contradiction", flush=True)
-                self._rework_contradiction()
-
             # ── 记录 ──
             sa = S_alpha_corrected(
                 [{"level": n.level, "claim": n.claim} for n in self.nodes],
@@ -1573,6 +1568,12 @@ class DecompStateMachine:
                 self.state = State.STOP
                 print(f"  [SM] STOP: no new nodes (saturation)", flush=True)
                 break
+
+        # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
+        # 挂循环外收敛点: 树定型后一次性触发, 避免每轮重复 +15 节点爆预算。
+        if self.cfg.contradiction_rework:
+            print(f"  [SM] 收敛: contradiction_rework 臂开启, 触发 _rework_contradiction", flush=True)
+            self._rework_contradiction()
 
         return SMResult(
             nodes=self.nodes,
