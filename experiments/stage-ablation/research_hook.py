@@ -519,7 +519,10 @@ GPU_QUERY_MARKERS = ("gpu", "显卡", "rtx", "a100", "h100", "h200", "b200", "b3
                      # small/solution/无关词），只用 ≥3 字符或带空格的复合 substring。
                      "occupancy", "hbm", "tensor core", "ncu", "microarchitecture",
                      "微架构", "launch gap", "l2 hit", "l2 cache", "profiler",
-                     "带宽利用率", "sol%")
+                     "带宽利用率", "sol%",
+                     # R6-pre-fix (2026-12-02): 救 Q6 门控（Roofline query 被域门控杀掉）。
+                     # 复合词，无 substring 误杀风险。
+                     "roofline")
 
 
 def _query_is_gpu_related(query):
@@ -560,7 +563,22 @@ def _local_corpus_search(query, max_results=3, qid=None):
                 ["grep", "-rilE", f"{pattern}", "--include=*.md", "--include=*.py", "--include=*.json", d],
                 capture_output=True, text=True, timeout=10,
             )
-            files = r.stdout.strip().splitlines()[:8]
+            # R6-pre-fix (2026-12-02): term-density 重排——截断前按"该文件命中几个
+            # 不同的 query term"降序排（稳定排序，tie 保持原 grep 序）。
+            # 根因：SM/tensor/core 等高频泛词几乎每张卡规格都含，readdir 任意序的
+            # grep 列表被规格表灌满，术语密集的 wiki 排不进前 8 被截掉
+            # （Q3 模式命中 19 文件时 wiki 排第 14）。
+            all_files = r.stdout.strip().splitlines()
+
+            def _term_hits(fp):
+                try:
+                    with open(fp, "r", errors="replace") as fh:
+                        low = fh.read().lower()
+                except Exception:
+                    return 0
+                return sum(1 for t in terms if t.lower() in low)
+
+            files = sorted(all_files, key=lambda f: -_term_hits(f))[:8]
             for f in files:
                 try:
                     with open(f, "r", errors="replace") as fh:
