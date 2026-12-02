@@ -6,7 +6,7 @@
 
 ## 1. 任务锚点
 
-**新稿 β→∞ 失效机制 3 行摘要**（源：`tasks/idea53-goal/manuscript-scoped/paper-zh-additive-tree.md` L10/L149）：
+**新稿 β→∞ 失效机制 3 行摘要**（源：`modules/F-theory/idea53-goal/manuscript-scoped/paper-zh-additive-tree.md` L10/L149）：
 - 软判断 = 叶上 softmax(β·log t)；信息增益有二阶闭式 I₂=½(αβσ)²(1−EΣp²)（Fisher 信息形式），有效域 αβσ≤0.4（保留 85–92% 真实信息量）。
 - β→∞ = 硬 argmax 极限：弹性在并列处无定义，**级数在数学上失效**，须改用闭式；P1 翻转闭式 Φ(−m/(ασ√2)) 在 β→∞ 仍成立。
 - 故失效的性质是：信息增益泛函对扰动 δ 的 Taylor 展开失去有效性（收敛半径 + 硬极限非解析），**不是判断对象本身发生变化**。
