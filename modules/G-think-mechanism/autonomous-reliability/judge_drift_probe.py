@@ -53,15 +53,15 @@ judge_error 处理: 每条锚点失败重试 3 次 + 10s backoff, 仍失败标 j
   python3 judge_drift_probe.py --record-baseline # rubric 改版后强制重录基线
   python3 judge_drift_probe.py --threshold 3     # 阈值（默认 3）
   python3 judge_drift_probe.py --prompt-source v5 # T2c: prompt 版本开关（默认 v6, v5 保留回滚）
-  python3 judge_drift_probe.py --calibrate       # T2b: 离线算 Lee-Lab 校正层
-                                                  # (q0/q1 从校准集重算, p 用
-                                                  # existing_judge_verdict 当前水位,
-                                                  # 不调 judge 端点)
+  python3 judge_drift_probe.py --calibrate       # T2b: 离线算 Lee-Lab 校正层 (0 LLM)
+                                                  # (q0/q1 从校准集重算, p 默认取
+                                                  # 输入2 rubric-v6-analysis.json 的
+                                                  # hits_v6/n_judgments, 不调 judge 端点)
 
 报警判据（T2b 后, 两道都报并标注触发者）:
-  1. hamming ≥ 阈值 (默认 3/12) → 第二道（诊断量, 保留原判据）
-  2. 本次 theta CI 下界 < 基线 theta 下界 → 第一道（统计校正, 真漂移）
-  校正层不可用（q1 无定义 / q0+q1<=1 / 基线无 theta 字段）→ 只报 hamming。
+  1. hamming ≥ 阈值 (默认 3/12) → 第二道（诊断量, 保留原判据, 不删不改）
+  2. 本次 theta CI 下界 < 基线 theta（锚定值, 写进回执）→ 第一道（统计校正, 真漂移）
+  校正层不可用（q1 无定义 / q0 无定义 / q0+q1<=1 / scipy 缺失 / 基线无 theta 字段）→ 只报 hamming。
 
 退出码: 0 = 正常/无报警/建基线; 2 = ALERT（任一判据触发）; 1 = 输入/运行错误。
 """
@@ -77,6 +77,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CALIB_FP = os.path.join(BASE, "judge-calibration-set.json")
 BASELINES_FP = os.path.join(BASE, "drift-baselines.json")
 HISTORY_FP = os.path.join(BASE, "drift-history.json")
+# 输入 2: judge 判命中率 p 的来源 (T2b 校正层, 只读, 不改)
+RUBRIC_FP = "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/mechanical-judgment/rubric-v6-analysis.json"
 
 JUDGE_SCRIPT_DIR = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe"
 if JUDGE_SCRIPT_DIR not in sys.path:
@@ -269,56 +271,89 @@ def hamming(baseline_verdicts, current_verdicts, anchors):
 #
 # 前提: q0 + q1 > 1 (judge 优于随机), 否则分母 <= 0, theta 无定义。
 #
-# 置信区间: delta method, 同时计入测试集 (n) 与校准集 (m0, m1) 的不确定性。
-# 对 theta(p, q0, q1) 求偏导:
-#   dθ/dp  = 1/(q0+q1-1)
-#   dθ/dq0 = (q1 - p)/(q0+q1-1)^2
-#   dθ/dq1 = -(p + q0 - 1)/(q0+q1-1)^2
-# Var(θ) ≈ (dθ/dp)^2 * p(1-p)/n + (dθ/dq0)^2 * q0(1-q0)/m0 + (dθ/dq1)^2 * q1(1-q1)/m1
-# 95% CI = θ ± 1.96 * sqrt(Var)。已用 Monte Carlo 验证覆盖率 ≈95% (4 组参数)。
+# 置信区间: Lee-Lab confidence_interval (平滑插值法, 同时计入测试集 n 与
+# 校准集 m0/m1 的不确定性): 对 p/q0/q1 各加平滑, 再一阶 delta 近似 + 二阶
+# 修正项 dth, 95% CI = clip(θ + dth ± z·SE)。两函数逐字抄自 Lee-Lab 源码
+# (leelab-calibration.py, 48 行, 含 clip/point_estimator/confidence_interval),
+# 不自己改公式。CI 函数依赖 scipy.stats.norm (缺失时校正层降级, 不硬算)。
 #
 # 退化情形 (本校准集当前状态): 12 锚点全是"可疑"边缘案例, 机械真值全为
 # definite_miss (m0=12, m1=0)。此时 q1 无定义 (0/0), q0+q1 无法验证 >1,
 # theta 无定义 → 校正层如实报告并退回 Hamming-only 报警 (见任务书硬约束)。
 # 一旦 T6 扩充锚点加入真 hit 条目 (m1>0) 且 q0+q1>1, 校正层自动启用。
 # ============================================================================
-LEE_LAB_Z95 = 1.959964
+# ---- Lee-Lab 两函数 (逐字抄自 leelab-calibration.py, 48 行, 不自己改公式) ----
+from math import sqrt  # noqa: E402
+try:
+    from scipy.stats import norm  # noqa: E402
+    import numpy as np  # noqa: E402
+    HAS_SCIPY = True
+except ImportError:  # scipy 缺失 → 校正层降级 (point_estimator 仍可算, CI 不可算)
+    HAS_SCIPY = False
 
 
-def leelab_theta(p, q0, q1):
-    """无偏点估计 theta = (p + q0 - 1) / (q0 + q1 - 1)。
+def leelab_clip(x, low=0.0, high=1.0):
+    return max(low, min(high, x))
 
-    前提 q0 + q1 > 1 (judge 优于随机); 不满足返回 None (不硬算)。
+
+def leelab_point_estimator(p, q0, q1):
+    """Compute the bias-adjusted point estimate.
+
+    Args:
+        p: Proportion judged "correct" on test set (Pr(Predict = correct)).
+        q0: Specificity (Pr(Predict = incorrect | True = incorrect)).
+        q1: Sensitivity (Pr(Predict = correct | True = correct)).
+    Returns:
+        float in [0, 1]
     """
-    if p is None or q0 is None or q1 is None:
-        return None
-    den = q0 + q1 - 1.0
-    if den <= 0:
-        return None
-    return (p + q0 - 1.0) / den
+    assert 0 <= p <= 1, "p must be in [0, 1]"
+    assert 0 <= q0 <= 1, "q0 must be in [0, 1]"
+    assert 0 <= q1 <= 1, "q1 must be in [0, 1]"
+
+    th = (p + q0 - 1) / (q0 + q1 - 1)
+    return leelab_clip(th)
 
 
-def leelab_ci(p, q0, q1, n, m0, m1, z=LEE_LAB_Z95):
-    """delta-method 95% CI, 双源不确定性 (测试集 n + 校准集 m0/m1)。
+def leelab_confidence_interval(p, q0, q1, n, m0, m1, alpha=0.05):
+    """Compute the adjusted (1 - alpha) confidence interval.
 
-    返回 (theta, lo, hi, se) 或 None (theta 无定义 / 方差不可算)。
+    Uses a plug-in approach with smoothing to reflect uncertainty from
+    both the test set (p) and the calibration set (q0, q1).
     """
-    th = leelab_theta(p, q0, q1)
-    if th is None:
-        return None
-    N = p + q0 - 1.0
-    D = q0 + q1 - 1.0
-    dp = 1.0 / D
-    dq0 = (q1 - p) / (D * D)
-    dq1 = -N / (D * D)
-    vp = p * (1.0 - p) / n if n > 0 else 0.0
-    vq0 = q0 * (1.0 - q0) / m0 if m0 > 0 else 0.0
-    vq1 = q1 * (1.0 - q1) / m1 if m1 > 0 else 0.0
-    var = dp * dp * vp + dq0 * dq0 * vq0 + dq1 * dq1 * vq1
-    if var < 0:
-        var = 0.0
-    se = var ** 0.5
-    return th, th - z * se, th + z * se, se
+    assert 0 <= alpha <= 1, "alpha must be in [0, 1]"
+    assert 0 <= p <= 1, "p must be in [0, 1]"
+    assert 0 <= q0 <= 1, "q0 must be in [0, 1]"
+    assert 0 <= q1 <= 1, "q1 must be in [0, 1]"
+    assert isinstance(n, (int, np.integer)) and n > 0, "n must be a positive integer"
+    assert isinstance(m0, (int, np.integer)) and m0 > 0, "m0 must be a positive integer"
+    assert isinstance(m1, (int, np.integer)) and m1 > 0, "m1 must be a positive integer"
+
+    z = norm.ppf(1 - alpha / 2)
+    p, q0, q1 = (n*p + z**2/2)/(n + z**2), (m0*q0 + 1)/(m0 + 2), (m1*q1 + 1)/(m1 + 2)
+    n, m0, m1 = n+z**2, m0+2, m1+2
+    th = (p + q0 - 1)/(q0 + q1 - 1)
+    dth = 2*z**2 * (-(1-th)*q0*(1-q0)/m0 + th*q1*(1-q1)/m1)
+    se = sqrt(p*(1-p)/n + (1-th)**2*q0*(1-q0)/m0 + th**2*q1*(1-q1)/m1) / (q0+q1-1)
+    return leelab_clip(th + dth - z*se), leelab_clip(th + dth + z*se)
+
+
+def load_p_from_rubric(fp=RUBRIC_FP):
+    """输入 2: p = judge 判 hit 比例 = hits_v6 / n_judgments (只读, 不改)。
+
+    返回 (p, n, source_str) 或 (None, None, reason)。
+    """
+    if not os.path.exists(fp):
+        return None, None, f"rubric 文件不存在: {fp}"
+    try:
+        with open(fp, encoding="utf-8") as f:
+            d = json.load(f)
+        n = int(d["n_judgments"])
+        hv6 = int(d["hits_v6"])
+        if n <= 0:
+            return None, None, f"n_judgments 非法: {n}"
+        return hv6 / n, n, f"{os.path.basename(fp)} hits_v6/n_judgments = {hv6}/{n}"
+    except (ValueError, KeyError, TypeError, OSError) as e:
+        return None, None, f"rubric 解析失败: {e.__class__.__name__}: {e}"
 
 
 def calibration_matrix(anchors):
@@ -360,34 +395,44 @@ def calibration_matrix(anchors):
 
 
 def leelab_block(anchors, p, n):
-    """T2b 校正层主入口: 重算 q0/q1 + 套 Lee-Lab 公式 → theta ± CI。
+    """T2b 校正层主入口: 重算 q0/q1 + 套 Lee-Lab 公式 → theta + CI。
 
-    p = 本次 judge 判 hit 比例 (n 条测试判定); q0/q1 从 anchors 重算。
+    p = judge 判 hit 比例 (n 条测试判定); q0/q1 从 anchors 重算。
     返回 dict:
-      status ∈ {ok, undefined_q1, premise_fail}
-      ok: 附 theta/lo/hi/se + q0/q1/m0/m1/2x2
+      status ∈ {ok, undefined_q1, undefined_q0, premise_fail, no_scipy}
+      ok: 附 theta/lo/hi + q0/q1/m0/m1/2x2
       undefined_q1: m1=0 (无真 hit 锚点), q1 无定义, 不硬算 theta
+      undefined_q0: m0=0 (无真 miss 锚点), q0 无定义, 不硬算 theta
       premise_fail: q0+q1 <= 1 (judge 不优于随机), 公式前提不成立
+      no_scipy: scipy 缺失, CI 不可算 (theta 点估计仍可算)
+    注: 逐字 Lee-Lab confidence_interval 只返回 (lo, hi), 不暴露 se; 本块不硬造 se。
     """
     cm = calibration_matrix(anchors)
     block = {"status": None, "matrix": cm, "p": p, "n": n}
     if cm["q1"] is None:
         block["status"] = "undefined_q1"
-        block["note"] = (f"m1=0 (校准集无真 hit 锚点, 12 条全 definite_miss) → q1 无定义 (0/0), "
+        block["note"] = (f"m1=0 (校准集无真 hit 锚点) → q1 无定义 (0/0), "
                          f"theta 公式不适用; 报警退回 Hamming-only。T6 扩充真 hit 锚点后自动启用。")
+        return block
+    if cm["q0"] is None:
+        block["status"] = "undefined_q0"
+        block["note"] = (f"m0=0 (校准集无真 miss 锚点) → q0 无定义 (0/0), "
+                         f"theta 公式不适用; 报警退回 Hamming-only。")
         return block
     if not cm["premise_ok"]:
         block["status"] = "premise_fail"
         block["note"] = (f"q0+q1={cm['q0'] + cm['q1']:.4f} <= 1 (judge 不优于随机) → "
                          f"theta 公式前提不成立, 不硬算; 报警退回 Hamming-only。")
         return block
-    r = leelab_ci(p, cm["q0"], cm["q1"], n, cm["m0"], cm["m1"])
-    if r is None:
-        block["status"] = "premise_fail"
-        block["note"] = "CI 不可算 (theta 无定义或方差不可算); 报警退回 Hamming-only。"
+    # 到此 q0/q1 均有定义且 q0+q1>1, m0/m1 均 >0, 可套 Lee-Lab 公式
+    th = leelab_point_estimator(p, cm["q0"], cm["q1"])
+    if not HAS_SCIPY:
+        block.update({"status": "no_scipy", "theta": th, "lo": None, "hi": None,
+                      "note": "scipy 缺失 → Lee-Lab confidence_interval 不可算; "
+                              "theta 点估计已给出, 报警退回 Hamming-only。"})
         return block
-    th, lo, hi, se = r
-    block.update({"status": "ok", "theta": th, "lo": lo, "hi": hi, "se": se})
+    lo, hi = leelab_confidence_interval(p, cm["q0"], cm["q1"], n, cm["m0"], cm["m1"], 0.05)
+    block.update({"status": "ok", "theta": th, "lo": lo, "hi": hi})
     return block
 
 
@@ -436,8 +481,9 @@ def baseline_theta_block(baseline):
 def decide_alerts(ham, threshold, cur_tb, base_tb):
     """T2b 双判据: 两道都算, 标注触发者。
 
-    trig_hamming: hamming ≥ 阈值（第二道, 诊断量, 保留原判据）。
-    trig_theta: 本次 theta CI 下界 < 基线 theta CI 下界（第一道, 统计校正）。
+    trig_hamming: hamming ≥ 阈值（第二道, 诊断量, 保留原判据, 不删不改）。
+    trig_theta: 本次 theta CI 下界 < 基线 theta（锚定值, 第一道, 统计校正）。
+      基线 theta = 本次算出并写进回执的锚定值; 后续 run 的 CI 下界跌破它才报警。
     校正层任一不可用（cur_tb/base_tb 为 None）→ trig_theta=False, 只报 hamming。
     返回 (alert, trig_hamming, trig_theta, reason_str)。
     """
@@ -445,9 +491,9 @@ def decide_alerts(ham, threshold, cur_tb, base_tb):
     trig_t = False
     reasons = []
     if cur_tb is not None and base_tb is not None:
-        trig_t = cur_tb["lo"] < base_tb["lo"]
+        trig_t = cur_tb["lo"] < base_tb["theta"]
         if trig_t:
-            reasons.append(f"theta_CI_lo {cur_tb['lo']:.4f} < baseline_theta_CI_lo {base_tb['lo']:.4f}")
+            reasons.append(f"theta_CI_lo {cur_tb['lo']:.4f} < baseline_theta {base_tb['theta']:.4f}")
     if trig_h:
         reasons.append(f"hamming {ham} >= threshold {threshold}")
     alert = trig_h or trig_t
@@ -477,7 +523,7 @@ def print_summary(line, details, baseline):
             m = tb["matrix"]
             print(f"[drift-probe] T2b theta={tb['theta']:.4f} 95%CI[{tb['lo']:.4f},{tb['hi']:.4f}] "
                   f"(p={tb['p']:.4f} n={tb['n']}, q0={m['q0']:.4f} q1={m['q1']:.4f} "
-                  f"m0={m['m0']} m1={m['m1']})", flush=True)
+                  f"m0={m['m0']} m1={m['m1']}; Lee-Lab 逐字公式)", flush=True)
             bt = baseline_theta_block(baseline) if baseline else None
             if bt is not None:
                 print(f"[drift-probe] T2b baseline_theta={bt['theta']:.4f} 95%CI[{bt['lo']:.4f},{bt['hi']:.4f}]", flush=True)
@@ -529,20 +575,38 @@ def main():
     # ---------- --calibrate: 离线校正层 (不调端点) ----------
     if a.calibrate:
         if a.p is not None:
-            p, n = a.p, (a.n if a.n is not None else 12)
+            p, n = a.p, (a.n if a.n is not None else 440)
             p_src = f"--p {a.p} (显式传入)"
-        else:
-            # p = 校准集 existing_judge_verdict 当前水位 (judge_error 锚点排除)
+        elif a.n is not None:
+            # 显式给了 n 但未给 p → 沿用旧行为 (校准集 existing_judge_verdict 当前水位)
             valid = [a_["existing_judge_verdict"]["hit"] for a_ in anchors
                      if isinstance(a_.get("existing_judge_verdict"), dict)
                      and isinstance(a_["existing_judge_verdict"].get("hit"), bool)]
             if not valid:
                 die("calibrate: 校准集无有效 existing_judge_verdict, p 不可算")
             p = sum(valid) / len(valid)
-            n = a.n if a.n is not None else len(valid)
+            n = a.n
             p_src = f"existing_judge_verdict 当前水位 ({sum(valid)}/{len(valid)})"
+        else:
+            # T2b 默认: p = 输入 2 (rubric-v6-analysis.json) hits_v6/n_judgments
+            p, n, p_src = load_p_from_rubric()
+            if p is None:
+                die(f"calibrate: 输入 2 不可用 → {p_src}")
         block = leelab_block(anchors, p, n)
         m = block["matrix"]
+        # ---- 0-LLM Hamming 诊断量 (不重判, 只读已有判定数据 vs 最新基线) ----
+        cur_verdicts = {a_["candidate_id"]: a_["existing_judge_verdict"]["hit"]
+                        for a_ in anchors
+                        if isinstance(a_.get("existing_judge_verdict"), dict)
+                        and isinstance(a_["existing_judge_verdict"].get("hit"), bool)}
+        baselines_cal = load_json(BASELINES_FP, {})
+        latest_bl = None
+        if baselines_cal:
+            latest_bl = max(baselines_cal.values(), key=lambda b: b.get("ts", ""))
+        if latest_bl is not None:
+            ham_c, compared_c, flips_c = hamming(latest_bl["verdicts"], cur_verdicts, anchors)
+        else:
+            ham_c, compared_c, flips_c = None, 0, []
         print("=" * 72, flush=True)
         print(f"[drift-probe] T2b --calibrate  {now_iso()}", flush=True)
         print(f"[drift-probe] p={p:.4f} (n={n}, source: {p_src})", flush=True)
@@ -554,10 +618,15 @@ def main():
               f"q0+q1>{'1 ✓' if m['premise_ok'] else '1 ✗/不可判'}", flush=True)
         if block["status"] == "ok":
             print(f"[drift-probe] theta={block['theta']:.4f}  95%CI[{block['lo']:.4f},{block['hi']:.4f}]  "
-                  f"(se={block['se']:.4f}, delta method, 双源 n+m0+m1)", flush=True)
+                  f"(Lee-Lab point_estimator + confidence_interval, 逐字公式)", flush=True)
         else:
             print(f"[drift-probe] theta=UNDEFINED ({block['status']})  → 报警退回 Hamming-only", flush=True)
             print(f"[drift-probe] {block['note']}", flush=True)
+        ham_s = ham_c if ham_c is not None else "n/a (无基线)"
+        print(f"[drift-probe] Hamming 诊断量 (0-LLM, vs 最新基线 {latest_bl.get('ts','?') if latest_bl else '?'}): "
+              f"ham={ham_s} (threshold={a.threshold}, compared={compared_c})", flush=True)
+        if flips_c:
+            print(f"[drift-probe] flipped: {', '.join(flips_c)}", flush=True)
         print("=" * 72, flush=True)
         sys.exit(0)
     psha = prompt_sha()
