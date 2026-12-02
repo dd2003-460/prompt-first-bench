@@ -26,7 +26,11 @@ RUNS = [f"sm-t0-{a}-r{r}" for a, r in [("bare",1),("bare",2),("closure",1),("clo
 
 def load_verdicts(fp):
     d = json.load(open(fp, encoding="utf-8"))
-    return {v["gold_id"]: v for v in d["verdicts"]}
+    out = {}
+    for v in d["verdicts"]:
+        assert isinstance(v["hit"], bool), f"hit 非 bool: {fp} {v['gold_id']} {type(v['hit'])}"
+        out[v["gold_id"]] = v
+    return out
 
 
 def main():
