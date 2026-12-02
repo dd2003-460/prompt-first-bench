@@ -131,6 +131,8 @@ class ObjectiveConfig:
     contrib_temperature: float = 0.0  # 采样温度（0.0 = 确定性，退化为现状）
     lambda_uncertainty: float = 1.0   # 不确定度系数：剪枝判据 = mean + λ·std < θ（λ越大越保守越难剪）
     stop_std_max: float = 0.06        # E4/P5: J_stop 方差上限（gain std > 此值 = 还在探索，不触发停止计数）。P5 CDF 回标 2026-11-12：8 样本（drb-1×3+drb-2×2+gpu×3，n_new=0 轮剔除）std_pop=0.056 → 取 1x σ；原 0.15 是拍脑袋值，比实测波动宽 2.7x，等于永不 reset
+    # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
+    contradiction_rework: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -849,8 +851,76 @@ class DecompStateMachine:
                 node.evidence = f"[rework-angle r{node.rework_count}] {evidence}"
                 node.corrected_claim = corrected or node.claim
                 print(f"  [SM] rework-angle {node.id}: verified via '{q[:40]}'", flush=True)
-                return True
+            return True
         return False
+
+    def _rework_contradiction(self):
+        """R5e: 矛盾触发 rework 臂（后处理, 默认关, 限 T0 域, 可回滚）。
+
+        固化自 oood-probe/r5e_rework_compute.py：对算力侧预测-实测矛盾节点
+        （L2/L3 且 claim 含算力关键词 TFLOP|GFLOP|FLOPS|MFU|算力|计算能力 且含阿拉伯数字,
+        无候选则退回全部 L3），让 LLM 枚举诊断维度（profiler 如 NCU 可测的物理/工程量），
+        新增 L4 节点挂到候选父节点（source='r5e-agent', status='pending', edge_type='cartesian'）。
+        预算: 每父节点 ≤5 维度, 总新增 ≤15。
+        """
+        compute_re = re.compile(r"(TFLOP|GFLOP|FLOPS|MFU|算力|计算能力)", re.IGNORECASE)
+        digit_re = re.compile(r"\d")
+        max_total_new = 15
+        max_calls_per_parent = 2
+        nodes = self.nodes
+        existing_ids = {n.id for n in nodes}
+        cands = [n for n in nodes
+                 if n.level in ("L2", "L3")
+                 and compute_re.search(n.claim) and digit_re.search(n.claim)]
+        if not cands:
+            cands = [n for n in nodes if n.level == "L3"]
+        print(f"  [SM] rework-contradiction: 候选父节点={len(cands)} {[c.id for c in cands]}", flush=True)
+        if not cands:
+            return
+        new_nodes = []
+        for p in cands:
+            if len(new_nodes) >= max_total_new:
+                break
+            prompt = prompts.contradiction_rework_prompt(p.claim, p.evidence or "")
+            dims = None
+            for attempt in range(1, max_calls_per_parent + 1):
+                try:
+                    out, _ = call_llm(prompt, max_tokens=2000, temperature=0.0,
+                                      retries=1, enable_thinking=False)
+                    obj = _extract_json(out or "") or {}
+                    dims = obj.get("diagnostic_dimensions", [])
+                    if not isinstance(dims, list):
+                        dims = []
+                    break
+                except Exception as e:
+                    print(f"  [SM] rework-contradiction {p.id} 第{attempt}次调用失败: {e}", flush=True)
+                    time.sleep(3 * attempt)
+            if dims is None:
+                print(f"  [SM] rework-contradiction {p.id} 跳过（{max_calls_per_parent} 次调用均失败）", flush=True)
+                continue
+            n_before = sum(1 for nn in new_nodes if nn.parent_ids and nn.parent_ids[0] == p.id)
+            seq = 0
+            for s in dims[:5]:
+                if len(new_nodes) >= max_total_new:
+                    break
+                claim = str(s.get("claim", "")).strip()
+                if not claim:
+                    continue
+                seq += 1
+                while f"{p.id}.{seq}" in existing_ids:
+                    seq += 1
+                nid = f"{p.id}.{seq}"
+                existing_ids.add(nid)
+                new_nodes.append(NodeRecord(
+                    id=nid, claim=claim, level="L4", source="r5e-agent",
+                    status="pending", edge_type="cartesian",
+                    parent_ids=[p.id],
+                    evidence=str(s.get("why_diagnostic", ""))))
+            n_after = sum(1 for nn in new_nodes if nn.parent_ids and nn.parent_ids[0] == p.id)
+            print(f"  [SM] rework-contradiction {p.id}: LLM 返回 {len(dims)} 个诊断维度, 新增 {n_after - n_before}", flush=True)
+        if new_nodes:
+            self.nodes.extend(new_nodes)
+            print(f"  [SM] rework-contradiction: 新增 {len(new_nodes)} 节点 (总 {len(self.nodes)})", flush=True)
 
     def _scan_contradictions(self, rnd: int):
         """D33: 全局矛盾扫描——对已 verified 节点批量问 LLM 有没有互相矛盾的数值。
@@ -1457,6 +1527,11 @@ class DecompStateMachine:
             # 树内节点互相打架（N22 带宽 3.35TB/s vs N89 通信量差 1000 倍这类）没人抓。
             # 度量：contradiction_rate + fix_success_rate（定向修复后转 verified 比例）。
             self._scan_contradictions(rnd)
+
+            # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
+            if self.cfg.contradiction_rework:
+                print(f"  [SM] r{rnd}: contradiction_rework 臂开启, 触发 _rework_contradiction", flush=True)
+                self._rework_contradiction()
 
             # ── 记录 ──
             sa = S_alpha_corrected(
