@@ -77,12 +77,16 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 
 | 任务 | 依赖 | 读行 | 写行 | commits | 载体 |
 |------|------|------|------|---------|------|
-| T1a L1 机械锚点分类（12 候选→冻结输入+机械真值） | 无 | candidates.md + 10 run json + gold tree.md | judge-calibration-set.json | [待] | sub-27b |
-| T1b judge 探针基线（冻结输入重判 12 条，比对 L1 真值，出基线一致率） | T1a | calibration-set.json + score_per_node_judge.py 的 judge prompt | calibration-baseline.json | [待] | sub-27b |
-| T1c L3 语义锚点人判 | T1a（候选已备） | candidates.md | calibration-set.json 回填 | [待D判] | D |
-| T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警） | T1b | calibration-baseline.json + score_per_node_judge.py | 脚本+回执 | [待] | sub-27b |
+| T1a L1 机械锚点分类（12 候选→冻结输入+机械真值） | 无 | candidates.md + 10 run json + gold tree.md | judge-calibration-set.json | 7f4f095a9 ✅ | sub-27b |
+| T1b judge 探针基线（冻结输入重判 12 条，比对 L1 真值，出基线一致率） | T1a | calibration-set.json + score_per_node_judge.py 的 judge prompt | calibration-baseline.md | 7f4f095a9 ✅ | sub-27b |
+| T1c L3 语义锚点人判（4 条：C1/C6 异族vs本地分裂 + C9/C10 异族矛盾） | T1a（候选已备） | candidates.md + crossfamily-battle-check.json | calibration-set.json 回填 | [待D判] | D |
+| T1d judge 机械判定层四维基线（合成探针 10/10、自洽性 185 薄证据、跨 run 25 中间态、重判 0 漂移） | 无 | 10 run + pernode-v5 + gold | mechanical-baseline.md + judge-mechanical-checks.json | 3559d9632+d50fa9e17 ✅ | sub-27b |
+| T1e L2 异族 battle 独立判定（9 条语义残余，三源一致 5/9，C1/C6 坐实 judge 偏松） | T1a | candidates + battle 通道 | crossfamily-baseline.md + crossfamily-battle-check.json | 501fa16ca ✅ | arena+ego |
+| T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | [待] | sub-27b |
 | T3 缺口日志+间接真值（缺口后续命中率） | 无 | 缺口日志 | 命中率脚本 | [待] | 判断-Lead |
 | T4 置信度门控阈值 | T1b（基线给数据） | calibration-baseline.json | 门控规则 | [待] | 判断-Lead |
 
 ## 下一步
-top-1 = T1 judge 校准集：从 v5 那 10 个 run 机械捞出可疑判定（judge 判 hit 但空洞 / 判 miss 但有相关内容），D 花 10 分钟判 5-10 个，冻结成校准集。
+- **T2 漂移报警**（进行中，2026-12-02 派发）：脚本 judge_drift_probe.py，探针=12 冻结锚点重判+机械真值比对，基线按 judge prompt sha 版本化（v6 rubric 采纳后需重测 baseline-v6，不是报警）。
+- **T1c 等 D**：4 条终判（C1/C6/C9/C10），材料在 crossfamily-battle-check.json，D 花 5 分钟。
+- v6 全量重判（mechanical-judgment 线）跑完后：翻转矩阵 vs 噪声底（20% flaky 基线）→ 决定 rubric 永久 patch。
