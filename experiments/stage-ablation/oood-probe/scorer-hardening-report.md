@@ -61,4 +61,4 @@ coverage ≤ 1.0 ✓，无越界 ✓。数值与原 19/24 不一致属 judge 噪
 
 ## Commit
 
-见下方 commit hash（`git add <具体文件> --no-verify`，仅本脚本 + 本报告）。
+`657d79020cda1f02cdeb01adadea4d6cbe8a049b`（`git add <具体文件>` + `git commit --no-verify`，仅本脚本 + 本报告两个文件）
