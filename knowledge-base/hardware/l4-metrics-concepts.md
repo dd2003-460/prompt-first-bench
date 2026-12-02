@@ -17,10 +17,10 @@
 ## Tensor Core Utilization (tensor core 利用率 / TC 活跃占比 / NCU: sm__pipe_tensor_op_hmma.avg.pct_of_peak_sustained_active)
 - 定义(大白话): tensor core utilization 衡量张量核心（TC）的时间片里有多少比例在做矩阵乘累加（MMA），而不是空闲或跑标量 ALU。
 - 公式: tensor core utilization = TC 活跃周期数 / 总周期数（第一性原理: 利用率 = 有效工作周期 / 观测窗口总周期，NCU 按 pipe 计数）。
-- 等价口径: 也可用 TC 实际吞吐 / 峰值 TC 吞吐 表达（fp16 matmul 峰值 = flops_fp16_tflops，见 h100.json 字段）。
+- 等价口径: tensor core utilization 也可用 TC 实际吞吐 / 峰值 TC 吞吐 表达（fp16 matmul 峰值 = flops_fp16_tflops，见 h100.json 字段）。
 - 典型量级: 大 batch prefill GEMM 的 tensor core utilization 常 50%-80% [待核验]；decode 阶段 GEMV 形状瘦长，TC 利用率常 <20% [待核验]。
-- 可从规格推: h100.json 的 flops_fp16_tflops 给出峰值分母（H100 80GB-SXM 该字段当前为 null [待核验]，需补 NVIDIA 官方 fp16 dense 峰值）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
-- 常见误区: 看 TC 利用率必须配 flop 口径（dense/sparse、fp16/bf16/int8）；不同精度的 TC 利用率不可直接比较。
+- 可从规格推: tensor core utilization 的分母 = h100.json 的 flops_fp16_tflops（H100 80GB-SXM 该字段当前为 null [待核验]，需补 NVIDIA 官方 fp16 dense 峰值）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
+- 常见误区: 看 tensor core 利用率必须配 flop 口径（dense/sparse、fp16/bf16/int8）；不同精度的 tensor core 利用率不可直接比较。
 
 ## L2 Cache Hit Rate (L2 命中率 / L2 cache hit rate / NCU: lts__t_sectors_srcunit_tex_op_read.sum 与 lts__t_sectors_op_read.sum 之比)
 - 定义(大白话): L2 cache hit rate 衡量 L2 缓存读请求里有多少被 L2 接住（hit），而不是穿透到 HBM 显存（miss）。
@@ -43,5 +43,5 @@
 - 公式: launch gap = Σ(相邻 kernel 间隔) / 总 kernel 数（第一性原理: 空隙 = 时间线上 kernel 外的空闲段，profiler timeline 直接可读）。
 - 典型量级: 单次 kernel launch 开销常 2-10 μs 量级 [待核验]；小 kernel 密集的场景（如 attention 逐层多小 kernel）launch gap 占总时长常 10%-30% [待核验]，此时 CUDA graph 是标准解法。
 - 与 SM occupancy 的关系: launch gap 期间 SM occupancy = 0，timeline 上表现为 occupancy 周期性跌零，是 profiler 识别 launch-bound 的特征签名。
-- 可从规格推: launch 开销与 h100.json 规格字段弱相关（主要是 CPU→GPU 命令通路延迟），h100.json 无对应字段 [待核验]；PCIe vs NVLink 拓扑影响多卡 launch 同步 [待核验]。
+- 可从规格推: kernel launch gap 与 h100.json 规格字段弱相关（主要是 CPU→GPU 命令通路延迟），h100.json 无对应字段 [待核验]；PCIe vs NVLink 拓扑影响多卡 launch 同步 [待核验]。
 - 常见误区: 大 kernel（>1ms）场景 launch gap 占比极低，优化 launch 无收益——先看 kernel 时长分布再决定。
