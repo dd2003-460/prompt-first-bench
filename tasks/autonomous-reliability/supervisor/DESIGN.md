@@ -63,6 +63,32 @@ pfb/tasks/autonomous-reliability/supervisor/
 - 全部操作 git 可回滚
 - 停止方式：launchctl unload（一行命令）
 
+## v2 决策层设计（2026-12-02 补充 · "像人一样"在哪一层）
+
+v1 证明"无人持续执行"成立；"像人一样"= 每次醒来**自己决定下一步**，不是傻跑队列。
+关键立场（D 2026-12-02 判断：不需要 taste/general/对齐机制也能稳定运行）：
+v2 的决策是**窄任务**——"从任务表选下一个 ROI 最高的可执行项"，不是开放式深度思考。
+窄任务 27b 能做（H-spell-key 实证：判断/核验型任务咒语臂领先，选下一步正是判断型）。
+
+v2 tick 决策循环（替换 v1 的"队列顺序"）：
+```
+1. 读: stage-gate 当前 goal 阶段 + 该 goal 的 decomposition.md 任务表
+2. 过滤: 去掉 [完]/[阻塞] 行 → 剩可执行项
+3. 排序: 27b 一次调用, 输入=可执行项列表+依赖关系, 输出=JSON {pick, reason, confidence}
+   prompt 极短(判断型, 不用复杂脚手架——H 判决: 判断型阶段简单指令即可)
+4. 执行: pick 指向脚本 → 同 v1 执行; 指向 subagent 任务 → 写任务卡到 inbox 等 Lead 派发
+   (v2 不自派 subagent: 派发的验收/核验职责仍在 Lead, 只把"选哪个"自动化)
+5. 无可选(全完/全阻塞) → 触发 06-find-next-goal: 27b 从活跃 goal 列表选下一个
+   + 写立项草稿到 APPROVALS 队列(新 goal 立项=③层 Lead 决策, 留痕不阻塞)
+6. 低置信(confidence<0.6)或连续 2 次选同一阻塞项 → 标 stuck, 停选该项, 记 log 等 Lead
+```
+
+稳定性保障（不靠对齐机制，靠结构）：
+- 决策输入=磁盘事实(任务表行), 不是模型记忆 → 无上下文漂移
+- 决策输出=单 JSON + reason → 可审计、可复算、可 diff
+- stuck 熔断 → 不会无限空转烧 token
+- 每 tick 决策成本 ≈ 1 次 27b 短调用(<1k token), 5min 一次 = 每天 ~288 次, 成本可忽略
+
 ## v2 预留（不在本期做）
 - tick 内调 27b 做"下一步选什么"的判断（当前=队列顺序）
 - 派 subagent 执行非脚本任务
