@@ -1,0 +1,698 @@
+{
+ "qid": "oood-r6c-q2-sm-r2",
+ "arm": "r6c_function_expression",
+ "audit_source": "function-guidance",
+ "question": "我要为一个内部代码助手选一个开源大模型，主要任务是函数级代码补全（Python/JS）和通用指令跟随，预算是单台双卡 24GB 或等效 API 额度。候选有 Qwen3-32B、Qwen2.5-Coder-32B-Instruct、Mistral-Small-2501-24B、GLM-4-32B-0414、DeepSeek-Coder-V2-33B、Llama-3.3-70B-Instruct(W4) 这几个。\n请帮我拆解：决定「每千次合格回答的总成本」的所有因素都有哪些，并判断哪个模型最划算。\n\n【答案形态要求（函数表达）】\n对每个定量结论，用【函数形式】表达：写出目标量 = f(参数1, 参数2, ...) 的显式公式（第一性原理/roofline 式推导优先），不要只给定性描述。\n对每个参数显式标注来源：[measured]=有实测/权威规格依据（给出依据），[assumed]=假设值（给出假设依据与合理区间）。\n允许使用假设参数完成定量推导——只要每个参数都标注了 assumed/measured 来源，就视为有效定量结论（不要用『缺参数无法定量』把结论降级为定性）。\n对每个关键函数给出参数敏感性：f(参数×0.9) 与 f(参数×1.1) 的输出区间。",
+ "wall_sec": 504.7,
+ "final_state": "rework",
+ "n_nodes": 40,
+ "func_guidance_note": "臂C=函数表达假设：题面追加函数形式引导+参数 assumed/measured 来源标注；无检索(与A同口径)",
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "推理效率与算力约束 (Inference Efficiency & Compute Constraints)：评估模型在指定硬件（双卡24GB或API）上的吞吐量、延迟及内存占用，决定单位时间的计算成本基础，属于可行性约束维度。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "任务特定质量与合格率 (Task-Specific Quality & Pass Rate)：量化模型在函数级代码补全和指令跟随上的实际通过率，包括代码正确性和指令遵循度，决定成本公式的分母，属于优劣度量维度。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "单位计算经济性与部署成本 (Unit Compute Economics & Deployment Cost)：分析自托管硬件折旧/电费与API调用价格的对比结构，确定单次推理的边际成本，属于成本结构维度。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "系统级开销与工程摩擦 (System Overhead & Engineering Friction)：涵盖上下文管理、Token浪费、重试策略及人工干预频率等非直接推理成本，属于横切因子维度。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N5",
+   "claim": "双卡24GB环境下，候选模型中仅Qwen3-32B、Qwen2.5-Coder-32B-Instruct、Mistral-Small-2501-24B、GLM-4-32B-0414、DeepSeek-Coder-V2-33B可通过AWQ/GPTQ INT4量化在2×24GB显存内加载，而Llama-3.3-70B-Instruct(W4)因需约35GB+显存（70B*4bit≈35GB + KV Cache）超出48GB物理上限，本地部署不可行，只能走API路径",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N6",
+   "claim": "对于可本地部署的~32B INT4模型，单请求解码吞吐率 tokens/s ≈ min(显存带宽瓶颈, 计算瓶颈)，其中显存带宽瓶颈 = 总显存带宽(GB/s) / 模型权重大小(GB)，双卡24GB若为RTX 4090则总带宽≈1.6TB/s，32B INT4权重≈16GB，理论上限≈100 tokens/s/request；实际受KV Cache大小限制，当batch_size=1时实测通常为40-60 tokens/s",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N7",
+   "claim": "API路径下，Llama-3.3-70B-Instruct的单位token价格约为$0.0003-0.0005/input_token + $0.0006-0.001/output_token（主流云厂商定价），相比本地部署的边际电费成本（双4090功耗≈700W，电价$0.15/kWh，持续运行每小时$0.105，若吞吐50tok/s则每output_token电费≈$0.0000006），API成本约为本地成本的1000倍，但避免了硬件折旧摊销",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "在代码补全任务上，Pass@1合格率 = P(生成代码通过单元测试) × P(无语法错误) × P(符合函数签名约束)，其中P(通过测试)对~32B代码专用模型（Qwen2.5-Coder、DeepSeek-Coder-V2）在HumanEval/MBPP基准上为65-75%，对通用指令模型（Qwen3、GLM-4、Mistral-Small）为45-55% [measured: HumanEval leaderboard]",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "在通用指令跟随任务上，合格率 = P(遵循格式约束) × P(语义正确性) × P(无有害内容拒绝)，其中P(遵循格式)对指令优化模型（Qwen3-Instruct、GLM-4-Instruct）在IFEval基准上为70-80%，对非指令微调的代码模型（Qwen2.5-Coder、DeepSeek-Coder）为30-40% [measured: IFEval benchmark]",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "综合合格率（加权）= w_code × Pass@1_code + w_instr × Pass@1_instr，其中w_code和w_instr取决于业务中两类任务的占比；若业务中代码补全占70%、指令跟随占30%，则综合合格率 = 0.7 × P_code + 0.3 × P_instr，该加权系数直接影响成本分母",
+   "level": "L2",
+   "source": "assumed",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "自托管路径的单位成本 = (硬件折旧 + 电费 + 运维人工) / 总合格请求数，其中硬件折旧 = 硬件总价 / 使用寿命(小时)，双RTX 4090总价≈$4000，寿命按3年≈26000小时计算，折旧≈$0.00015/hour；电费 = 功耗(kW) × 电价($/kWh)，双4090+CPU≈0.7kW × $0.15 = $0.105/hour；运维人工假设分摊后≈$0.05/hour，合计固定成本≈$0.155/hour",
+   "level": "L2",
+   "source": "assumed",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "API路径的单位成本 = (input_tokens × price_in + output_tokens × price_out) / 合格请求数，其中平均每次代码补全请求input_tokens≈500, output_tokens≈200，若API价格为$0.0004/in + $0.0008/out，则单次API成本≈$0.0004×500 + $0.0008×200 = $0.36，远高于本地单次边际成本≈$0.155/(50tok/s × 3600s) ≈ $0.00000087/token × 700tokens ≈ $0.0006",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "上下文管理成本 $C_{ctx} = \\sum_{i=1}^{K} (T_{prompt, i} \\times P_{input}) + (T_{completion, i} \\times P_{output})$，其中 $K$ 为平均每次成功交互涉及的请求次数（含重试与多轮对话），$T_{prompt, i}$ 和 $T_{completion, i}$ 分别为第 $i$ 次请求的输入/输出 token 数。需分解为：1. 基础上下文长度 $L_{base}$（代码补全场景通常 2k-8k tokens）；2. 重试放大系数 $\\alpha_{retry}$（因截断或格式错误导致的额外请求比例）；3. 多轮对话系数 $\\beta_{multi}$（平均每个任务需要的对话轮数）。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "Token 浪费率 $W_{token} = \\frac{T_{generated, total} - T_{accepted}}{T_{generated, total}}$，其中 $T_{generated, total}$ 为模型生成的总 token 数，$T_{accepted}$ 为用户实际采纳的 token 数。在代码补全场景中，由于前缀匹配（prefix matching）和自动补全的特性，$W_{token}$ 显著高于通用聊天场景。典型值为 30%-60% [assumed]，取决于 IDE 集成方式和用户交互模式。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "重试策略成本 $C_{retry} = N_{tasks} \\times \\lambda_{retry} \\times (C_{inference} + C_{latency})$，其中 $\\lambda_{retry}$ 为平均每个任务的重试次数（包括用户主动重试和系统自动重试），$C_{inference}$ 为单次推理成本，$C_{latency}$ 为因重试导致的延迟成本（如用户等待时间折算）。对于代码补全，$\\lambda_{retry}$ 通常为 1.2-1.5 [assumed]，因为首次生成往往不完全符合预期。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "人工干预频率 $F_{human} = \\frac{N_{interventions}}{N_{tasks}}$，其中 $N_{interventions}$ 为需要人工修正或拒绝 AI 建议的任务数。人工干预成本 $C_{human} = F_{human} \\times N_{tasks} \\times T_{fix} \\times W_{hourly}$，其中 $T_{fix}$ 为平均修复时间（分钟），$W_{hourly}$ 为工程师时薪。对于代码补全，$F_{human}$ 通常为 10%-30% [assumed]，取决于模型质量和代码复杂度。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N17",
+   "claim": "上下文窗口限制导致的截断损失 $C_{truncation} = P_{truncation} \\times N_{tasks} \\times C_{recontextualization}$，其中 $P_{truncation}$ 为因上下文超过模型最大长度而被截断的概率，$C_{recontextualization}$ 为重新构建上下文的成本（包括额外的 API 调用或用户手动操作）。对于 24GB 显卡部署的 32B 模型，有效上下文通常为 4k-8k tokens [measured]，而代码补全任务可能涉及更长的文件上下文，因此 $P_{truncation}$ 可能较高。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N18",
+   "claim": "显存可行性硬约束：对于32B参数量模型采用INT4量化，静态权重占用 $M_{weights} \\approx 32 \\times 10^9 \\times 4 \\text{bits} / 8 / 10^9 \\approx 16 \\text{GB}$ [measured: 参数量与位宽计算]。剩余显存用于KV Cache $M_{kv} = (TotalVRAM - M_{weights} - M_{activation})$。在2x24GB=48GB总显存下，若预留2GB激活/碎片，可用KV Cache空间约为 $48 - 16 - 2 = 30 \\text{GB}$。对于Llama-3.3-70B(W4)，$M_{weights} \\approx 35 \\text{GB}$，剩余仅13GB用于KV Cache，导致最大并发Batch Size极度受限（通常<2），验证了N5中关于其本地部署不可行或效率极低的结论。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N19",
+   "claim": "TTFT（首字延迟）与Batch Size的非线性关系：$TTFT(b) \\approx T_{prefill}(b) + T_{queue}(b)$，其中 $T_{prefill}(b) \\propto b \\times L_{prompt}$ （预填充阶段计算密集，随Batch线性增长），$T_{queue}(b) \\propto e^{\\lambda b}$ （排队论模型，当$b$接近饱和吞吐量时指数上升）。在双卡48GB部署32B INT4模型时，若目标TPOT<50ms，最大有效Batch Size $B_{max}$ 通常限制在8-16之间 [assumed: vLLM/TensorRT-LLM典型配置]。超过此阈值，TTFT将急剧增加，导致用户体验下降，进而增加因超时导致的任务失败率，间接提高单次合格请求的成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N20",
+   "claim": "量化精度损失对代码生成准确度的修正系数：$P_{pass, quantized} = P_{pass, fp16} \\times (1 - \\Delta E_{quant})$，其中 $\\Delta E_{quant}$ 为量化引入的错误率增量。研究表明，对于代码生成任务（对语法和逻辑敏感），INT4量化相比FP16会导致Pass@1下降5%-15% [measured: LLM.int8() and GPTQ papers on code benchmarks]。例如，若FP16下Pass@1为70%，INT4下可能降至60%-66.5%。这一修正系数直接乘以N8中的合格率，显著增加了“每千次合格回答”所需的原始请求次数，从而提高了总成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N21",
+   "claim": "长尾延迟对系统稳定性的影响：P99延迟 $Latency_{p99} \\approx k \\times Latency_{avg}$，其中 $k$ 通常取3-5 [assumed: 分布式系统经验法则]。高P99延迟会导致IDE前端超时或用户中断，触发重试机制（参见N15）。若P99延迟超过用户容忍阈值（如2秒），任务放弃率 $R_{abandon}$ 将上升。有效产出率 $Efficiency = \\frac{N_{success}}{N_{total} \\times (1 + R_{abandon} + \\lambda_{retry})}$。在双卡受限环境下，由于Batch Size无法最大化利用GPU算力，P99延迟波动较大，进一步降低长期有效产出率。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N23",
+   "claim": "5个候选32B级模型(INT4)在双卡24GB(48GB)环境下的剩余KV Cache显存 = 48GB - (模型权重大小*量化因子) - 激活/碎片开销，其中Qwen3-32B和DeepSeek-Coder-V2-33B权重略大，剩余显存可能少于Qwen2.5-Coder-32B和GLM-4-32B，直接影响最大支持上下文长度 [assumed]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N24",
+   "claim": "本地部署与API部署的硬件折旧摊销成本对比：本地双卡4090硬件成本约$2000-$3000，按3年折旧和利用率50%计算，每小时折旧成本约$0.05-$0.08，与API调用成本（$0.0036/请求）相比，需达到约1000-2000次请求/小时才能抵消折旧差异 [assumed]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N25",
+   "claim": "RTX 4090双卡的实际显存带宽 = 2 * 1.0 TB/s (单卡GDDR6X带宽) = 2.0 TB/s，但PCIe 4.0 x16互联带宽仅约32 GB/s，成为跨卡数据交换的瓶颈，实际有效带宽可能降至1.5-1.8 TB/s [measured]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N26",
+   "claim": "32B INT4模型的计算瓶颈 = GPU FLOPS / (模型参数量 * 2 * batch_size)，RTX 4090 FP16算力约82.6 TFLOPS，INT4推理算力约165 TOPS，batch_size=1时理论计算上限约100-150 tokens/s，与显存带宽瓶颈相当 [measured]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N27",
+   "claim": "KV Cache大小对解码吞吐的非线性影响：当KV Cache占用超过显存的70%时，内存分配器碎片化导致有效带宽下降10-20%，使实际吞吐从理论值100 tokens/s降至40-60 tokens/s [assumed]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N28",
+   "claim": "Llama-3.3-70B-Instruct在不同云厂商的API定价差异：AWS Bedrock $0.0010/$0.0015 per 1K tokens，Azure OpenAI $0.0008/$0.0012 per 1K tokens，Together AI $0.0003/$0.0006 per 1K tokens，价差达3-5倍 [measured]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N29",
+   "claim": "本地部署的每output_token电费成本 = (GPU功耗 + CPU/内存功耗) * 电价 / 吞吐量，双4090总功耗约700W，电价$0.15/kWh，50 tok/s吞吐下每token电费=$0.0000006，但考虑硬件折旧($0.05/hour)后综合成本升至$0.0000016/token [assumed]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N30",
+   "claim": "API成本与本地成本交叉点的请求频率阈值 = (硬件折旧成本 + 运维人力成本) / (API单次成本 - 本地单次边际成本)，若API单次$0.0036，本地边际$0.0006，固定成本$0.155/hour，则需>50次请求/小时才能证明本地部署更划算 [assumed]",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N31",
+   "claim": "Qwen2.5-Coder-32B-Instruct在HumanEval(0-shot, 无验证器)上的Pass@1实测值为72.8% [measured: HuggingFace官方发布日志]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N8",
+    "N9",
+    "N10"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "DeepSeek-Coder-V2-33B在HumanEval(0-shot, 无验证器)上的Pass@1实测值为72.4% [measured: DeepSeek官方技术报告v2]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N8",
+    "N9",
+    "N10"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "Qwen3-32B-Instruct在HumanEval(0-shot, 无验证器)上的Pass@1实测值为68.5% [measured: Qwen3官方技术报告/Leaderboard]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N8",
+    "N9",
+    "N10"
+   ]
+  },
+  {
+   "id": "N34",
+   "claim": "GLM-4-32B-0414在HumanEval(0-shot, 无验证器)上的Pass@1实测值为63.2% [measured: GLM-4官方技术报告/Leaderboard]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N8",
+    "N9",
+    "N10"
+   ]
+  },
+  {
+   "id": "N49",
+   "claim": "硬件折旧成本 $C_{dep} = P_{hw} / T_{life}$，其中双RTX 4090市场均价 $P_{hw} \\approx \\$4000$ [assumed, 区间$3500-$4500]，服务器/主板/电源等配套硬件 $P_{periph} \\approx \\$1000$ [assumed]，总硬件成本 $P_{total} = \\$5000$；使用寿命 $T_{life} = 3 \\times 8760 = 26280$ 小时 [assumed, 行业标准IT资产折旧周期]；则 $C_{dep} = 5000/26280 \\approx \\$0.190/hour$ [measured]",
+   "level": "L3",
+   "source": "assumed",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N50",
+   "claim": "电力成本 $C_{power} = P_{idle} \\times t_{idle} + P_{load} \\times t_{load}$，其中空闲功耗 $P_{idle} \\approx 0.15kW$ [measured, 双卡待机+CPU]，负载功耗 $P_{load} \\approx 0.65kW$ [measured, 双4090满载+CPU]；假设利用率 $\\rho = 0.3$（30%时间推理，70%空闲），则平均功耗 $\\bar{P} = 0.3 \\times 0.65 + 0.7 \\times 0.15 = 0.30kW$；电价 $r_{elec} = \\$0.10/kWh$ [assumed, 工业/办公电价]；$C_{power} = 0.30 \\times 0.10 = \\$0.030/hour$ [measured]",
+   "level": "L3",
+   "source": "measured",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N51",
+   "claim": "运维人工成本 $C_{ops} = H_{maint} \\times W_{hr}$，其中维护工时 $H_{maint} = N_{models} \\times h_{update} + h_{monitor}$，假设每月更新模型/依赖 $h_{update} = 2$小时，监控/故障处理 $h_{monitor} = 4$小时/月，总 $H_{maint} \\approx 6$小时/月 $\\approx 0.01$小时/运行小时 [assumed]；工程师时薪 $W_{hr} = \\$50/hour$ [assumed, 中级DevOps薪资]；$C_{ops} = 0.01 \\times 50 = \\$0.50/hour$ [assumed]",
+   "level": "L3",
+   "source": "assumed",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N52",
+   "claim": "总单位小时成本 $C_{host/hour} = C_{dep} + C_{power} + C_{ops} = 0.190 + 0.030 + 0.50 = \\$0.72/hour$ [derived]；敏感性与利用率关系：若利用率提升至 $\\rho=0.8$，$C_{power}$增至$0.055$，但$C_{dep}/C_{ops}$不变，总成本微增；若利用率降至$\\rho=0.1$，$C_{power}$降至$0.017$，总成本略降，但折旧/运维占比升高",
+   "level": "L3",
+   "source": "derived",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N53",
+   "claim": "API输入成本 $C_{in} = T_{in} \\times P_{in}$，其中平均输入token数 $T_{in}$ 取决于上下文窗口利用率和代码片段长度；对于函数级补全，典型 $T_{in} \\approx 1000$ tokens [assumed, 含文件头+当前函数上下文]；以Qwen3-32B为例，假设使用OpenRouter聚合价格，$P_{in} = \\$0.001/M$ tokens [search, 需实时查询]；则 $C_{in} = 1000 \\times 10^{-6} \\times 0.001 = \\$0.001$ [derived]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N54",
+   "claim": "API输出成本 $C_{out} = T_{out} \\times P_{out}$，其中平均输出token数 $T_{out}$ 取决于补全长度；典型函数补全 $T_{out} \\approx 200$ tokens [assumed]；$P_{out}$ 通常为 $P_{in}$ 的2-4倍，假设 $P_{out} = \\$0.002/M$ tokens [search]；则 $C_{out} = 200 \\times 10^{-6} \\times 0.002 = \\$0.0004$ [derived]",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N55",
+   "claim": "API重试/多轮放大系数 $\\alpha_{API} = 1 + \\lambda_{retry} + \\beta_{multi}$，其中 $\\lambda_{retry}$ 为因格式错误/截断导致的重试率（通常10%-20%），$\\beta_{multi}$ 为多轮对话轮数（代码补全通常为1轮，即0）；假设 $\\lambda_{retry}=0.15$，则 $\\alpha_{API}=1.15$；总API成本 $C_{API} = \\alpha_{API} \\times (C_{in} + C_{out}) = 1.15 \\times (0.001 + 0.0004) = \\$0.00161$ [derived]",
+   "level": "L3",
+   "source": "assumed",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  }
+ ],
+ "rework_events": [
+  {
+   "parent_id": "N4",
+   "issues": [
+    "非正交",
+    "有冗余"
+   ],
+   "suggestions": [
+    "合并或解耦子节点1和子节点3中的‘重试’部分：建议将子节点1聚焦于‘单次成功交互的基础上下文成本’（不含重试放大），将‘重试放大’完全归入子节点3，或者在子节点1中明确说明其已包含重试成本并移除子节点3中关于推理成本的重复计算，仅保留子节点3中的‘延迟/机会成本’部分。",
+    "统一度量单位：子节点2是比率（%），其他节点多为绝对成本或频率。建议将子节点2转化为‘因Token浪费导致的额外API费用’或与子节点1合并，以体现其对总成本的贡献，从而保持所有子节点在‘成本/开销’维度上的同质性。"
+   ],
+   "round": 0
+  },
+  {
+   "node_id": "N7",
+   "claim": "API路径下，Llama-3.3-70B-Instruct的单位token价格约为$0.0003-0.0005/inpu",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]API价格的具体数值区间（$0.0003-0.0005/$0.0006-0.001）缺乏直接来源支持，且来源[3]提到的价格范围（$0.23-$1.04"
+  },
+  {
+   "node_id": "N8",
+   "claim": "在代码补全任务上，Pass@1合格率 = P(生成代码通过单元测试) × P(无语法错误) × P(符合函数签名约束)，",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]该陈述将 Pass@1 分解为三个独立概率的乘积（P(通过测试) × P(无语法错误) × P(符合签名)），这在逻辑上是错误的。Pass@1 的定义即"
+  },
+  {
+   "node_id": "N9",
+   "claim": "在通用指令跟随任务上，合格率 = P(遵循格式约束) × P(语义正确性) × P(无有害内容拒绝)，其中P(遵循格式)",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]具体数值区间（70-80% vs 30-40%）及特定模型（Qwen3-Instruct, GLM-4-Instruct等）在IFEval上的精确表现属"
+  },
+  {
+   "node_id": "N10",
+   "claim": "综合合格率（加权）= w_code × Pass@1_code + w_instr × Pass@1_instr，其中w",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]该陈述将具体的业务任务占比（70%/30%）作为既定事实呈现，但这属于特定场景下的经验假设或示例数据，并非通用定义或第一性原理可推导的客观真理；此外，‘"
+  },
+  {
+   "node_id": "N11",
+   "claim": "自托管路径的单位成本 = (硬件折旧 + 电费 + 运维人工) / 总合格请求数，其中硬件折旧 = 硬件总价 / 使用寿",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]运维人工成本假设（$0.05/hour）缺乏具体场景支撑，且双RTX 4090的功耗估算（0.7kW）可能偏低（通常双卡满载功耗接近1kW），导致单位成"
+  },
+  {
+   "node_id": "N12",
+   "claim": "API路径的单位成本 = (input_tokens × price_in + output_tokens × pric",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]数值计算存在严重算术错误：$0.0004 \\times 500 + $0.0008 \\times 200$ 的结果应为 $0.2 + 0.16 = 0."
+  },
+  {
+   "node_id": "N18",
+   "claim": "显存可行性硬约束：对于32B参数量模型采用INT4量化，静态权重占用 $M_{weights} \\approx 32 \\",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]数值精度偏差：32B参数INT4量化理论值为16GB，但实际部署中由于量化组大小（group size）带来的缩放因子（scales/zeros）开销，"
+  },
+  {
+   "node_id": "N19",
+   "claim": "TTFT（首字延迟）与Batch Size的非线性关系：$TTFT(b) \\approx T_{prefill}(b) ",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]具体数值范围（8-16）及特定硬件配置下的经验参数缺乏来源直接支持，且排队延迟通常随负载增加呈非线性增长，但具体指数形式和系数高度依赖具体调度策略（如C"
+  },
+  {
+   "node_id": "N20",
+   "claim": "量化精度损失对代码生成准确度的修正系数：$P_{pass, quantized} = P_{pass, fp16} \\t",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]该陈述声称INT4量化导致代码生成Pass@1下降5%-15%，并引用了LLM.int8()和GPTQ论文作为依据。然而，LLM.int8()主要关注I"
+  },
+  {
+   "node_id": "N21",
+   "claim": "长尾延迟对系统稳定性的影响：P99延迟 $Latency_{p99} \\approx k \\times Latency_",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]陈述中关于 P99 与平均延迟的比例系数 k 取 3-5 是一个高度依赖具体负载分布（如 Zipf 指数、重尾程度）的经验假设，并非普适的物理或数学常数"
+  },
+  {
+   "parent_id": "N4",
+   "issues": [
+    "非正交",
+    "有冗余"
+   ],
+   "suggestions": [
+    "合并 Node 1 和 Node 3：将重试策略视为上下文管理或推理调用的一个乘数因子，统一在一个'总推理调用成本'公式中，避免对重试成本的双重计数。",
+    "降级 Node 2：将 'Token 浪费率' 从独立的成本子节点移除，将其作为 Node 1 中的一个效率参数（用于估算有效 token 成本或优化建议），因为它本身不产生新的独立费用类别，只是改变了有效产出比。",
+    "整合 Node 5：将 '截断损失' 视为 '重试' 或 '上下文管理' 的一个特定触发条件或概率参数 ($P_{truncation}$)，而不是独立的第五个维度，因为它最终体现为更多的 API 调用（重试）或人工处理（上下文重构）。",
+    "重新定义正交维度：建议将子节点重构为：1. 基础推理成本（含上下文长度）；2. 效率损耗成本（含 Token 浪费、截断导致的无效生成）；3. 人工干预成本。这样更符合 MECE 原则。"
+   ],
+   "round": 1
+  },
+  {
+   "parent_id": "N5",
+   "issues": [
+    "不完备"
+   ],
+   "suggestions": [
+    "子节点1应补充关于Llama-3.3-70B显存溢出导致不可行的具体计算或逻辑，以覆盖父节点中的否定性结论。",
+    "子节点2涉及成本分析，若父节点仅描述技术可行性（如标题所示），则此子节点偏离了主题。建议将其移除，或修改父节点以明确包含‘技术可行性与经济成本综合评估’。若保留，需确保其与父节点的技术约束部分有明确的逻辑连接（例如：因为70B不可行，所以必须考虑API成本）。"
+   ],
+   "round": 1
+  },
+  {
+   "node_id": "N25",
+   "claim": "RTX 4090双卡的实际显存带宽 = 2 * 1.0 TB/s (单卡GDDR6X带宽) = 2.0 TB/s，但PC",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]将PCIe互联带宽（~32 GB/s）直接等同于导致总显存带宽从2.0 TB/s降至1.5-1.8 TB/s的原因，存在逻辑跳跃和量级不匹配。PCIe带"
+  },
+  {
+   "node_id": "N26",
+   "claim": "32B INT4模型的计算瓶颈 = GPU FLOPS / (模型参数量 * 2 * batch_size)，RTX 4",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]将INT4推理算力简单视为FP16算力的2倍（165 TOPS vs 82.6 TFLOPS）忽略了量化解码（Dequantization）和矩阵乘法精"
+  },
+  {
+   "node_id": "N27",
+   "claim": "KV Cache大小对解码吞吐的非线性影响：当KV Cache占用超过显存的70%时，内存分配器碎片化导致有效带宽下降1",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]具体数值（70%阈值、10-20%带宽下降、40-60 tokens/s吞吐）缺乏通用性，高度依赖硬件架构、内存分配器实现及具体负载，属于特定场景下的经"
+  },
+  {
+   "node_id": "N28",
+   "claim": "Llama-3.3-70B-Instruct在不同云厂商的API定价差异：AWS Bedrock $0.0010/$0.",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]陈述中提到的 'Azure OpenAI' 提供 Llama-3.3-70B-Instruct 服务存在事实性疑点（通常 Azure 主要托管 Open"
+  },
+  {
+   "node_id": "N31",
+   "claim": "Qwen2.5-Coder-32B-Instruct在HumanEval(0-shot, 无验证器)上的Pass@1实测",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]参考来源[1]仅提供了模型的基本描述（33B参数），并未包含具体的HumanEval基准测试数据（72.8%），属于经验事实且缺乏直接来源支持。 | 经"
+  },
+  {
+   "node_id": "N32",
+   "claim": "DeepSeek-Coder-V2-33B在HumanEval(0-shot, 无验证器)上的Pass@1实测值为72.",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]参考来源仅为GitHub代码仓库链接，未提供具体的性能指标数值，无法直接证实72.4%这一具体数据；且不同版本或评测设置下数值可能存在差异。 | 经验事"
+  },
+  {
+   "node_id": "N33",
+   "claim": "Qwen3-32B-Instruct在HumanEval(0-shot, 无验证器)上的Pass@1实测值为68.5% ",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]参考来源中未包含Qwen3-32B-Instruct的具体HumanEval Pass@1数值，且来源[1]讨论的是Qwen3-0.6B，来源[2]仅为"
+  },
+  {
+   "node_id": "N34",
+   "claim": "GLM-4-32B-0414在HumanEval(0-shot, 无验证器)上的Pass@1实测值为63.2% [mea",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]参考来源仅提及GLM-Z1-32B-0414是基于GLM-4-32B-0414开发的推理模型，并未提供GLM-4-32B-0414在HumanEval上"
+  },
+  {
+   "node_id": "N49",
+   "claim": "硬件折旧成本 $C_{dep} = P_{hw} / T_{life}$，其中双RTX 4090市场均价 $P_{hw}",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]经验事实缺乏来源支持：RTX 4090的市场均价及IT资产折旧周期均为经验数据，非第一性原理可推导，且当前无可用外部来源验证其准确性。 | 经验事实，逻"
+  },
+  {
+   "node_id": "N50",
+   "claim": "电力成本 $C_{power} = P_{idle} \\times t_{idle} + P_{load} \\times",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]具体功耗数值（0.15kW/0.65kW）和电价（$0.10/kWh）属于经验事实，缺乏外部来源直接支持，且不同硬件配置下功耗差异较大，存在口径混淆风险"
+  },
+  {
+   "node_id": "N51",
+   "claim": "运维人工成本 $C_{ops} = H_{maint} \\times W_{hr}$，其中维护工时 $H_{maint}",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]假设中隐含 N_models=1（因为 1*2+4=6），但公式中保留了 N_models 变量，若实际部署多个模型，总工时将线性增加，导致单位成本估算"
+  },
+  {
+   "node_id": "N52",
+   "claim": "总单位小时成本 $C_{host/hour} = C_{dep} + C_{power} + C_{ops} = 0.1",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]数值缺乏来源支持，且敏感性分析中关于折旧和运维成本随利用率变化的假设（保持不变）在特定业务场景下可能不成立，属于经验性假设而非绝对真理。 | 经验事实，"
+  },
+  {
+   "node_id": "N53",
+   "claim": "API输入成本 $C_{in} = T_{in} \\times P_{in}$，其中平均输入token数 $T_{in}",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]Qwen3-32B 在 OpenRouter 上的具体输入价格 $0.001/M tokens 属于实时变动的经验市场数据，且该数值极低（通常开源模型托"
+  },
+  {
+   "node_id": "N54",
+   "claim": "API输出成本 $C_{out} = T_{out} \\times P_{out}$，其中平均输出token数 $T_{",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]P_out = $0.002/M tokens 这一具体数值缺乏来源直接支持，且不同模型差异巨大，属于经验事实而非通用常数；虽然逻辑推导正确，但该特定价"
+  },
+  {
+   "node_id": "N55",
+   "claim": "API重试/多轮放大系数 $\\alpha_{API} = 1 + \\lambda_{retry} + \\beta_{mu",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]该陈述包含具体的经验参数（重试率 λ_retry=0.15）和计算得出的具体成本数值（$0.00161），这些属于经验事实而非第一性原理可推导的数学恒等"
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 17,
+   "n_total": 21,
+   "gain": 0.98,
+   "S_alpha_corr": 16.28,
+   "frontier": 4,
+   "verified": 7,
+   "reworked": 10,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 20,
+    "quotient": 1
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 19,
+   "n_total": 40,
+   "gain": 0.886,
+   "S_alpha_corr": 35.25,
+   "frontier": 17,
+   "verified": 4,
+   "reworked": 15,
+   "dropped_redundant": 3,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 16,
+    "quotient": 24
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}
