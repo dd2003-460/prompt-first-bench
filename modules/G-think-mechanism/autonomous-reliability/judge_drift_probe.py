@@ -569,8 +569,11 @@ def main():
     if calib is None:
         die(f"calibration set not found: {CALIB_FP}")
     anchors = calib["anchors"]
-    if len(anchors) != 12:
-        die(f"expected 12 anchors, got {len(anchors)}")
+    # T6 (2026-12-03): 锚点集从 12 扩到 20 (v2, 补 8 个真 hit 锚点)。
+    # 原硬校验 ==12 会让 v2 在任何模式下中止; 放宽为 >=12 (12 = v1 下限,
+    # 少于 12 仍是异常状态, 保留 die)。
+    if len(anchors) < 12:
+        die(f"expected >= 12 anchors, got {len(anchors)}")
 
     # ---------- --calibrate: 离线校正层 (不调端点) ----------
     if a.calibrate:
