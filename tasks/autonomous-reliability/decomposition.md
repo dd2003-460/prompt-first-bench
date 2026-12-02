@@ -85,13 +85,17 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T2 漂移报警接进判分（每次 judge 运行顺带跑校准探针，一致率跌破阈值报警；**基线按 prompt sha 版本化**——rubric 改版=新基线非报警） | T1b | judge-calibration-set.json(baseline 字段) + score_per_node_judge.py | judge_drift_probe.py+回执 | d650134ba ✅ | sub-27b |
 | T2b 漂移报警统计升级（Lee-Lab 2511.21140 诊断试验校正：theta=(p+q0-1)/(q0+q1-1)+双源 CI，报警判据从"翻转计数>3"改为"校正后 theta CI 下界跌破基线"；q0/q1 从 12 锚点 T1b 基线重算，p 从 V6 flip 分析取；保留 Hamming 作诊断量） | T2+T1b | judge-noise-floor.json + V6 flip 分析 + Lee-Lab calibration.py 两函数 | judge_drift_probe.py 加校正层+回执 | [待] | sub-27b |
 | T3 缺口日志+间接真值（缺口后续命中率） | 无 | 缺口日志 | 命中率脚本 | [待] | 判断-Lead |
-| T4 置信度门控阈值 | T1b（基线给数据） | calibration-baseline.json | 门控规则 | [待] | 判断-Lead |
-| T5 Goal Contract 冻结（stage-gate goal JSON 加 invariants+change_policy=explicit_approval，改动需显式审批） | 无 | stage-gate goals/*.json | schema+检查脚本 | [待] | sub-27b |
-| T6 锚点分层扩充（命中锚点+judge-机械不一致锚点进校准集；T2 探针从行为漂移到质量方向可判） | T1a | 双向归因数据(l2-attribution) + 10 run | judge-calibration-set.json v2 | [待] | sub-27b |
-| T7 分解器漂移度量（任务树 Coverage 机械核对：goal 约束清单 vs 任务表行覆盖，每周期算） | T5 | goal JSON + decomposition.md 任务表 | 覆盖率脚本 | [待] | sub-27b |
+| T4 置信度门控阈值（**RSI 修正**：①升级阈值按"达到 D 判一致水平 X%"校准，X 由 T1c 人判定；②先测 L1 机械层×L2 异族层错误相关性，相关则级联作废改单级——论文实测 correlated judge errors limit cascade gains） | T1b+T1c | calibration-baseline.json + L1/L2 判定对 | 门控规则+错误相关性测量 | [待] | 判断-Lead |
+| T5 Goal Contract 变更接受判据（**RSI 修正**：从"冻结+审批"升级三件套：①冻结不变量 ②变更接受判据=成对比较+回归感知（T2 探针当回归执行器，改动前后重判 12 锚点退化即拒）③适用范围扩到 improver 层(loop 流程/SOP/rules)不只 goal JSON。纯审批=合规仪式≠检验，重蹈 v1 正交性自检被废的坑） | 无 | stage-gate goals/*.json + T2 探针 | schema+回归检查脚本 | [待] | sub-27b |
+| T6 锚点分层扩充+锚点移除检验（命中锚点+judge-机械不一致锚点进校准集；**RSI 修正**：rubric 改版后检验锚点集有效性——去掉某锚点后指标是否仍有效，防评估器共漂） | T1a | 双向归因数据(l2-attribution) + 10 run | judge-calibration-set.json v2 + 锚点移除检验回执 | [待] | sub-27b |
+| T7 分解器漂移度量（L1 静态核对：goal 约束清单 vs 任务表行覆盖；**RSI 修正** L2 受控延续：decomposition 改版后同初始状态同预算跑 N 步比产出，预算不匹配对比无效——静态核对测不了"新版分解器是否更能产生好 run"） | T5 | goal JSON + decomposition.md 任务表 | 覆盖率脚本+受控延续脚本 | [待] | sub-27b |
 | T8 幂等键（派发前查重 Hash(run_id,task_id,action_id)，防重复派发事故复发） | 无 | 派发台账 | 查重脚本 | [待] | sub-27b |
+| T11 事件溯源对账（**RSI 修正**：schema 必含三要素——版本依赖图(修改A依赖B)+执行回放入口+独立审计点(军师可审计)；朴素事件日志只有 provenance，缺依赖和回放无法跨代排查） | 无 | 派发台账+commit 历史 | 对账 schema+脚本 | [候选] | sub-27b |
+| T12 经验固化前门控（**RSI 新增维度**：记忆/skill/rules 入库前过机械检查——来源可追溯+无红线内容+与现有规则不矛盾。论文证据：污染固化成技能后删原始经验也清不掉，本系统持久载体目前无门控） | 无 | 待入库的 memory/skill/rules 变更 | 门控检查脚本 | [候选·中优] | sub-27b |
 
 **外部交叉验证（2026-12-02 ChatGPT，conf 0.85 本地操作史印证）**：五平面架构（Goal Integrity/Execution Control/Verification&Drift/Durable State/Resource&Safety）；候选 T9 压缩审计、T10 分层预算熔断、T11 事件溯源对账（高收益高成本，先观察）。全文 `external-crossval-agent-reliability-20261202.md`。
+
+**arXiv/GitHub 成熟方案调研（2026-12-02，回应 D"不 general"质疑）**：HalMit(2507.15903,FAIA)=T2 漂移探针的成熟版（动态查询探索 vs 我固定锚点特例）；Lee-Lab(2511.21140)=T2b 诊断试验校正；RSI roadmap(2611.37168) 深读 20 条设计模式映射（10 条改进 T1-T8/4 条新维度/6 条验证已有）→ 本报告 §4 已落 T4-T7/T11/T12 修正。调研落盘 `research/mature-solutions-survey-20261202.md` + `research/rsi-roadmap-reading-20261202.md`。**空缺登记（暂不立项）**：P13 谱系生产力、P20 反事实协议测试——本系统寿命尚短（天级），风险未显现，等跑到周级再评估。
 
 ## 下一步
 - **T2 漂移报警**（完成 d650134ba）：首测 no-alert（hamming 2/12，C1/C6 翻转=已知 flaky 形态，阈值 3 吸收）；accuracy 0.5833 与 T1b 一致（水位未变）。v6 rubric 落地后跑 `--record-baseline` 换新基线。
