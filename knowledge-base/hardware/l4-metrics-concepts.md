@@ -13,3 +13,11 @@
 - 典型量级: compute-bound kernel 的 SM occupancy 目标 50%-90% [待核验]；decode GEMV 是带宽 bound，occupancy 偏低（常 <30%）不一定代表性能差 [待核验]。
 - 可从规格推: h100.json 无 occupancy 直接字段，只能经 SM 数 × 每 SM 最大驻留线程上限间接约束（h100.json 无 SM 数字段 [待核验]）。
 - 常见误区: SM occupancy ≠ 性能；occupancy 过高会挤占寄存器与 L2 cache（register pressure 权衡）[待核验]。
+
+## Tensor Core Utilization (tensor core 利用率 / TC 活跃占比 / NCU: sm__pipe_tensor_op_hmma.avg.pct_of_peak_sustained_active)
+- 定义(大白话): tensor core utilization 衡量张量核心（TC）的时间片里有多少比例在做矩阵乘累加（MMA），而不是空闲或跑标量 ALU。
+- 公式: tensor core utilization = TC 活跃周期数 / 总周期数（第一性原理: 利用率 = 有效工作周期 / 观测窗口总周期，NCU 按 pipe 计数）。
+- 等价口径: 也可用 TC 实际吞吐 / 峰值 TC 吞吐 表达（fp16 matmul 峰值 = flops_fp16_tflops，见 h100.json 字段）。
+- 典型量级: 大 batch prefill GEMM 的 tensor core utilization 常 50%-80% [待核验]；decode 阶段 GEMV 形状瘦长，TC 利用率常 <20% [待核验]。
+- 可从规格推: h100.json 的 flops_fp16_tflops 给出峰值分母（H100 80GB-SXM 该字段当前为 null [待核验]，需补 NVIDIA 官方 fp16 dense 峰值）；mem_bw_tbps=3.35 给出 roofline 拐点斜率。
+- 常见误区: 看 TC 利用率必须配 flop 口径（dense/sparse、fp16/bf16/int8）；不同精度的 TC 利用率不可直接比较。
