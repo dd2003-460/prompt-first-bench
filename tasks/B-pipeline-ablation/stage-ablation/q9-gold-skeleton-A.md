@@ -5,17 +5,20 @@
 > 独立性: 外部结论全部本轮独立调研（GitHub 开源实现 → arXiv abs 页逐个核验 → 与本仓 83-run 实测交叉对照 → 自推）；**未复用** gold-tree.md(Q1)/gold-Q6/gold-Q9 的数值与结构。
 > 核验纪律: 凭记忆写下的 4 个 arXiv ID 被 abs 页证伪并弃用（见附 4）；论文自报数字未经复现标 [待交叉验证]；本沙箱无法核验的标「未验证」。
 > 泄露边界（硬规则②）: 5 项因子已在题面清单内；本文件的骨架结构/阈值/数值不得进 prompt。
-> 冻结（硬规则③）: 状态=待 Lead 与任务卡 B 对比 + D 确认后冻结，此后改动需 D 确认。
+> 冻结（硬规则③）: ✅ 已冻结（2026-12-02，D1 排序键裁定落 rubric——主排序键=纯 post_acc，A 版乘性惩罚项降诊断指标；裁决记录见 `q9-gold-skeleton-AB-comparison.md` §决策记录）。此后改动需 D 确认或走题面 v1.1 修订重开。
 
 ---
 
 ## 核心（排序键 + 分解树 · 46 行，≤50 达标）
 
 ```
-N-0  单位预算闭环成功率  J = post_acc × (150 / n_realized)                     SHARE 1.00  split
+N-0  闭环成功率  J = post_acc（主排序键；D1 裁定 2026-12-02 冻结：纯 post_acc）   SHARE 1.00  split
 │    post_acc = n_search_verified / (n_search_verified + n_contradicted)   ← metacog_axis v1.1 口径, unverifiable/ambiguous 不进分母
+│    诊断（非排序）: J_diag = post_acc × (150 / n_realized) —— A 版乘性惩罚项，D1 裁定后降为诊断指标：随排序一起报、供分析，不进排序/门禁
+│         （目的=抓"极小树刷比率"退化；语义 bug：50 档 J_diag=2.69>1，饥饿≠高效；其反退化关切由下方护栏覆盖）
+│    排序护栏: n_realized < 0.8×150 (=120) 的臂不计入排序（单列"早停臂"）；post_acc 为唯一主排序键
 │    n_realized = len(nodes) @ max_nodes=150 硬钳制后（s5_state_machine.py:1394-1405）——不取"计划节点数"
-│    作用面: 能力轴=J 的上界 | 预算轴=J 的分母 | 检索质量轴=J 的分子 | 记忆轴=分母折扣 | 闭环=分子转化闸
+│    作用面: 能力轴=J 的上界 | 预算轴=护栏/诊断分母 | 检索质量轴=J 的分子 | 记忆轴=分母折扣 | 闭环=分子转化闸
 │
 ├─ N-1 模型能力轴（元认知增益 vs 规模）· 5 判定叶
 │  ├─ [能力] 自我认识信号载体在权重不在 prompt：事实层自我认识以线性特征存在于 residual stream、训练早期即涌现、中间层峰值、对格式扰动稳健 → prompt/harness 只能"读出+外置监控"，不新增监控能力 | 口径: 同题面同预算下 gap_rate 与 healthy_gap_rate 跨提示模板变体的方差（方差小=格式非主因） | https://arxiv.org/abs/2505.21399 | conf 0.6（特征存在性 0.8；"prompt 不能新增"为外推=未验证）
@@ -90,7 +93,7 @@ N-0  单位预算闭环成功率  J = post_acc × (150 / n_realized)            
 | 10 | 采样 | temp=0 + **串行单请求（并发数=1）** | 实测：并发×4 下同 prompt 输出全不同（verification-sop-literature-20261121.md）→ 并发不钉死则 J 不可复现 |
 | 11 | 复现下限 | 每臂 ≥3 rep + Welch t p<0.05（ε≈0.1） | N-5.5 + TRUST |
 | 12 | judge 口径 | cov = bge-m3 cosine≥0.70 命中 gold 单元；J 不做 judge 加权（避免与排序键混淆） | judge_v1 冻结口径 |
-| 13 | J 有效性下限 | n_realized < 30 的 run 不计 J（防"极小树刷比率"退化）| **[待 D 定]**，本骨架给值不给权威 |
+| 13 | 排序护栏 + 诊断（原 J 有效性下限）| n_realized < 0.8×150 (=120) 的臂不计入排序（单列"早停臂"）；乘性惩罚项降为诊断 J_diag（报，不进排序/门禁）| D1 裁定 2026-12-02 冻结（裁决记录 `q9-gold-skeleton-AB-comparison.md` §决策记录）；原 n_realized<30 下限被 0.8×cap 护栏取代 |
 
 ## 附 3 · 能力边界（题面要求显式声明"150 节点内无法验证"）
 
