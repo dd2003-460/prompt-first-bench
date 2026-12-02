@@ -100,7 +100,7 @@
 | M4 排除/归约清单 ✅ 完 | M1+M3 | feature-coverage.json + ring-check-m1.md | exclusion-list.md | 同上 | 判断-Lead |
 | M5 gold 改写建议（C 类 → B/A）✅ 完 | M1 | feature-coverage.json (C 类 residual) | gold-rewrite.md | 同上 | 判断-Lead |
 | judge rubric v6 全量重判 ⏳ 在跑（追加"定量锚一致性"条款；探针验证追加式>替换式） | 双向归因(任务6) | oood-probe 10 run + v5 判定 + l2-attribution 节点类别 | rubric-v6/*.json + rejudge_rubric_v6.py | de34eb3c9 | bash-batch（PID 94304） |
-| judge 解码噪声底测量 ⏳ 在跑（10 样本×3 重判，v6 翻转矩阵的噪声基准） | v6 重判 | v5 判定采样 + 8787 | judge-noise-floor.json | 待落 | sub-27b（deleg_dea72ace） |
+| judge 解码噪声底测量 ✅ 完（10 样本×3 重判；temperature=0 下 20% flaky，2/10 均 2:1 分裂且多数票与 v5 原判定相反；抖动集中于"部分在场"类语义模糊节点 N-1.3.1/N-0 → 与"形式约束稳定/存在约束不稳"框架吻合） | v6 重判 | v5 判定采样 + 8787 | judge-noise-floor.json | f563d0d11 | sub-27b（deleg_dea72ace） |
 | v6 vs v5 翻转矩阵分析（按 L2 类别翻转率 + 反向 22 保持率 + 噪声底校正） | 上两项 | rubric-v6/*.json + v5 + noise-floor | rubric-v6-analysis.json/.md + analyze_rubric_v6.py | de34eb3c9 | 脚本-Lead |
 
 ## M1 实测结果（v2，2026-12-02）
