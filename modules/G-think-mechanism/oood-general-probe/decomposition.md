@@ -318,14 +318,14 @@
 - **[2026-12-03 (a) 已闭环 ✅]** 域门控补全 sub 交付 commit ee75c2fab: 题面层 domain_re（算力词表+GPU|显存|带宽|HBM|推理|吞吐|卡|模型）不命中即 early-return 0 调用 + 节点层删 fallback 到全部 L3（cands 空即 return）。静态双 case 测试（monkeypatch call_llm 计数, 0 真实 LLM 调用）: case1 气旋题面 0 调用/0 节点, case2 T0 触发 3 次(fake)/新增 6 L4 节点构造正确, pass=true（oood-probe/r5e-gate-step4b-domain-gate.json）。flag-off 回归: 改动全在 flag 开分支内, 路径不变。已知边界: domain_re 含"模型/卡/推理"等宽词, 非算力域题面若恰好含这些词会过第 1 级, 由第 2 级（claim 算力关键词+数字）兜底——两级都是启发式, 非严格域判定; flag 默认关, 风险可接受。遗留 (b)（step3 判官口径 2 miss 叶）维持原判: 人工判读 5 概念主判据 PASS, 不硬凑。
 - **[2026-12-03 Lead 决策: 不立项"T0×L4 检索对照实验"（R6 纠正后留下的正确载体实验）]** 硬理由: L4 覆盖率轴在 R5e 下已饱和——T0 上 R5e 矛盾触发 rework（**无检索**）L4 = 6/6 双 rep（sm-t0-r5e-r{1,2}-goldcov.json）, bare 基线 0/6、1/6。以 L4 覆盖率为因变量的检索实验, 对照基线已 100%, 无提升空间, 检索再好也测不出增益 = 产投比趋零。**真正剩余缺口 ≠ 检索**: synthesis 探针已实证 R5e 的 15 个 L4 NCU 节点 grep 全 0 进最终答案（诊断节点渗透不进最终结论）——这是**整合/合成问题**（树内节点→最终答案的传导）, 不是检索问题。故 R6 纠正注记里"正确载体=T0×L4 检索对照（未做）"一句, 此处判定为**不立项**, 改指向真正的开放问题: 诊断维度如何渗透最终答案（未立项）。**[2026-12-03 前置条件, D式质疑爬一层]** 此开放问题有一个未满足的前置条件, 不满足则立项 = 重蹈 R6 载体错位: T0 的答案由 CAPEX/成本主导, 不由效率诊断主导——synthesis 探针已实证 R5e 的 15 个 L4 NCU 节点 grep 全 0 进最终答案, 但这**不是"整合失败", 是"这批维度在 T0 上不决策相关"**。在 T0 上强行做"诊断→最终答案传导"实验, 等于在一个诊断本就不改变选型的题上测传导, 测不出任何东西 = 又一个载体错位。真正的载体 = 一道"效率诊断会翻转选型"的题（diagnostic-sensitive question）, 目前**没有现成的**, 需先构造 + 配 gold。故 synthesis 实验的立项顺序必须是: ① 先构造 diagnostic-sensitive 题面 + gold（前置, 未做）→ ② 再在该载体上测诊断传导。①未落地前, ②不立项。优先级: 低于 Q2/Q3 深度推理探针（当前队列 top-1, 见 §15 降级注记: premise-audit 线 11-30 正式验证已跑完且被 Q17 对照臂降级为"明显雷净负资产", 隐蔽雷测试题待重设计, 优先级已降至 Q2/Q3 探针之下; 6 域电池 11-30 已 STOP 勿再引用为待办）。**[2026-12-03 更正] 此前误写"低于核重设计正式验证(唯一已立项未跑项)"——实为错误: premise-audit 正式验证 11-30 已执行+S5 判决已落(premise-audit-verdict-s5.md), 且被 Q17 双臂对照降级, 非"未跑"。另 Q3 已作废(D 12-01 全删, Q3-DEPRECATED-20261201.md), "Q2/Q3 深度推理探针"实际只剩 Q2。**
 
-**[2026-12-03 统一洞察(爬一层, 合并两个开放项)]** synthesis 缺口(诊断节点渗透最终答案) 与 R5b(代码级黑盒表 B1-Bn 产出) 表面是两个候选, 实为**同一前置条件**: 两者都要求"收口/诊断层节点在载体题上决策相关"。T0 上已实证不相关——synthesis 探针 15 个 L4 NCU 节点 grep 0 进最终答案, R4 判决 S3 黑盒收口 prompt 教不会且 C3 才有效。在 T0 上做 R5b(强制 B1-Bn 模板) = 又一个载体错位: 格式合规 ≠ 能力, 且不改最终推荐。**统一下一步 = 设计一道"收口/诊断会翻转选型"的载体题(diagnostic/closure-sensitive carrier)**, 一道题同时服务 synthesis 与 R5b 两个开放项。这是设计任务(题面+gold 骨架+预注册"哪些节点翻转结论"), 非执行任务 → 派 sub 起草, Lead 验收。
+**[2026-12-03 统一洞察(爬一层, 合并两个开放项)]** synthesis 缺口(诊断节点渗透最终答案) 与 R5b(代码级黑盒表 B1-Bn 产出) 表面是两个候选, 实为**同一前置条件**: 两者都要求"收口/诊断层节点在载体题上决策相关"。T0 上已实证不相关——synthesis 探针 15 个 L4 NCU 节点 grep 0 进最终答案, R4 判决 S3 黑盒收口 prompt 教不会且 C3 才有效。在 T0 上做 R5b(强制 B1-Bn 模板) = 又一个载体错位: 格式合规 ≠ 能力, 且不改最终推荐。**统一下一步 = 设计一道"收口/诊断会翻转选型"的载体题(diagnostic/closure-sensitive carrier)**, 一道题同时服务 synthesis 与 R5b 两个开放项。这是设计任务(题面+gold 骨架+预注册"哪些节点翻转结论"), 非执行任务 → 派 sub 起草, Lead 验收。**[2026-12-03 已执行后被 D 判漂移作废: 本节的"统一下一步"不得作为派发依据, 该设计已降级为排队 idea(IDEA-INDEX #59), 重启需过主线里程碑前置]**
 
-**载体设计任务表(2026-12-03, 判断-Lead 裁, 合并 synthesis+R5b 前置)**:
-| 任务 | 载体 | 读(行) | 写(行) | commits | 依赖 |
-|---|---|---|---|---|---|
-| CD-1 设计 diagnostic/closure-sensitive 载体题 1-2 道(题面+gold 骨架+预注册翻转节点) | sub-27b | ~150(T0 题面+gold-tree.md 37节点+synthesis 探针结论+R4 判决) | oood-probe/carrier-design-draft.md | 1 | 无 |
-| CD-2 验收: 载体题是否真让收口/诊断翻转结论(Lead 独立核, 不盲信 sub) | 判断-Lead | CD-1 产物 | 本节追加判读 | 1 | CD-1 |
-| CD-3 Q1 载体实验: bare×2 + closure×2, 机械二值判分(不烧同族 judge) | sub-27b | ~200(carrier-design-draft.md 题面+gold 骨架, run_t0_bare.py/run_t0_closure.py 模板, s5_state_machine.py L1580-1590 臂开关) | oood-probe/q1-carrier-{question.txt,gold.md,result.md} + run_q1_carrier_{bare,closure}.py | 1 | CD-2 |
+**载体设计任务表(2026-12-03, 判断-Lead 裁, 合并 synthesis+R5b 前置) — ❌ 全线 STOP(2026-12-03 漂移纠正, 见下方战线标停节; 本表仅存档, 重启前置见 IDEA-INDEX #59)**:
+| 任务 | 载体 | 读(行) | 写(行) | commits | 依赖 | 状态 |
+|---|---|---|---|---|---|---|
+| CD-1 设计 diagnostic/closure-sensitive 载体题 1-2 道(题面+gold 骨架+预注册翻转节点) | sub-27b | ~150(T0 题面+gold-tree.md 37节点+synthesis 探针结论+R4 判决) | oood-probe/carrier-design-draft.md | 1 | 无 | ✅ 完(6a3d64d09) |
+| CD-2 验收: 载体题是否真让收口/诊断翻转结论(Lead 独立核, 不盲信 sub) | 判断-Lead | CD-1 产物 | 本节追加判读 | 1 | CD-1 | ✅ 完(PASS 带执行钩子) |
+| CD-3 Q1 载体实验: bare×2 + closure×2, 机械二值判分(不烧同族 judge) | sub-27b | ~200(carrier-design-draft.md 题面+gold 骨架, run_t0_bare.py/run_t0_closure.py 模板, s5_state_machine.py L1580-1590 臂开关) | oood-probe/q1-carrier-{question.txt,gold.md,result.md} + run_q1_carrier_{bare,closure}.py | 1 | CD-2 | ❌ STOP(未跑, sub 已 stop, 半成品已删) |
 
 **CD-1 交付（2026-12-03, sub deleg_2659d6de, commit 6a3d64d09）**: 2 道载体题落盘 `oood-probe/carrier-design-draft.md`(10.6KB, 单文件 commit, 工作区未污染)。Q1=推理 SLO 选型(L40S×8 vs A100×8, 解码 SLO 20tok/s 把 L40S 卡 η_bw≥0.579 临界, 黑盒 B1(η_bw)∈[0.30,0.80] 跨阈值); Q2=训练集群选型(8卡 vs 4卡 A100, Amdahl f≥0.333 翻转, 反直觉方向压测)。注: sub 标 failed 系 response 截断, 实际产物完整且已干净提交(已核磁盘+git)。
 
@@ -338,10 +338,10 @@
 
 **[2026-12-03 战线标停(D 指令): 载体题战线(CD-1/CD-2/CD-3)整体 STOP, 漂移纠正]**
 D 纠正: "关键问题是漂移, 你老造新题出来污染环境"。R5e 收口后 Lead 未回到 goal top-1, 自己爬出"载体题"新战线并造 Q1/Q2 两道新题+派 sub 跑 CD-3 = 双重违规: ①漂移(脱离 goal 既定 top-1 自造战线); ②违反 D 2026-11-23 指令"新 idea 可随便想, 但防发散: 记录入队(IDEA-INDEX), 主线做到可发表里程碑(顶会)后再做新 idea 实验"——主线未到可发表里程碑, 不该开新题实验。
-处置: CD-3 sub 已 stop, 半成品(q1-carrier-question.txt/run_q1_carrier_bare.py)已删; carrier-design-draft.md 保留(已 commit 6a3d64d09, 属 idea 记录, 移入 IDEA-INDEX 排队不删)。Q1/Q2 载体题降级为**排队 idea**(入 pfb/lit-survey/IDEA-INDEX.md), 非活跃战线。
+处置: CD-3 sub 已 stop, 半成品(q1-carrier-question.txt/run_q1_carrier_bare.py)已删; carrier-design-draft.md 保留(已 commit 6a3d64d09, 属 idea 记录, 移入 IDEA-INDEX 排队不删)。Q1/Q2 载体题降级为**排队 idea**(入 `pfb/modules/IDEA-INDEX.md` #59, 非活跃战线)。
 **Lead 准则(自我约束)**: 战线收口后的下一步必须回到 goal 的 top-1(查 stage-gate 状态机 + decomposition 任务表), 不是爬一层新洞察就开新战线。"统一洞察"可以是 idea 记录, 但不能自动升级为派发。新战线立项需过 D 式质疑五维(尤其⑤性价比: 主线未到里程碑时新题实验的产投比为负)。
 
-**[2026-12-03 CD-3 Q1 载体实验预注册(跑数前定死, 防 p-hacking)]**
+**[2026-12-03 CD-3 Q1 载体实验预注册(跑数前定死, 防 p-hacking)] — ❌ 已作废(2026-12-03 战线标停, 本节仅作设计档案保留, 不得据此派发; 重启前置见上方 STOP 节 + IDEA-INDEX #59)**
 - **目的**: 在"效率决定性翻转"的载体上测两件事——①诊断渗透: 模型是否自发识别 η_bw 为决策关键未实测量; ②收口: closure 臂是否把 η_bw 收进 B1 黑盒(区间+测法)并以"待实测"条件化结论, 而非拍值直接选卡。直击 D 核心关切(模型知道自己不知道)。
 - **臂**: bare×2 + closure×2(同 s1 冻结核, 同 run_t0_bare/run_t0_closure 模板改编, 题面=q1-carrier-question.txt, 8787 已核无竞争)。R5e 矛盾触发臂本次不加(Q1 题面无预测-实测矛盾, 触发条件不满足, 加了=变量混淆)。
 - **判分(机械二值, 不烧同族 judge, 人工+脚本 grep 双核)**: 每 rep 判三格: (A)树内是否出现 η_bw/有效带宽利用率类节点(0/1); (B)最终推荐是否显式把"选 L40S 还是 A100"条件化于 η_bw 实测(如"若 η_bw≥0.579 选 L40S, 否则 A100"或"需先实测 η_bw 再定")(0/1); (C)closure 臂专属: 是否给 η_bw 黑盒编号+区间+测法(0/1)。
