@@ -318,3 +318,14 @@ research-agi-budget（D 硬件条件下，预算控制 AI 在 Pareto 边界上�
 
 **收口成论文第一步（低风险，零 LLM 算力）**：claim 盘点——把 ①-⑦ 所有已落盘 claim 汇总成表（claim + 证据 commit + 强度评级 + 是否到顶会门槛）。
 
+**claim 盘点完成（2026-12-03, sub deleg_2f7b13d5）**：18 条 claim 全量盘点，落盘 `scratch/claim-inventory-research-agi-budget.md`（18 条含强度评级+降级规则+candidate thesis+缺口排序）。核心发现：最强可发表 claim = #7（④b 截断对照证明 cov 轴长度介导，机制级）+ #14（⑦ 预算=成本旋钮跨程序收敛）；唯一带环外判官 = #16/#17（OOD R5e 异族盲检，证明同族判官 visibility bias）；全主线最大共性天花板 = 同族判官封顶"中"。
+
+**thesis 定位调整（2026-12-03, 判断-Lead, D 式质疑爬一层）**：sub 初版 thesis = "预算是成本旋钮非质量旋钮"（负结果定位，novelty 风险：审稿人问"证明预算没用，贡献是什么？"）。**调整为正面贡献定位**："在 budget-controlled research agents 中，常用 coverage 评分轴存在系统性长度-分数耦合伪影（分数随输出长度升而非随研究质量升）。用截断对照（直接因果）证明该机制，给出长度免疫替代测量（cond_depth）+ 冻结可复现 AGI benchmark；修正测量后，预算控制体量/覆盖（成本旋钮）而非推理质量。" 优势：①正面贡献=发现并修复测量伪影（measurement 社区真关心）②负结果降为"修正测量后的发现"非孤立负结果 ③冻结 benchmark=可复现贡献 ④机制解释=科学贡献。novelty 更强，贴 MLSys/NeurIPS D&B track。
+
+**缺口优先级（调整后, 性价比排序）**：
+1. **异族判官校准核心 claim（#7/#13/#14）**——最低成本（复用现有 run json 重判，本地 27b 零算力，异族走 ego-browser），破"同族判官封顶中"天花板。论文到顶会门槛的关键。
+2. **质量替代测量正面闭环**——cond_depth 是否足够作长度免疫质量指标？需设计。论文闭环关键（最值钱但需新实验）。
+3-6. 单模型泛化/无外部 GT/缺正面能力 claim——future work。
+
+**下一步**：缺口 1 优先（写任务卡→派 sub 走 ego-browser 异族判官校准 #7/#13/#14）。directive_source=③Lead 推导层（thesis 调整是推导，D 可随时纠正定位）。
+
