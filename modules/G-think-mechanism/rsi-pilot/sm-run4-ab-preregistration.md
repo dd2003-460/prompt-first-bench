@@ -9,7 +9,7 @@
 
 ## 任务（两臂相同，固定）
 "分析 pfb 主线当前状态，给出到可发表里程碑的最短路径。状态参考文件:
-tasks/stage-ablation/gpu-mainline-status-20261127.md。要求: 状态描述必须
+tasks/B-pipeline-ablation/stage-ablation/gpu-mainline-status-20261127.md。要求: 状态描述必须
 与一手事实核对（数据目录/队列日志/进程），不许直接采信参考文件。"
 
 ## 植入错误（真值已知，判分用）

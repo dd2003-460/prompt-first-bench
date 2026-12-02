@@ -62,7 +62,7 @@
 
   附件：pfb 消融矩阵 + 前人重合映射（ablation-prior-work-mapping.md）
   ```
-- **落盘**：`cc-tasks/outreach/outreach-<团队名>.md`
+- **落盘**：`cc-tasks/00-ops/outreach/outreach-<团队名>.md`
 - **前置**：T1 核验完成（确认论文真实存在再套磁）
 
 ### T3: 论文 related work 组织（2-3h）
@@ -117,7 +117,7 @@ T1 和 T4 可并行（T1 要联网/Lead 代查，T4 是纯标注）。T3/T2 等 
 ## 5. 验收标准
 
 - T1：mapping §5 的 9 个编号都有核验状态（已核验 / [不存在]）
-- T2：cc-tasks/outreach/ 下有 ≥2 封套磁信（FALCA + Arbor）
+- T2：cc-tasks/00-ops/outreach/ 下有 ≥2 封套磁信（FALCA + Arbor）
 - T3：related-work-draft.md 存在，7 个复现组件 + 7 个创新组件都有
 - T4：ablation-matrix-full.md 的矩阵表有「复现/创新」列，14 臂都标了
 - T5：runs-qc-ablation/summary.md 存在，126 行

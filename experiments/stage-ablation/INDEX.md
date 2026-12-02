@@ -90,4 +90,4 @@
 | modules/F-theory/reports/ | production-final-report.md |
 | archive/logs/ | 全部 .log（含原 logs/ 目录 7 文件） |
 | archive/runtime-cache/ | .research-cache* 两个缓存目录 |
-| tasks/stage-ablation/ | 原 tasks/ 子目录（59 文件） |
+| tasks/B-pipeline-ablation/stage-ablation/ | 原 tasks/ 子目录（59 文件） |

@@ -12,7 +12,7 @@ gold 锚点（3090×4/W4/n=2）在 ①类 V100 价下失效，T8c 正式跑无�
 ## 翻转证据（本轮 python 实算，非手算）
 
 - 计算入口：worktree `bench/rubric-v3/tasks/T0-local-27b/reference/calc.py`（c_pass 公式与参数全 ①类，
-  4/4 验收锚已过）+ `tasks/think-trigger/exp-results/gold_gpu_oracle.py` 的口径
+  4/4 验收锚已过）+ `tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py` 的口径
   （n = n_cards//2 部署约定、N-5.1 显存门、N-5.2 带宽门、η_bw=0.80、KV 24.7 GB/流 @64K）。
 - 基准复现（题面钉死价：3090 @$1050、V100 @$2500）：
   - 3090×4/W4/n=2 = **0.6807** ¢/task（= 预注册/gold 锚 0.681，差 0.1%）✅

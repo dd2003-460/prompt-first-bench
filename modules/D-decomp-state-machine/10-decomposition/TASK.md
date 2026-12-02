@@ -13,7 +13,7 @@
 #53（深层节点信息贡献）独立 claim 被数据证伪（节点级 MI 浅层主导+深层点增益负，I≈0.004-0.006 bits），但负结果本身可发表：层→瓶颈判定信息量极小、浅层是判定信息源。三源卡方描述性锚点（L4 富集 p<0.05）保留。#53 收进 #10 当**瓶颈定位/节点归因离线分析模块**（arena 建议的最佳定位）。
 
 ## 任务
-产出 #10 的完整 1-loop 01 分解树，落盘 `pfb/tasks/decomposition.md`。
+产出 #10 的完整 1-loop 01 分解树，落盘 `pfb/tasks/D-decomp-state-machine/decomposition.md`。
 
 ### 分解树要求
 1. **正交子项**（3-7 个，每个能独立成一句话问题）：
@@ -33,7 +33,7 @@
 - 中文；每条结论标 conf(0-1)；给来源 URL；不确定标"未验证"
 - 检索渠道：arXiv abs 实抓 + web + GitHub API
 - 引文 URL 来自本次检索，未读全文的数字标未验证
-- 落盘 `pfb/tasks/decomposition.md`，commit 到当前分支
+- 落盘 `pfb/tasks/D-decomp-state-machine/decomposition.md`，commit 到当前分支
 - 完成后回执必须含 repo URL + branch + commit_sha
 
 ### 长度

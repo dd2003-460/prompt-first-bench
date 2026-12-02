@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T53b 卡点验证测试（对应 tasks/T53-bus/checkpoints-and-tests.md 矩阵）。
+"""T53b 卡点验证测试（对应 modules/D-decomp-state-machine/T53-bus/checkpoints-and-tests.md 矩阵）。
 origin: ai, 2026-11-20
 
 P0（必须全过）: T1/T2/T3/T8/T9/T10/T14
@@ -11,7 +11,7 @@ import json, os, re, sys, time, subprocess, glob
 
 STAGE = os.path.dirname(os.path.abspath(__file__))
 PFB = os.path.abspath(os.path.join(STAGE, "..", ".."))
-CC_STATE = os.path.join(PFB, "tasks/T53-bus/cc-state.json")
+CC_STATE = os.path.join(PFB, "modules/D-decomp-state-machine/T53-bus/cc-state.json")
 RESULTS = os.path.join(STAGE, "ablation-results.json")
 DRIVER = os.path.join(STAGE, "ablation_driver.sh")
 # 2026-11-20 修复: 实际在跑的是多路版 t53b-watchdog-multi.sh（pid 25886 实证）。

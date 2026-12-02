@@ -36,7 +36,7 @@ markdown 表格，逐 idea：
 
 ## [长度] ≤70 行（核心判断+关键文献+排序；检索过程放附录）
 
-## [落盘约束] 文件不存在=任务未完成：结果写入 tasks/IDEA-review/result.md
+## [落盘约束] 文件不存在=任务未完成：结果写入 tasks/00-ops/IDEA-review/result.md
 
 ## [回执指纹]
 - 本任务书 sha256（定义：全文去掉本行后的 sha256，防自引用）：c1aaa37775b448513e93e156bbcc4a1c84a14443330eabe3a20fb3505f205cab

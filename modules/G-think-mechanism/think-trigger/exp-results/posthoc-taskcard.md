@@ -3,7 +3,7 @@
 # origin: ai (2026-11-26, Lead 规划产出, sub 纯转录执行)
 
 ## 任务
-创建文件 `tasks/think-trigger/exp-results/t8c-posthoc-20261126.md`，内容 = 下面【正文】节的全文（原样写入，不改一字）。写完 commit。
+创建文件 `tasks/G-think-mechanism/think-trigger/exp-results/t8c-posthoc-20261126.md`，内容 = 下面【正文】节的全文（原样写入，不改一字）。写完 commit。
 
 ## 前置
 ReAnchor-A 的 commit 已落（hash 见派发时补充）。文档头部引用该 hash。

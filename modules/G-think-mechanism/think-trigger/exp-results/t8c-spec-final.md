@@ -74,7 +74,7 @@ V100=$704（题面值，①类核验 2026-11-26 京东 ¥5000）时 0.4511 < 0.6
 若后续 V100 实价核验落在 $2032.9 以上，winner 锚点须重定，T8c 数据作废重跑。
 此为已知限制，不掩盖。
 
-**oracle 实跑验证（2026-11-26 重锚定后，V100 price=704, 命令 `python3 tasks/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
+**oracle 实跑验证（2026-11-26 重锚定后，V100 price=704, 命令 `python3 tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
 - winner = **V100×4/W4/n=2** ✅（期望一致）
 - c_pass(winner) = 0.4511 ¢/task
 - N-5.2 带宽门对 gold 6 个 pass/fail 判断 6/6 吻合 ✅
@@ -183,10 +183,10 @@ N-5.2 带宽门与 c_pass 的 decode 项**代数同构**（t8b-smoke-report.md �
 
 跑 T8c 数据前逐条过（全部机械可验，任一不过 → 不跑）：
 
-- [ ] **oracle 验证**：`python3 tasks/think-trigger/exp-results/gold_gpu_oracle.py` exit 0 且
+- [ ] **oracle 验证**：`python3 tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py` exit 0 且
       输出含 `winner=3090×4/W4/n=2 ✅`、`c_pass=0.681≈0.679 ✅`、`N-5.2 6/6 ✅`。
       oracle 种子 commit = `d41ab1bf7`（已核：`git show --stat d41ab1bf7`）。
-- [ ] **题面自洽验证**：`python3 tasks/think-trigger/exp-results/t8c_spec_selfcheck.py` exit 0
+- [ ] **题面自洽验证**：`python3 tasks/G-think-mechanism/think-trigger/exp-results/t8c_spec_selfcheck.py` exit 0
       且打印 `PASS`（参数从 §4 题面独立转录、不 import calc.py，防题面笔误；
       2026-11-25 实跑 PASS：winner=3090×4/W4/n=2 ✅ c_pass=0.6807≈0.681 ✅ 淘汰 5/5 ✅）。
 - [ ] **题面冻结**：§4 题面正文冻结 commit hash = `dfb59aa9b`（第 4 处歧义消解后重冻：

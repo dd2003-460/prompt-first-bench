@@ -18,7 +18,7 @@
 import json, glob, os, re, sys
 
 SCAN = "/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan"
-WEB = "/Users/a1-6/Desktop/workspace/pfb/tasks/T53-bus/budget-inst-v2/web-llm"
+WEB = "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/T53-bus/budget-inst-v2/web-llm"
 JIDS = [f"J{i}" for i in range(1, 22)]
 
 

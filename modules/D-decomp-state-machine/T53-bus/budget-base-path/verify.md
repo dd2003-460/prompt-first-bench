@@ -3,7 +3,7 @@
 日期: 2026-11-29 · 验证对象: 阶段 1 落盘 (commit `972fd55c9`)
 - `modules/B-pipeline-ablation/data/q9-budget-scan/analysis.json` (12/12 全覆盖)
 - `modules/B-pipeline-ablation/data/q9-budget-scan/analysis-curves-20261128.json` (三轴曲线 + B* + 约束绑定 + 单调性)
-- 口径标准: `tasks/stage-ablation/budget-control-experiment-design-20261128.md` §4.1 三条件 + §4.2 次判决 + §4.5 caveat
+- 口径标准: `tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md` §4.1 三条件 + §4.2 次判决 + §4.5 caveat
 
 ## 检查项对照表
 

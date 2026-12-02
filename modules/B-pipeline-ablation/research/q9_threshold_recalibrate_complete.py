@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Q9 阈值重标定补全（任务卡 tasks/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 1/2）
+"""Q9 阈值重标定补全（任务卡 modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 1/2）
 
 背景: threshold-recalibration-20261127.json 当时 scan 未跑完, budgets_done 只有 [50,100]。
 本脚本: 复用 q9_threshold_recalibrate.py 的生成逻辑（同 sim 计算 / 同 sweep 口径 / 同 round 规则）,

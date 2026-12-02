@@ -4,7 +4,7 @@
 # 前置: executor-protocol.md 已含 触发检测步骤 (3.5) + 触发思考轮节 (commit 323e71328)
 
 ## 真值 (带出处)
-- 执行者协议全文: tasks/agent-orchestration/executor-protocol.md (~70 行, 整个文件当 system prompt)
+- 执行者协议全文: tasks/00-ops/agent-orchestration/executor-protocol.md (~70 行, 整个文件当 system prompt)
 - 8787 调用参数: 抄 experiments/stage-ablation/oood-probe/trigger-probe-v2/trigger_probe_v2.py 里 LLM 调用那 ~10 行 (http://127.0.0.1:8787/v1/chat/completions, model=qwen3.8-27b)
 - 触发样例: receipts/drill-D3-trigger.json (signal=矛盾, 实验节点数 37 vs 40)
 

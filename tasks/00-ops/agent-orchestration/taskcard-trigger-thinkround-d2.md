@@ -1,10 +1,10 @@
 # 任务卡: 思考轮 prompt 段 + 回执 schema 变更 D2 (2026-11-28)
 # origin: ai (Lead 派发)
-# 设计依据: tasks/agent-orchestration/trigger-impl-design-20261128.md §2-3 (读这两节, 别读全文)
+# 设计依据: tasks/00-ops/agent-orchestration/trigger-impl-design-20261128.md §2-3 (读这两节, 别读全文)
 
 ## 真值 (带出处)
 - 思考轮固定模板 4 步 (复述信号→答"依赖吗"→按信号类型验证→写 thinking_log): 设计文档 §2 原文, 逐条搬, 不改语义
-- 回执 JSON 现有字段: tasks/agent-orchestration/executor-protocol.md 的回执节 (读该节, ~30 行)
+- 回执 JSON 现有字段: tasks/00-ops/agent-orchestration/executor-protocol.md 的回执节 (读该节, ~30 行)
 - thinking_log 格式: {signal: 矛盾|卡住|缺口, evidence: str, action: str, result: str} (设计文档 §2 第 4 步)
 
 ## 执行

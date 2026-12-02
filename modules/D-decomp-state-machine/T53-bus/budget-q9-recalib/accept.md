@@ -1,6 +1,6 @@
 # accept — budget-q9-recalib（05-accept，2026-11-29）
 
-任务卡：`tasks/T53-bus/budget-q9-recalib/TASK.md`。三阶段全过 gate（cc-state.json current_index=3/3）。
+任务卡：`modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md`。三阶段全过 gate（cc-state.json current_index=3/3）。
 
 ## 1. 逐阶段验收对照
 

@@ -1,7 +1,7 @@
 # H 模块 stage01 三臂对照判决
 
 日期：2026-12-01 · 通道：1Cat-vLLM qwen3.8-27b-mtp @127.0.0.1:8787 · thinking 全开 · temp 0.7 · 每臂 3 run
-判据来源：`CRITERIA.md`（两轴）+ `../../research/drift-perturbation-sensitivity-20261201.md`（条件敏感）
+判据来源：`CRITERIA.md`（两轴）+ `../../modules/H-spell-key/research/drift-perturbation-sensitivity-20261201.md`（条件敏感）
 机械信号：`signals-result.json`（extract_signals.py，确定性零 LLM）
 
 ## 一句话判决

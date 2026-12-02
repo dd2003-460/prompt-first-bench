@@ -1,6 +1,6 @@
 # 任务卡: 预算控制实验基础路径（补评分 → 三轴曲线 → B* → 预注册判决）
 
-> 唯一指令来源。设计文档: `tasks/stage-ablation/budget-control-experiment-design-20261128.md`（§4 判决规则 / §5.1 基础路径 / §5.3 执行顺序）。
+> 唯一指令来源。设计文档: `tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md`（§4 判决规则 / §5.1 基础路径 / §5.3 执行顺序）。
 > 数据目录: `modules/B-pipeline-ablation/data/q9-budget-scan/`（12 真 run 在盘: 50/100/150/300 × 3 reps，文件名 `q9-<budget>-r<rep>-<ts>.json`）。
 > **719 档不存在**（D 11-27 15:50 停扫决策，伪产物在 `quarantine-20261127/`）——不补跑、不碰隔离区、判决按 4 档做，719 缺失写进效度注记。
 
@@ -29,4 +29,4 @@
 2. 设计文档追加「判决执行记录」节: 判决结论 + 三轴曲线摘要 + B* + 效度注记（含 719 缺失）+ commit 链。
 3. 写 `accept.md`（验收对照 + 最终 commit 列表）。commit。
 - **不 push。不补跑任何 run。不碰 quarantine-20261127/。不修改 12 个 run 原始文件。**
-- 卡住 >2 轮 → 写 `tasks/T53-bus/budget-base-path/cc-to-lead.md` 说明卡点，不要硬猜。
+- 卡住 >2 轮 → 写 `modules/D-decomp-state-machine/T53-bus/budget-base-path/cc-to-lead.md` 说明卡点，不要硬猜。

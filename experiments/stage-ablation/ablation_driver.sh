@@ -12,7 +12,7 @@ set -euo pipefail
 setopt NULL_GLOB  # zsh: glob 匹配不到时展开为空，避免 rm -f 因 nomatch 失败（T1 测试暴露）
 cd /Users/a1-6/Desktop/workspace/pfb
 STAGE=experiments/stage-ablation
-CC_STATE=tasks/T53-bus/cc-state.json
+CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json
 LOG_DIR=/tmp/t53b
 mkdir -p "$LOG_DIR" "$STAGE/ablation-runs" "$STAGE/ablation-notes"
 
@@ -73,7 +73,7 @@ SRC = os.environ["SRC"]
 ABL = f"{STAGE}/ablation-runs"
 NOTES = f"{STAGE}/ablation-notes"
 RESULTS = f"{STAGE}/ablation-results.json"
-CC = "tasks/T53-bus/cc-state.json"
+CC = "modules/D-decomp-state-machine/T53-bus/cc-state.json"
 
 dst = f"{ABL}/{RUN}.json"
 shutil.copy2(SRC, dst)

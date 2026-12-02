@@ -1,9 +1,9 @@
 # 预算控制实验设计（research-agi-budget 子项④）
 
 # origin: ai · 2026-11-28 · goal research-agi-budget 子项④：把「预算直接控制 AI 在 Pareto 边界上研究」落成可执行实验
-# 上游: tasks/stage-ablation/decomposition-research-agi-budget.md（E1-E4 设计 + T-REPAIR-1 终判）
+# 上游: tasks/B-pipeline-ablation/stage-ablation/decomposition-research-agi-budget.md（E1-E4 设计 + T-REPAIR-1 终判）
 #       modules/B-pipeline-ablation/reports/t53b/e-synth-pareto-synthesis-20261126.md（推荐操作点 budget=300）
-#       tasks/stage-ablation/q9-agi-question-v0.md（题面 v1 冻结 11-26：150 节点/5 因子/排序键 post_acc）
+#       tasks/B-pipeline-ablation/stage-ablation/q9-agi-question-v0.md（题面 v1 冻结 11-26：150 节点/5 因子/排序键 post_acc）
 #       modules/B-pipeline-ablation/data/gold-q9-units.json（gold 骨架 37 units，事后评分用）
 # 状态: 设计冻结（prereg；2026-11-28 23:25 补 §3.4 约束绑定分布——D 质疑上界归属后、评分执行前加入，此后冻结）。本文是评分与判决的唯一标准；判决执行时不得改本文规则（改=新实验）。
 
@@ -56,7 +56,7 @@
 
 ## §2 被测对象与 gold 用法（不泄露边界）
 
-- **被测对象**：Q9-agi 题面（`tasks/stage-ablation/q9-agi-question-v0.md` §题面 v1，11-26 冻结：
+- **被测对象**：Q9-agi 题面（`tasks/B-pipeline-ablation/stage-ablation/q9-agi-question-v0.md` §题面 v1，11-26 冻结：
   硬件 4×V100 本地 only / 5 因子清单 / 排序键 post_acc）。15 runs 的 question 文本 = 该题面的
   扫描版（789 字符，不含节点数预算——budget-blind，见 §1.2）。
 - **gold 骨架**：`modules/B-pipeline-ablation/data/gold-q9-units.json`（37 units / 21 叶 / 16 splits /
@@ -203,7 +203,7 @@ depth-ceiling-bound（claim-inventory L257/260），Q9 域未核。
    4. 按 §4.2 判 150 vs 300 → 5. 判决落盘（本文件追加「判决执行记录」节，新 commit）→
    6. 若触发补跑路径，另立任务卡（新 prereg 检查点）。
 
-## §6 判决执行记录（2026-11-29，基础路径执行，任务卡 tasks/T53-bus/budget-base-path/TASK.md）
+## §6 判决执行记录（2026-11-29，基础路径执行，任务卡 modules/D-decomp-state-machine/T53-bus/budget-base-path/TASK.md）
 
 ### 6.1 判决结论
 
@@ -278,7 +278,7 @@ B\*（θ_pareto=0.01/节点）：B\*_cov = B\*_inst = B\*_gate = 50（首段即�
 数据 handle：`modules/B-pipeline-ablation/data/q9-budget-scan/analysis.json`、
 `analysis-curves-20261128.json`（脚本生成不手抄）、`formula-instantiation-probe-20261127.json`（inst 轴 10 run 落盘源）。
 
-### 6.6 重标定与重判记录（2026-11-29，§4.3 预注册诊断分支执行，任务卡 tasks/T53-bus/budget-q9-recalib/TASK.md）
+### 6.6 重标定与重判记录（2026-11-29，§4.3 预注册诊断分支执行，任务卡 modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md）
 
 **重标定结果：无可用阈值 → cov 轴在 Q9 域判定无效，judge 降级为旁证，inst 轴（零 LLM 机械）为主信号。不硬选阈值。**
 

@@ -1,7 +1,7 @@
 # TRUST 论文精读 Note（arXiv:2611.10787）
 
 > origin: ai · 2026-11-22 · 触发：D 指令"2611 的 trust 论文很好，下载下来完整读一遍，做成准确讲解且有引用原文关键索引的 note"
-> 材料：`research/trust-2611.10787.pdf`（44 页）→ `research/trust-full.txt`（pdftotext 提取，2820 行）。行号索引指向 trust-full.txt。
+> 材料：`modules/F-theory/research/trust-2611.10787.pdf`（44 页）→ `modules/F-theory/research/trust-full.txt`（pdftotext 提取，2820 行）。行号索引指向 trust-full.txt。
 > 置信度：所有引文为 PDF 原文逐字摘录（来源①）。论文自报数字未独立复现。
 
 ## 0. 元数据

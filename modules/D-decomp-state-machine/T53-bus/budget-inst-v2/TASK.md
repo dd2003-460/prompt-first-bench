@@ -1,6 +1,6 @@
 # 任务卡: Q9 inst 轴换仪器 v2.1（LLM 判分 + 三指标 + 重判三条件）
 
-> 唯一指令来源。设计文档（已冻结）: `tasks/T53-bus/budget-inst-v2/DESIGN.md`（v2.1，含网页 LLM 交叉验证回执 `web-llm/design-review-20261129.json`）。
+> 唯一指令来源。设计文档（已冻结）: `modules/D-decomp-state-machine/T53-bus/budget-inst-v2/DESIGN.md`（v2.1，含网页 LLM 交叉验证回执 `web-llm/design-review-20261129.json`）。
 > 触发: D 2026-11-29 指令「确认实验真的没有问题再跑」→ v1 正则 inst 仪器审计证伪（commit 9650348ad: 长度混淆 r=0.91 / 12 叶零命中 / J7·J16 循环匹配）。
 
 ## 现状（已核，勿重查）
@@ -29,7 +29,7 @@
 
 ## 阶段 2 · 04-verify
 1. 抽 2 个 run（50-r1, 300-r2）独立重算三指标，比对 judge 文件。
-2. G5 跨家族校验: 网页 LLM 判分结果已由 Lead 预跑落盘（`tasks/T53-bus/budget-inst-v2/web-llm/`，若缺失 → 写 cc-to-lead.md 说明，不自己开浏览器）；计算 QWK + 0/1、1/2 边界混淆矩阵，落盘。
+2. G5 跨家族校验: 网页 LLM 判分结果已由 Lead 预跑落盘（`modules/D-decomp-state-machine/T53-bus/budget-inst-v2/web-llm/`，若缺失 → 写 cc-to-lead.md 说明，不自己开浏览器）；计算 QWK + 0/1、1/2 边界混淆矩阵，落盘。
 3. G6 长度控制: r(depth,chars) / r(cond_depth,chars) 计算 + 若触发截断对照则执行。
 4. 落盘 `verify.md`（对照表: 检查项 | 证据 | 通过否）。commit。
 - 门禁: verify.md 全项有证据 handle；复算一致。
@@ -39,4 +39,4 @@
 2. 落盘 `data/q9-budget-scan/recalib-rejudge-v2-20261129.json` + `analysis-curves-v2-20261129.json`。
 3. 设计文档追加「§8 执行记录」: 门禁结果 + 三层结论 + 最终判决一句话。写 `accept.md`（验收对照 + commit 列表）。commit。
 - **不 push。不重跑任何 SM run。不碰 quarantine-20261127/。不修改 12 个 run 原始文件。不修改 DESIGN.md §3 rubric（发现 rubric 有歧义 → 写 cc-to-lead.md，不自行解释）。**
-- 卡住 >2 轮 → 写 `tasks/T53-bus/budget-inst-v2/cc-to-lead.md`，不要硬猜。
+- 卡住 >2 轮 → 写 `modules/D-decomp-state-machine/T53-bus/budget-inst-v2/cc-to-lead.md`，不要硬猜。

@@ -28,8 +28,9 @@ class S(TypedDict, total=False):
     expected_ids: List[str] # 定向rework后被质疑id, ortho-check执法target-lost(消费后清)
     trace: List[str]
 
-def llm(prompt, tag, max_tokens=2000):
-    body = json.dumps({"model":"qwen3.8-27b-mtp","messages":[{"role":"system","content":"你是研究规划助手。严格按要求的格式输出，不要解释。"},{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0}).encode()
+def llm(prompt, tag, max_tokens=2000, model=None):
+    m = model or os.environ.get("MODEL") or "qwen3.8-27b-mtp"
+    body = json.dumps({"model":m,"messages":[{"role":"system","content":"你是研究规划助手。严格按要求的格式输出，不要解释。"},{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0}).encode()
     req = urllib.request.Request("http://127.0.0.1:8787/v1/chat/completions",data=body,headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=300) as r:
         msg = json.loads(r.read())["choices"][0]["message"]
@@ -209,6 +210,8 @@ continue\tyes/no\t理由
 目标: {goal}"""
                 raw = llm(prompt,"decompose")
                 trace.append(f"decompose:targeted reworks={reworks} targets={targets} len={len(raw)}")
+                if os.environ.get("DECOMP_DEBUG"):
+                    open(f"_decomp_targeted_{reworks}.txt","w").write(raw)
                 new_factors, gaps, llm_stop = _parse_factors(raw)
                 # 机械合并: 锁定因素原样保留 + 重写因素替换
                 kept = [f for f in locked if f["id"] not in {nf["id"] for nf in new_factors}]
@@ -268,14 +271,16 @@ def ortho_check(state):
             fail.append("e:no-subs")
         elif missing:
             trace.append(f"ortho-check:subs-partial missing={missing}")
-    # 定向 rework 执法: 被质疑id必须在结果中出现(保留原id约定), 消费后清除
+    # 定向 rework 观察: 被质疑id未出现在结果中(被合并/删除)。
+    # 注意: 定向 rework 允许合并/拆分/删除(质疑者可能判定某因素不该是一级因素),
+    # 故 id 消失是合法修正, 只记 trace 观察, 不硬 fail。真正的保护由
+    # j:collapse(总数不塌缩) + h:locked-regressed(锁定不动) + 质疑者下轮复查 承担。
     expected = state.get("expected_ids")
     consumed = {"expected_ids":None}
     if expected:
         lost = [i for i in expected if i not in {f["id"] for f in factors}]
         if lost:
-            fail.append(f"i:target-lost={lost}")
-            trace.append(f"ortho-check:target-lost={lost}")
+            trace.append(f"ortho-check:target-absorbed={lost}")
     # 定向 rework 回归校验: 锁定因素必须原样保留(名称/子因素/验收逐字一致)
     locked = state.get("locked",[])
     if locked:
@@ -294,6 +299,15 @@ def ortho_check(state):
     prev = len(state.get("prev_factors",[]))
     delta = len(valid)-prev if prev>0 else len(valid)
     zpc = (state.get("zero_progress_count",0)+1) if delta<=0 else 0
+    # 粒度单调性闸: 仅对**全量重写** rework 生效(locked 为空)。
+    # 定向 rework(locked 非空)允许合并/拆分/删除被质疑因素, 因素数下降是合法修正,
+    # 只记 trace; 懒惰塌缩的语义保护由质疑者下轮复查承担(机械代码分不清合理合并 vs 懒惰删除)。
+    if prev > 0 and len(valid) < prev:
+        if state.get("locked"):
+            trace.append(f"ortho-check:shrink(targeted-ok) {prev}->{len(valid)}")
+        else:
+            fail.append(f"j:collapse={prev}->{len(valid)}")
+            trace.append(f"ortho-check:collapse {prev}->{len(valid)}")
     trace.append(f"ortho-check:n={len(valid)} gaps={len(gaps)} fail={fail}")
     _write_artifact(state.get("goal",""), valid, gaps)
     _sl = float(os.environ.get("NODE_SLEEP","0"))
@@ -342,6 +356,16 @@ def _parse_challenges(text, valid_ids):
         out.append({"id":fid,"axis":p[1],"sev":sev,"text":p[3]})
     return out
 
+def _looks_no_defect(raw):
+    """识别'无缺陷'真阴性散文: 含否定结论词, 且剔除否定短语后无任何实质缺陷标记。
+    用于格式漂移时区分'真阴性(跳过重排)'与'散文漂移(需重排)', 省无效 LLM 调用。"""
+    neg = ("无缺陷","没有缺陷","未发现","无明显","无问题","合格","通过审查","无需返工","no defects","no issues")
+    if not any(n in raw for n in neg): return False
+    stripped = raw
+    for n in neg: stripped = stripped.replace(n, "")
+    pos = ("失衡","空心","缺失","升格","粒度","覆盖","severity","high","medium","违反","错误","不足","遗漏","不一致","未覆盖","拍脑袋")
+    return not any(p in stripped for p in pos)
+
 def _rewrite_targets(chs, factors):
     """被质疑因素 + 依赖闭包(质疑文本引用的其他因素id, 如'R1是C1的子属性'→R1+C1)。"""
     ids = {f["id"] for f in factors}
@@ -385,15 +409,16 @@ def challenge(state):
 4. coverage: 候选/范围未覆盖 goal 暗示的现实参照系
 输出格式(严格, 每行 TAB 分隔, 首列必须是被质疑因素的一级id, 如 H1/C1, 禁止用ch序号):
 因素id\t轴名\tseverity(high/medium)\t缺陷描述(引用具体因素id和文字, 涉及多个因素时全部列出)
-无缺陷的轴不输出""", "challenge", 1500)
+无缺陷的轴不输出""", "challenge", 1500, model=os.environ.get("CHALLENGER_MODEL") or None)
         if os.environ.get("CHALLENGE_DEBUG"):
             open(f"_challenge_raw_{state.get('reworks',0)}.txt","w").write(raw)
         chs = _parse_challenges(raw, {f["id"] for f in factors})
-        # 格式自修复: 解析0条但原文是散文(长度>80, 含severity词或中文审查痕迹) → 追加重排调用
-        if not chs and len(raw) > 80 and (re.search(r"\b(high|medium)\b", raw) or re.search(r"缺陷|问题|severity|轴", raw)):
+        # 格式自修复: 解析0条但原文>80字 → 先识别真阴性散文跳过, 否则一律追加重排调用
+        # (堵假阴性: 纯中文散文无 severity 词时旧逻辑会静默漏掉真缺陷)
+        if not chs and len(raw) > 80 and not _looks_no_defect(raw):
             raw2 = llm(f"""把以下审查意见整理成规定格式。不增删缺陷条目, 但每条必须判定severity(影响goal达成=high, 其余=medium)。每行TAB分隔, 首列必须是因素id(如H1/C1), 禁止ch序号:
 因素id\t轴名\tseverity(high/medium)\t缺陷描述
-{raw[:1200]}""", "challenge-reformat", 1000)
+{raw[:1200]}""", "challenge-reformat", 1000, model=os.environ.get("CHALLENGER_MODEL") or None)
             if os.environ.get("CHALLENGE_DEBUG"):
                 open(f"_challenge_reformat_{state.get('reworks',0)}.txt","w").write(raw2)
             chs = _parse_challenges(raw2, {f["id"] for f in factors})

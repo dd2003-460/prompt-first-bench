@@ -5,10 +5,10 @@
 把 `paper-en.md`（markdown 底本）转成 TMLR 格式 LaTeX 并编译出 PDF。纯本地工作，不联网，不改被锁文件。
 
 ## 输入（全部已就位，只用这些）
-- 底本：`/Users/a1-6/Desktop/workspace/pfb/tasks/idea53-goal/manuscript-scoped/paper-en.md`（116 行，10 节）
-- TMLR 模板：`/Users/a1-6/Desktop/workspace/pfb/tasks/idea53-goal/manuscript-scoped/tmlr-style/tmlr-style-file-main/`（tmlr.sty / tmlr.bst / fancyhdr.sty / main.tex 样例 / main.bib）
-- 图：`/Users/a1-6/Desktop/workspace/pfb/tasks/idea53-goal/manuscript-scoped/fig1-scoring-protocol.tex`（TikZ 结构图）
-- 引用：`/Users/a1-6/Desktop/workspace/pfb/tasks/idea53-goal/submission-staging/references.bib`（15 条已核验）
+- 底本：`/Users/a1-6/Desktop/workspace/pfb/modules/F-theory/idea53-goal/manuscript-scoped/paper-en.md`（116 行，10 节）
+- TMLR 模板：`/Users/a1-6/Desktop/workspace/pfb/modules/F-theory/idea53-goal/manuscript-scoped/tmlr-style/tmlr-style-file-main/`（tmlr.sty / tmlr.bst / fancyhdr.sty / main.tex 样例 / main.bib）
+- 图：`/Users/a1-6/Desktop/workspace/pfb/modules/F-theory/idea53-goal/manuscript-scoped/fig1-scoring-protocol.tex`（TikZ 结构图）
+- 引用：`/Users/a1-6/Desktop/workspace/pfb/modules/F-theory/idea53-goal/submission-staging/references.bib`（15 条已核验）
 - LaTeX 环境：`/opt/homebrew/bin/pdflatex`、`/opt/homebrew/bin/xelatex`（本机已有）
 
 ## 产出

@@ -1,9 +1,9 @@
 # 任务卡: 触发器检测器 selftest D1b (2026-11-28)
 # origin: ai (Lead 派发)
-# 被测对象: tasks/agent-orchestration/trigger_detector.py (commit 3ff59cb7b, 已验证三信号可触发)
+# 被测对象: tasks/00-ops/agent-orchestration/trigger_detector.py (commit 3ff59cb7b, 已验证三信号可触发)
 
 ## 执行
-1. 写 `tasks/agent-orchestration/test_trigger_detector.py` (stdlib only, ≤60 行):
+1. 写 `tasks/00-ops/agent-orchestration/test_trigger_detector.py` (stdlib only, ≤60 行):
    - 6 个 case, 每个构造临时输入文件 (tempfile), 调 detect(), 断言 signal 字段:
      - 缺口: plan 含无出处数字 "精度 0.92" (行内无 path/commit/运行/@) + 空回执 → 缺口
      - 矛盾: plan 含 "得分 0.87" + 回执 evidence 含 "0.92" 同主题词 → 矛盾

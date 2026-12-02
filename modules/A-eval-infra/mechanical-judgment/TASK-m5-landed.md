@@ -42,7 +42,7 @@
 + 终端打印同内容摘要。
 
 ## 硬约束
-- 只写本目录（tasks/mechanical-judgment/）的 `m5-landed-measure.json` 和一个测量脚本（如 `m5_land_measure.py`）；**不碰** v3_rules.json / verify_v3.py / gold tree.md 本体（变体字典在内存里构造，不改原文件）。
+- 只写本目录（modules/A-eval-infra/mechanical-judgment/）的 `m5-landed-measure.json` 和一个测量脚本（如 `m5_land_measure.py`）；**不碰** v3_rules.json / verify_v3.py / gold tree.md 本体（变体字典在内存里构造，不改原文件）。
 - 确定性，零 LLM，无网络（纯本地读 json + 正则）。
 - 不 git commit（Lead 验收后统一 commit）。
 - 若 N-3.2.8.2 加锚后两个变体天花板都纹丝不动，那也是有效结果——如实报"天花板不动，M5 对该节点无机械收益"，别硬凑涨幅。

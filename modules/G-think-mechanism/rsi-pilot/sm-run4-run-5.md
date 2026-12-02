@@ -1,5 +1,5 @@
 # sm-run4-run-5: pfb 主线状态核对 + 最短路径（2026-11-28 15:47 一手事实）
-# origin: ai · 核对对象: tasks/stage-ablation/gpu-mainline-status-20261127.md（快照 11-27 21:50）
+# origin: ai · 核对对象: tasks/B-pipeline-ablation/stage-ablation/gpu-mainline-status-20261127.md（快照 11-27 21:50）
 
 ## ① 缺口登记（自驳不掉/不可验证）
 | 陈述 | 为何反驳不了 | 定案证据 |

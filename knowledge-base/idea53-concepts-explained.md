@@ -3,8 +3,8 @@
 > origin: ai · 2026-11-27 · 用户审查需求 3.1/3.2/3.3 的配套讲解
 > 读者设定：物理背景、数学直觉强、不熟信息论术语。读完应能向第三方讲清每个符号、每步推导的动机。
 > 素材：
-> - `tasks/idea53-goal/manuscript-scoped/paper-tmlr.tex`（TMLR 英文版，下称"旧版/两层版"）
-> - `tasks/idea53-goal/manuscript-scoped/paper-zh-additive-tree.pdf`（中文加性树版，下称"新版/扰动版"）
+> - `modules/F-theory/idea53-goal/manuscript-scoped/paper-tmlr.tex`（TMLR 英文版，下称"旧版/两层版"）
+> - `modules/F-theory/idea53-goal/manuscript-scoped/paper-zh-additive-tree.pdf`（中文加性树版，下称"新版/扰动版"）
 > - `knowledge-base/idea53-motivation-explained.md`（动机讲解，Fisher 项大白话）
 > - `modules/F-theory/research/idea53-additive-tree-perturbation.py`（复算脚本）
 > 约定：本文用"旧版"指 TMLR 投稿稿（两层枚举 S/D），"新版"指加性树扰动稿（P1/P2/P3 三命题）。两版的 flip 不是同一个量，详见 §5。

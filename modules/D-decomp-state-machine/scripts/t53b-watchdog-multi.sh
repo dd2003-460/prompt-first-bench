@@ -9,7 +9,7 @@
 set -uo pipefail
 cd /Users/a1-6/Desktop/workspace/pfb
 STAGE=experiments/stage-ablation
-CC_STATE=tasks/T53-bus/cc-state.json
+CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json
 LOG=/tmp/t53b-watchdog-multi.log
 WATCHDOG_LOCK=/tmp/t53b-watchdog-multi.lock
 SM_STALE_THRESHOLD=1800  # 30 分钟未写日志判定卡死（180s 曾误杀 13 个正常 run，1800s 验证安全）

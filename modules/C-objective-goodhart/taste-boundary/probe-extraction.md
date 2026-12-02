@@ -20,4 +20,4 @@
 - 变量：X=节点预算 budget（max_nodes 档 50/100/150/300/719，soft cap 下界非上限），Y=judge_total=0.5*struct(depth/GOLD_DEPTH)+0.5*cov（源:e-synth-pareto-synthesis-20261126.md:117-118）
 - 参照：域内 gold（gpu 36 units / q6 46 units）：cov=bge-m3 cosine≥0.70 命中 gold 单元比例，depth 归一到 GOLD_DEPTH；judge_v1（qwen3.8-27b×1 non-IRR）（源:e-synth:117-120）
 - 现有测量量：Q7 五点 log 饱和拟合 jt=−0.1231+0.1208·ln(budget)，R²=0.987，719 实测 0.6603 残差 −0.011；三域 300→719 每节点边际收益塌 2-3.4×；推荐工作点 budget=300（conf 0.6）（源:q7-budget-response-curve.json:fits/marginal_gains；e-synth:86-100）
-- 朴素打分基线：未定义（源:两源均无"不用预算扫描的朴素度量"定义；辅源 pfb/tasks/think-trigger/decomposition.md:133,138 仅涉 harness per-stage 4096 cap 预算缺陷，非本探针基线）
+- 朴素打分基线：未定义（源:两源均无"不用预算扫描的朴素度量"定义；辅源 pfb/tasks/G-think-mechanism/think-trigger/decomposition.md:133,138 仅涉 harness per-stage 4096 cap 预算缺陷，非本探针基线）

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Q9 预算扫描: 补评分 4 run (150-r3/300-r1/r2/r3) → 12/12 覆盖 → 三轴曲线 + B*.
-任务卡: tasks/T53-bus/budget-base-path/TASK.md 阶段 1 (03-exec)。
+任务卡: modules/D-decomp-state-machine/T53-bus/budget-base-path/TASK.md 阶段 1 (03-exec)。
 
 复用 (不重写):
 - judge_v1.load_run_nodes / layer_coverage / judge_run (cov 轴, bge-m3 本地, 零 LLM)
@@ -9,7 +9,7 @@
 - analyze_q9e_scan.build_result (gate 矩阵/主端点/阈值诊断, 原样复用)
 本脚本 = 薄 wrapper: 对缺失 4 run 补 cov 评分 + 合并 inst + 三轴曲线 + B* + §3.4 约束绑定。
 
-口径 (设计文档 tasks/stage-ablation/budget-control-experiment-design-20261128.md):
+口径 (设计文档 tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md):
 - cov_leaf = 命中 gold 叶 unit 数 / 21 (叶=21, 非 37; §3.1)
 - cov_gate = 命中 gate 叶数 / 11 (J1-J5+J9-J14, lexicographic 硬门)
 - cov_trunk / cov_detail = 命中 depth≤2 (16 units) / depth≥3 (21 units) 的 gold unit 比例 (§3.2 保真度)
@@ -252,7 +252,7 @@ def main():
 
     out = {
         "_doc": "Q9 预算扫描三轴曲线 + B* + 约束绑定 (脚本生成, 不手抄). "
-                "口径见 tasks/stage-ablation/budget-control-experiment-design-20261128.md §3/§4. "
+                "口径见 tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md §3/§4. "
                 "719 档无真 run (D 停扫决策), 曲线按 4 档 50/100/150/300.",
         "judge_budgets": JUDGE_BUDGETS,
         "theta_pareto": THETA_PARETO,

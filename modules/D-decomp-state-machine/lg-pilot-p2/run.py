@@ -10,6 +10,8 @@ RESULT = os.path.join(HERE, "result.json")
 GOAL01 = "设计一个本地文献调研流程"
 GOAL03 = "基于已核验证据制定行动计划"
 EVIDENCE = "§1 本地 repo 有 IDEA-INDEX 33 条; §2 8787 是本地 proxy; §3 phase2 四场景全 PASS"
+GOAL_HW = "调研性价比最高的本地部署qwen3.8-27b的硬件系统(预算维度: 整机价格/功耗/噪音, 并发>=6, 24h稳定)"
+EV_HW = "§1 qwen3.8-27b 为 27B MoE 模型, NVFP4 量化后权重约 15GB; §2 4xV100 SXM2 16GB 单机可承载, 功耗限 180W; §3 本地 8787 为 vLLM 推理端点, max_model_len=262144; §4 并发>=6 时 decode 吞吐约 175 tok/s 峰值, 继续升并发吞吐下降"
 
 FF = ("f1\t目标分析\t\t理解问题域与成功标准;"
       "f2\t信息来源\t本地repo,文献索引\t;"
@@ -37,6 +39,12 @@ SCENARIOS = {
                  art="output/03-actions-c-cycle.md", ids=["s1","s2","s3","s4"]),
     "03-D": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"INJECT_USER_STEP":"1","ARTIFACT_SLUG":"d-interrupt"},
                  art="output/03-actions-d-interrupt.md", ids=["s1","s2","s3","s4"]),
+    # E 场景: 真实 LLM 大目标(不设 FORCE_FIXED, 走 decompose/challenge 真实 LLM 路径)。
+    # 软判定: 跑到合法终态 + 记录 challenge 行为, 不断言 gate:PASS(LLM 行为不确定)。
+    "01-E": dict(mod="graph01", goal=GOAL_HW, env={"ARTIFACT_SLUG":"e-biggoal"},
+                 art="output/01-decomposition-e-biggoal.md", ids=[]),
+    "03-E": dict(mod="graph03", goal=GOAL_HW, env={"ARTIFACT_SLUG":"e-biggoal","EVIDENCE":EV_HW},
+                 art="output/03-actions-e-biggoal.md", ids=[]),
 }
 
 def ck_count(thread):
@@ -162,6 +170,24 @@ def run_scenario(tag):
         ok = (done and st is not None and st.get("__interrupt__") and st.get("__next__") == ["gate"])
         res["pass"] = ok
         res.update(interrupt=(st or {}).get("__interrupt__"), nxt=(st or {}).get("__next__"), trace=tr)
+    elif tag.endswith("-E"):
+        # 真实 LLM 大目标: 软判定 = 跑到合法终态(PASS/END-*/INTERRUPT)且无崩溃
+        p = spawn(sc, thread)
+        done = wait_done(p, 900)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        last = tr[-1] if tr else ""
+        # interrupt 终态: gate 调 interrupt() 抛信号暂停, 不进 trace, 由 __interrupt__ 标记
+        legal_end = (last.startswith(("gate:PASS","gate:END-STOP","gate:END-CAP","gate:INTERRUPT"))
+                     or bool((st or {}).get("__interrupt__")))
+        n_factors = len((st or {}).get("factors",[])) if tag.startswith("01") else len((st or {}).get("steps",[]))
+        n_chall = len((st or {}).get("challenges",[]))
+        reworks = (st or {}).get("reworks")
+        ok = (done and st is not None and legal_end)
+        res["pass"] = ok
+        res.update(done=done, last=last, reworks=reworks, n_items=n_factors,
+                   n_challenges=n_chall, challenges=(st or {}).get("challenges",[]),
+                   trace=tr)
     return res
 
 def main():

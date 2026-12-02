@@ -18,7 +18,7 @@
 
 | 证据 | 值 | 来源 |
 |---|---|---|
-| 权威账本 done | 60/62 work_units | `tasks/T53-bus/cc-state.json` |
+| 权威账本 done | 60/62 work_units | `modules/D-decomp-state-machine/T53-bus/cc-state.json` |
 | 2 个 not-done | `stats_summary` + `repro_check` | 同上（= 本报告的"分析/复现"任务，非 SM run） |
 | SM run 文件 | 60 个 `*.json` | `data/t53b/runs/`（另 1 个 `pipeline-state.json` 是快照 manifest，非 run） |
 | 每 run 可执行命令 | `python3 ablation_run_one.py <qid> <arm> <round>` | cc-state 每个 work_unit 的 `cmd` 字段 |
@@ -26,7 +26,7 @@
 判定: **PASS**。60 个真实 SM run 全部有 run 文件；2 个 not-done 是分析/复现任务（本模块正在补），
 不是"跑了没记录"的缺口。webllm 离群 5 run（T3 处置 (a)）已单列，见 §5。
 
-复现: `python3 -c "import json;cc=json.load(open('tasks/T53-bus/cc-state.json'));wu=cc['work_units'];print(sum(v['done'] for v in wu),'/',len(wu))"`
+复现: `python3 -c "import json;cc=json.load(open('modules/D-decomp-state-machine/T53-bus/cc-state.json'));wu=cc['work_units'];print(sum(v['done'] for v in wu),'/',len(wu))"`
 
 ---
 
@@ -160,7 +160,7 @@ python3 experiments/stage-ablation/ablation_stats.py --spec t53b
 # 等价无参（回归验证一致）
 python3 experiments/stage-ablation/ablation_stats.py
 # 跑/记录对账
-python3 -c "import json;cc=json.load(open('tasks/T53-bus/cc-state.json'));wu=cc['work_units'];print('done',sum(v['done'] for v in wu),'/',len(wu))"
+python3 -c "import json;cc=json.load(open('modules/D-decomp-state-machine/T53-bus/cc-state.json'));wu=cc['work_units'];print('done',sum(v['done'] for v in wu),'/',len(wu))"
 ls modules/B-pipeline-ablation/data/t53b/runs/*.json | wc -l   # 61 = 60 SM + 1 pipeline-state
 ```
 

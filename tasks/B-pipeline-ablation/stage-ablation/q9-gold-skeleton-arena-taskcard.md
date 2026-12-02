@@ -19,7 +19,7 @@
   不改权重只用 prompt+外部工具, 预算 150 研究节点（定值）
 - 排序键: 单位预算闭环成功率 = gap 标记→补全→补全后 verified/(verified+contradicted) 占比
   (metacog_axis post_acc; unverifiable/ambiguous 不进分母, 同 q9-agi-question-v0.md L44 口径)
-- 记忆轴机制锚点（防调研发散）: pfb/research/q9-memory-axis-design-20261124.md
+- 记忆轴机制锚点（防调研发散）: pfb/modules/E-sota-benchmark/research/q9-memory-axis-design-20261124.md
   题面"记忆轴（跨 session 状态保持）"有具体机制先例——DreamCoder/LILO 的
   跨 run claim 库（verified claim 抽取→相似度注入→省重新发现节点）。
   该文档给了 3 组件结构 + 2 臂第一实验设计 + P1 实测连接（rep 间 claim

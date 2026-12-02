@@ -15,7 +15,7 @@
 - 方法：闭式数学（4 硬件 spec + workload 先验），含 resist 电阻瓶颈模型；预注册（held-out 先锁）。
 - novelty（Lead 初判）：闭式 × 增量贡献测量 × 预注册 三元组合。
 - 性质：纯闭式数学测量文，无 GPU 实验、无 eval/dataset 交付物。
-- paper 全文：本分支 tasks/idea53-goal/submission/paper.tex（9pp）。
+- paper 全文：本分支 modules/F-theory/idea53-goal/submission/paper.tex（9pp）。
 
 ## [Lead 初判（供交叉核验，不代替独立检索）]
 - 4 最近邻（可切割）：2610.10924 TME 闭式阈值 / 2402.08964 spec 回归 / 2607.13184 Microflow / 2512.01644 LLM 刻画
@@ -33,7 +33,7 @@ markdown 表格：
 
 ## [长度] ≤60 行（核心判断+关键文献+venue 排序；检索过程放附录）
 
-## [落盘约束] 文件不存在=任务未完成：结果追加到 tasks/IDEA-review/result.md（第六轮节）
+## [落盘约束] 文件不存在=任务未完成：结果追加到 tasks/00-ops/IDEA-review/result.md（第六轮节）
 
 ## [回执指纹]
 - 本任务书 sha256（定义：全文去掉本行后的 sha256，防自引用）：8c5158db02b7e328ed261d9547a9775da8127a2ada881a6f874ad8d629801951

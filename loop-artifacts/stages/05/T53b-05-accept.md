@@ -1,7 +1,7 @@
 # T53b 三路消融 — 阶段 05 验收（stage-gate: t53b-ablation）
 
-> origin: ai · 2026-11-21 · 执行通道：CC 总线（tasks/T53-bus/），非标准 loop 通道
-> 工件映射：本 goal 的 01-04 等价工件在 tasks/T53-bus/（decomposition.md = 01/03，anomaly-watchlist.md = 02.5 异常台账，verify.md = 04），loop-artifacts/stages/01..04.5 无 T53b 条目属通道差异非缺失。
+> origin: ai · 2026-11-21 · 执行通道：CC 总线（modules/D-decomp-state-machine/T53-bus/），非标准 loop 通道
+> 工件映射：本 goal 的 01-04 等价工件在 modules/D-decomp-state-machine/T53-bus/（decomposition.md = 01/03，anomaly-watchlist.md = 02.5 异常台账，verify.md = 04），loop-artifacts/stages/01..04.5 无 T53b 条目属通道差异非缺失。
 
 ## 验收标准逐项检查（goal-T53b-verify.md §3，不许抽样）
 

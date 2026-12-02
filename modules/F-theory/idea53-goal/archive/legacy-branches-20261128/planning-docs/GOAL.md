@@ -37,9 +37,9 @@
 
 | 项 | 证据 |
 |---|---|
-| 项目 research/ | pfb/research/gpu-hardware-candidates-20261124.md（硬件候选集+V_fine 构造样例）；pfb/modules/F-theory/research/idea53-info-theoretic-contribution.py+.json（节点级 MI 已有） |
+| 项目 research/ | pfb/modules/D-decomp-state-machine/research/gpu-hardware-candidates-20261124.md（硬件候选集+V_fine 构造样例）；pfb/modules/F-theory/research/idea53-info-theoretic-contribution.py+.json（节点级 MI 已有） |
 | 项目 memory/ | pfb/modules/IDEA-INDEX.md #53 行（四轮 arena 核验全记录，commits 70dca8efa/81be67cb9/82a67df96） |
-| 全局 lit-survey | pfb/tasks/IDEA-review/result.md（arena 四轮撞车核验：DDx 三阶段/信息增益消歧/步类型分类学三线占位，未见=树×类型×深度×信息贡献测量+两级判定交叉梯度） |
+| 全局 lit-survey | pfb/tasks/00-ops/IDEA-review/result.md（arena 四轮撞车核验：DDx 三阶段/信息增益消歧/步类型分类学三线占位，未见=树×类型×深度×信息贡献测量+两级判定交叉梯度） |
 | 历史结论 | 第三轮"浅层主导"=误读（词表偏向枚举型）；重释后=claim 的另一半（coarse 级浅层主导已实测成立） |
 
 ## 2. 调研对象全集
@@ -81,7 +81,7 @@
 - [x] 成立分支：outline.md（T6 @ ed2afce5e）+ **paper.md 全文 8 节 2745 词（2026-11-24 18:14，数字逐条回溯 idea53-theory-flip.json / idea53-theory-mi.json / SPECS）**
 - [ ] IDEA-INDEX #53 行更新最终状态（待做）
 
-## 7. Arena 核验看法汇总（qqbot 接手必读，来源 pfb/tasks/IDEA-review/result.md）
+## 7. Arena 核验看法汇总（qqbot 接手必读，来源 pfb/tasks/00-ops/IDEA-review/result.md）
 
 **四轮结论链**（commits 70dca8efa→81be67cb9→82a67df96，第五轮投稿策略 running）：
 - R1：强近邻 IGRPO(2607.06223)/Thought Anchors(2506.19143)/2411.11984，剩空白=深度梯度实证+瓶颈定位，conf 0.45

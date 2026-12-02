@@ -1,6 +1,6 @@
 # Q9 gold 骨架 · 记忆轴机制设计（DreamCoder/LILO 映射）
 # origin: ai · 2026-11-24 · 应用映射 E 的具体化
-# 上游: research/dreamcoder-lilo-stitch-collision-20261123.md (应用 A-E)
+# 上游: modules/D-decomp-state-machine/research/dreamcoder-lilo-stitch-collision-20261123.md (应用 A-E)
 # 下游: q9-gold-skeleton-arena-taskcard.md 任务卡 A 背景段（D 确认题面后注入）
 # 状态: 设计非实验；最便宜第一实验 = 跨 run claim 库 2 臂（Q6 150 档复用 harness）
 

@@ -18,10 +18,10 @@
 
 ## 证据链
 
-- 回执原文：`git show origin/arena/f8477718-prompt-first-bench:tasks/IDEA-review/result.md`（追加2/3/4 三节；**追加1/R1/R2 节缺失**——见下方完整性问题）
+- 回执原文：`git show origin/arena/f8477718-prompt-first-bench:tasks/00-ops/IDEA-review/result.md`（追加2/3/4 三节；**追加1/R1/R2 节缺失**——见下方完整性问题）
 - 分支澄清：IDEA-review 在 `f8477718` 分支，**非** `78602cd5`（后者 tip 停在 11-24 12:11，无 IDEA-review 目录）
 - 结论演化链：R1 conf 0.45 → R2 转发平凡性一击 → R3 conf 0.7（"链式域已撞：2601.23163 NeurIPS'26 E&D 已录"）→ R4 conf 0.6（"撞车三线占位 DDx 2602.03340 / UoT+BALAR / 步类型分类学；未见同构=树×类型×深度×交叉梯度，novelty 在测量协议不在概念"）→ R5 venue 概率（旧 claim 口径）
-- 最终 paper：`tasks/idea53-goal/submission/paper.tex`（3946 行，9pp pdf，Related Work 段有 roofline/attribution 论述但 0 正式引用）
+- 最终 paper：`modules/F-theory/idea53-goal/submission/paper.tex`（3946 行，9pp pdf，Related Work 段有 roofline/attribution 论述但 0 正式引用）
 - 05-accept 状态：实质验收通过、程序未闭环（GOAL.md §6 5/6 勾，第 6 条 IDEA-INDEX #53 行实际已更新但未勾）
 
 ## 完整性问题（subagent 临终新发现）
@@ -42,6 +42,6 @@ result.md 现存节从"追加2（=第三轮）"开始，无"追加1"节——**�
 
 - 分支：`idea53-preprint-ts-v3`（孤儿分支，仅 7 文件）
 - commit：`52d33c17ca8d8090520c41f0494dc09301b479ba` @ 2026-11-25 04:47:21 +0800
-- 内容：`tasks/idea53-goal/submission/{paper.pdf, paper.tex, body.tex, header.tex, formalism-skeleton.{pdf,tex}, SHA256SUMS.txt}`
+- 内容：`modules/F-theory/idea53-goal/submission/{paper.pdf, paper.tex, body.tex, header.tex, formalism-skeleton.{pdf,tex}, SHA256SUMS.txt}`
 - 注意：v1/v2 两次误提交（孤儿分支索引未清，带入全 tasks/ WIP）已即时删除远程分支，最终版 v3 验证过完整树后才推
 - **v4 重锁（2026-11-25 05:45）**：paper.tex 补 §6 Reproducibility 段（2d5fb05f6）+ 新增 `idea53-hds-recompute.py` 入 bundle → v3 过期。孤儿分支 `idea53-preprint-ts-v4` @ `e8754392a`（8 文件，`git archive` 解包后 `sha256sum -c` 全过，哈希自洽）。v4 尚未推远程（推 = 对外动作，随"投"一起做）

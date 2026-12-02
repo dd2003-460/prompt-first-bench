@@ -1,6 +1,6 @@
 # 05-accept: 预算控制实验基础路径 — 验收对照
 
-日期: 2026-11-29 · 任务卡: `tasks/T53-bus/budget-base-path/TASK.md`
+日期: 2026-11-29 · 任务卡: `modules/D-decomp-state-machine/T53-bus/budget-base-path/TASK.md`
 
 ## 验收对照（任务卡三阶段）
 
@@ -10,12 +10,12 @@
 | 03-exec | analysis.json 12/12 全覆盖（n_runs_per_budget 各 3） | `modules/B-pipeline-ablation/data/q9-budget-scan/analysis.json` → `n_runs_per_budget: {50:3, 100:3, 150:3, 300:3, 719:0}` | ✅ |
 | 03-exec | 三轴曲线 + B\* 落盘（脚本生成不手抄） | `modules/B-pipeline-ablation/data/q9-budget-scan/analysis-curves-20261128.json`（per_run 12 条 + curves 4 档 + bstar 三轴 + constraint_binding + monotonicity_rep_level + caveats） | ✅ |
 | 03-exec | 门禁：py_compile / json 可解析 / 每改动项有 commit | `python3 -m py_compile` 通过；两 json `json.load` 通过；commit `972fd55c9` | ✅ |
-| 04-verify | 三轴数字可复算（抽 2 档） | `tasks/T53-bus/budget-base-path/verify.md` 检查 1a/1b：档 100/300 独立重算 == 落盘 | ✅ |
+| 04-verify | 三轴数字可复算（抽 2 档） | `modules/D-decomp-state-machine/T53-bus/budget-base-path/verify.md` 检查 1a/1b：档 100/300 独立重算 == 落盘 | ✅ |
 | 04-verify | 判决口径齐全（stop_reason/约束绑定/剔除注记） | verify.md 检查 2a-2d：12/12 stop_reason；300 档 1/3 depth_ceiling 未触发剔除（注记已写）；重锚纪律未触发 | ✅ |
 | 04-verify | 效度 caveat 6 条逐条标注 | verify.md 检查 3a-3f：6 条全标注（3b 阈值伪影 = 影响显著，降级 cov 权重；3d 719 缺失 = 限域） | ✅ |
 | 04-verify | 门禁：verify.md 全项有证据 handle / 复算一致 | verify.md 15 项全有 handle；gate 44 格 + inst 12 run 交叉一致 | ✅ |
 | 05-accept | 主判决（§4.1）+ 次判决（§4.2） | 设计文档 §6.1：主判决 = **不成立**（无效判据「cov 全档 < 0.10」触发，sim_medians 0.583-0.600 全 < 0.70 阈值 → 判官伪影风险，inst 轴零 LLM 呈清晰预算响应 0.032→0.222 为主信号）；次判决 = 本批无法裁决（条件性输入：inst 轴 150 未饱和，倾向 300 方向对，不构成推翻 D 冻结） | ✅ |
-| 05-accept | 设计文档追加「判决执行记录」节 | `tasks/stage-ablation/budget-control-experiment-design-20261128.md` §6（结论 + 三轴曲线摘要 + B\* + 效度注记含 719 缺失 + commit 链 + §4.3 诊断指向） | ✅ |
+| 05-accept | 设计文档追加「判决执行记录」节 | `tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md` §6（结论 + 三轴曲线摘要 + B\* + 效度注记含 719 缺失 + commit 链 + §4.3 诊断指向） | ✅ |
 | 边界 | 不 push | 全程仅本地 commit，未执行 push | ✅ |
 | 边界 | 不补跑任何 run | 12 run 全为 11-27/11-28 在盘原文件，本任务零新 run | ✅ |
 | 边界 | 不碰 quarantine-20261127/ | 未读写该目录（仅在设计文档/curves 注记中引用其存在） | ✅ |

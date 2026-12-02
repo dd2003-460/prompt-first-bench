@@ -17,7 +17,7 @@ V100 价格从假设 $2500 核实为 ¥5000≈$704（京东 ①类, 2026-11-26�
 
 ## 执行方式（脚本解析法, 防截断, 必须遵守）
 **禁止把任何 old/new 字符串手打进脚本**（共 37 点约 22K, 手打必截断）。写一个解析器脚本 `apply_reanchor.py`（~60 行）, 由它从本任务卡文件解析替换点:
-1. 读本任务卡路径 `tasks/think-trigger/exp-results/reanchor-taskcard.md`
+1. 读本任务卡路径 `tasks/G-think-mechanism/think-trigger/exp-results/reanchor-taskcard.md`
 2. 按 `## 文件 N: <name>` 分段定目标文件（下一行 `路径: <path>` 为准）; 段内按 `### <id>.` 分替换点
 3. old/new 两种形态:
    - **行内对**: 行以 `old: ` / `new: ` 开头, 取该行第一个 ` 到最后一个 ` 之间的内容, 把 `\`` 还原为 `` ` ``
@@ -27,7 +27,7 @@ V100 价格从假设 $2500 核实为 ¥5000≈$704（京东 ①类, 2026-11-26�
 6. 37 点全过 → 跑下方「验收」3 条命令 → 全过 → git commit（message 见验收第 4 条）
 
 ## 文件 1: t8c-spec-final.md
-路径: tasks/think-trigger/exp-results/t8c-spec-final.md
+路径: tasks/G-think-mechanism/think-trigger/exp-results/t8c-spec-final.md
 
 ### 1a. L15 行（4090 敏感性措辞）
 old: `4090 敏感性已证候选集含 4090 则 winner 翻转（oracle \`check_4090_flip()\` 实跑）；定死后 oracle 实跑 winner=3090×4/W4/n=2 ✅`
@@ -79,7 +79,7 @@ V100=$704（题面值，①类核验 2026-11-26 京东 ¥5000）时 0.4511 < 0.6
 ### 1e. L74-80（oracle 实跑验证整段替换）
 old（从 `**oracle 实跑验证` 到 `→ 若入候选集 winner 翻转（排除依据，见上）`）:
 ```
-**oracle 实跑验证（本轮，命令 `python3 tasks/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
+**oracle 实跑验证（本轮，命令 `python3 tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
 - winner = **3090×4/W4/n=2** ✅（期望一致）
 - c_pass(winner) = 0.681 ≈ 0.679（calc.py 标定值，差 0.3% < 1% 容差）✅
 - N-5.2 带宽门对 gold 6 个 pass/fail 判断 6/6 吻合 ✅
@@ -89,7 +89,7 @@ old（从 `**oracle 实跑验证` 到 `→ 若入候选集 winner 翻转（排�
 ```
 new:
 ```
-**oracle 实跑验证（2026-11-26 重锚定后，V100 price=704, 命令 `python3 tasks/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
+**oracle 实跑验证（2026-11-26 重锚定后，V100 price=704, 命令 `python3 tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py`，exit 0）**：
 - winner = **V100×4/W4/n=2** ✅（期望一致）
 - c_pass(winner) = 0.4511 ¢/task
 - N-5.2 带宽门对 gold 6 个 pass/fail 判断 6/6 吻合 ✅
@@ -103,7 +103,7 @@ old: `模型按题面公式算出的 c_pass 应能对上 oracle 数值（winner 
 new: `模型按题面公式算出的 c_pass 应能对上 oracle 数值（winner 0.4511），对不上即可机械判「算术/推导错」。`
 
 ## 文件 2: t8c-preregistration.md
-路径: tasks/think-trigger/exp-results/t8c-preregistration.md
+路径: tasks/G-think-mechanism/think-trigger/exp-results/t8c-preregistration.md
 
 ### 2a. L11（预算值）
 old: `在 token 预算匹配（两臂同为 24576 completion tokens）且题面无歧义（三歧义已消解）的条件下，`
@@ -160,7 +160,7 @@ old: `3. 三判据全过 → **H1 成立（多阶段赢）**，claim 限定为�
 new: `3. 三判据全过 → **H1 成立（多阶段赢）**，claim 限定为「27b + 本题面 + 73728 预算上限下`
 
 ## 文件 3: run_exp_t8c.py
-路径: tasks/think-trigger/exp-results/run_exp_t8c.py
+路径: tasks/G-think-mechanism/think-trigger/exp-results/run_exp_t8c.py
 
 ### 3a. L3（注释）
 old: `# T8c 跑数脚本：pfb 六阶段 vs 直接求解（GPU 选卡题，token-matched 24576/臂）`
@@ -191,7 +191,7 @@ old: `                       "token_matched_budget": 24576,`
 new: `                       "token_matched_budget": 73728,`
 
 ## 文件 4: t8c_spec_selfcheck.py
-路径: tasks/think-trigger/exp-results/t8c_spec_selfcheck.py
+路径: tasks/G-think-mechanism/think-trigger/exp-results/t8c_spec_selfcheck.py
 
 ### 4a. L7（注释）
 old: `#       若被模型照抄执行, 能否复现 oracle winner = 3090×4/W4/n=2 (c_pass≈0.681)。`
@@ -222,7 +222,7 @@ new: `sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.a
 - judge `_winner_patterns` 表格行变体只认 `V100 | 4 |`（紧邻）, 不认 `V100 SXM2 | 4 |`（带后缀）→ probe TBL 两例（CORRECT_TBL/ERR_A3_TBL）误判 A2。HEAD 版即红（judge 已切 V100 世界但正则未适配后缀）, 非本卡引入。4 核心型全绿, 验收标准「4 型标签正确」满足。
 
 ## 文件 5: gold_gpu_oracle.py
-路径: tasks/think-trigger/exp-results/gold_gpu_oracle.py
+路径: tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py
 
 ### 5a. 在 `import calc` 之后加价格覆写（找到 `import calc` 行, 在其后插入）
 old: `import calc`
@@ -243,7 +243,7 @@ old: `f" c_pass={winner_c:.3f}≈0.679 {'✅' if c_ok else '❌'}"`
 new: `f" c_pass={winner_c:.4f}≈0.4511 {'✅' if c_ok else '❌'}"`
 
 ## 文件 6: t8c_judge_format_probe.py
-路径: tasks/think-trigger/exp-results/t8c_judge_format_probe.py
+路径: tasks/G-think-mechanism/think-trigger/exp-results/t8c_judge_format_probe.py
 
 **语义翻转**: winner 从 3090×4 变为 V100×4。fixture 里 3090↔V100 角色互换。
 - CORRECT: 推荐 V100×4（原来推荐 3090×4）
@@ -434,9 +434,9 @@ ERR_A3_TBL = (
 ```
 
 ## 验收（全部替换完后跑）
-1. `python3 tasks/think-trigger/exp-results/t8c_spec_selfcheck.py` → exit 0（winner=V100×4/W4/n=2）
-2. `python3 tasks/think-trigger/exp-results/gold_gpu_oracle.py` → winner=V100×4/W4/n=2, c_pass≈0.4511
-3. `python3 tasks/think-trigger/exp-results/t8c_judge_format_probe.py` → 全对（4 型标签正确）
+1. `python3 tasks/G-think-mechanism/think-trigger/exp-results/t8c_spec_selfcheck.py` → exit 0（winner=V100×4/W4/n=2）
+2. `python3 tasks/G-think-mechanism/think-trigger/exp-results/gold_gpu_oracle.py` → winner=V100×4/W4/n=2, c_pass≈0.4511
+3. `python3 tasks/G-think-mechanism/think-trigger/exp-results/t8c_judge_format_probe.py` → 全对（4 型标签正确）
 4. `git add -A && git commit -m "T8c re-anchor: V100 $704 (JD ①class 2026-11-26), winner→V100×4/W4/n=2, MAX_A 73728 (B' truncation fix)"`
 
 ## 边界

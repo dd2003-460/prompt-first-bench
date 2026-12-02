@@ -1,6 +1,6 @@
 # 严格审稿报告：idea53 TMLR 投稿稿（v1）
 
-- **审稿对象**：`tasks/idea53-goal/manuscript-scoped/paper-tmlr.tex`（204 行，14,004 字符；PDF 92,921 字节，`/PDF-1.7`）
+- **审稿对象**：`modules/F-theory/idea53-goal/manuscript-scoped/paper-tmlr.tex`（204 行，14,004 字符；PDF 92,921 字节，`/PDF-1.7`）
 - **审稿日期**：2026-11-27
 - **审稿人立场**：TMLR 严格审稿人（创新性 + 严谨性双向）
 - **复算环境**：纯 Python 3 标准库（沙箱无 LaTeX、无 numpy，符合任务约束）
@@ -675,8 +675,8 @@ $ gh api repos/dd2003-460/prompt-first-bench/commits/eb1b0598c
 sha:      eb1b0598cea9827b15373a6725e71e3b33c11601
 date:     2026-11-24T09:39:54Z   (= 北京时间 17:39，与稿件一致)
 message:  "idea53 设计转向: 理论计算路线 (D 纠正: 信息增益=闭式计算...)"
-files:    M tasks/idea53-goal/GOAL.md (+9/-0)
-          M tasks/idea53-goal/decomposition.md (+28/-26)
+files:    M modules/F-theory/idea53-goal/GOAL.md (+9/-0)
+          M modules/F-theory/idea53-goal/decomposition.md (+28/-26)
 
 $ gh api repos/dd2003-460/prompt-first-bench/commits/718394ece
 sha:      718394ece42e9aa299c721a115d2ec27b4c35c80

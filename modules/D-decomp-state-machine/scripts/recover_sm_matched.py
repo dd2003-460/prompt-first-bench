@@ -27,7 +27,7 @@ LOGDIR = "/tmp/ablation-sm-matched"
 RUNS_DIR = os.path.join(ROOT, "modules/B-pipeline-ablation/data/t53b/runs_sm_matched")
 NOTES_DIR = os.path.join(ROOT, "modules/B-pipeline-ablation/data/t53b/notes-sm-matched")
 RESULTS = os.path.join(ROOT, "modules/B-pipeline-ablation/data/t53b/results-sm-matched.json")
-CC_STATE = os.path.join(ROOT, "tasks/T53-bus/cc-state-sm-matched.json")
+CC_STATE = os.path.join(ROOT, "modules/D-decomp-state-machine/T53-bus/cc-state-sm-matched.json")
 QIDS = ["nat", "soc", "gpu"]
 
 def parse_lane_log(qid):

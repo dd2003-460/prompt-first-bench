@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Q9 阈值重标定后 §4.1 三条件重判（任务卡 tasks/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 4）
+"""Q9 阈值重标定后 §4.1 三条件重判（任务卡 modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 4）
 
 输入: threshold-recalibration-20261127.json (selection=cov_axis_invalid_q9, 降级判定)
       + analysis-curves-20261128.json (inst/gate 轴 12 run, 已有, 不动)
@@ -83,7 +83,7 @@ def main():
 
     result = {
         "_doc": ("Q9 阈值重标定后 §4.1 三条件重判 (脚本生成, 不手抄). "
-                 "口径: design doc §4.1/§4.3/§4.4; 任务卡 tasks/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 4. "
+                 "口径: design doc §4.1/§4.3/§4.4; 任务卡 modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md 阶段 1 步骤 4. "
                  "cov 轴降级为旁证 (selection=cov_axis_invalid_q9), inst 轴为主信号 (零 LLM 机械)."),
         "inputs": {"recalibration": "threshold-recalibration-20261127.json (selection 节)",
                    "curves": "analysis-curves-20261128.json (inst/gate 12 run, 未改动)"},

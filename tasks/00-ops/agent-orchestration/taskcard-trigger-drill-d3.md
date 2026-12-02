@@ -9,7 +9,7 @@
 
 ## 执行
 1. 在 executor-protocol.md `## 每 tick 流程` 节插入一步 (≤6 行, 插在"认领任务"之后、"执行"之前):
-   - 跑 `python3 tasks/agent-orchestration/trigger_detector.py <上拍回执> <本拍任务卡路径> [--diff-empty]`
+   - 跑 `python3 tasks/00-ops/agent-orchestration/trigger_detector.py <上拍回执> <本拍任务卡路径> [--diff-empty]`
    - signal != none → 按 `## 触发思考轮` 节跑思考轮, thinking_log 进本拍回执
    - signal == none → 直接执行
 2. 写演练脚本 `drill_trigger.py` (≤40 行, stdlib):

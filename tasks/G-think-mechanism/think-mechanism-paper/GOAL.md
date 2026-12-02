@@ -1,7 +1,7 @@
 # GOAL: think-mechanism-paper（D 思考机制 → 可发表零成本论文）
 
 # origin: ai · 2026-11-25 · D 指令"按照我的 idea 去写然后让 arena review"
-# 模板 = idea53 的最小零成本可靠发表管线（tasks/idea53-goal/minimal-zero-cost-publication-decision-20261125.md）
+# 模板 = idea53 的最小零成本可靠发表管线（modules/F-theory/idea53-goal/minimal-zero-cost-publication-decision-20261125.md）
 
 ## §1 目标
 

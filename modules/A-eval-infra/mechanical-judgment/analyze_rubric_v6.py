@@ -3,11 +3,11 @@
 
 输入:
   v5: oood-probe/sm-t0-*-r*-pernode-v5.json（原 judge 判定, 10 run × 44 节点）
-  v6: tasks/mechanical-judgment/rubric-v6/sm-t0-*-r*-pernode-v6.json（追加定量锚条款后重判）
-  72 条 FP 信号: tasks/autonomous-reliability/judge-calibration-candidates.md（需先转 json, 见 build_fp72.py）
-  反向 22 条: tasks/mechanical-judgment/reverse-22-detail.json
+  v6: modules/A-eval-infra/mechanical-judgment/rubric-v6/sm-t0-*-r*-pernode-v6.json（追加定量锚条款后重判）
+  72 条 FP 信号: modules/G-think-mechanism/autonomous-reliability/judge-calibration-candidates.md（需先转 json, 见 build_fp72.py）
+  反向 22 条: modules/A-eval-infra/mechanical-judgment/reverse-22-detail.json
 
-产出: tasks/mechanical-judgment/rubric-v6-analysis.json + .md
+产出: modules/A-eval-infra/mechanical-judgment/rubric-v6-analysis.json + .md
 维度:
   1. 翻转矩阵 2x2（v5 hit/miss × v6 hit/miss）
   2. hit→miss 翻转里: 72 条 FP 信号命中几条（拦截率）/ 非 FP 信号几条（误伤候选）
@@ -18,8 +18,8 @@ import json, os, re
 
 BASE = "/Users/a1-6/Desktop/workspace/pfb"
 V5_DIR = f"{BASE}/experiments/stage-ablation/oood-probe"
-V6_DIR = f"{BASE}/tasks/mechanical-judgment/rubric-v6"
-OUT = f"{BASE}/tasks/mechanical-judgment/rubric-v6-analysis"
+V6_DIR = f"{BASE}/modules/A-eval-infra/mechanical-judgment/rubric-v6"
+OUT = f"{BASE}/modules/A-eval-infra/mechanical-judgment/rubric-v6-analysis"
 RUNS = [f"sm-t0-{a}-r{r}" for a, r in [("bare",1),("bare",2),("closure",1),("closure",2),
                                         ("r5a",1),("r5a",2),("r5c",1),("r5c",2),("r5e",1),("r5e",2)]]
 
@@ -60,7 +60,7 @@ def main():
 
     # 反向 22 条
     rev22 = set()
-    rev_fp = f"{BASE}/tasks/mechanical-judgment/reverse-22-detail.json"
+    rev_fp = f"{BASE}/modules/A-eval-infra/mechanical-judgment/reverse-22-detail.json"
     if os.path.exists(rev_fp):
         for it in json.load(open(rev_fp))["items"]:
             rev22.add((it["run"], it["gold_id"]))

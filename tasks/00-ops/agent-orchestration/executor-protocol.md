@@ -7,7 +7,7 @@
 你不许：改本协议、改任务卡、改 decomposition.md、切 git 分支/stash/checkout、动任务卡声明范围外的文件。
 
 ## 每 tick 流程（严格顺序）
-1. **队列检查**：`python3 tasks/agent-orchestration/queue_monitor.py`
+1. **队列检查**：`python3 tasks/00-ops/agent-orchestration/queue_monitor.py`
    - `IDLE` → 本 tick 结束，最终回复 = `IDLE`
    - `MONITOR_ERROR:*` → 最终回复 = `MONITOR_ERROR <详情>`，不执行任何东西
    - `READY:<短ID>` → 进 2 认领执行
@@ -15,11 +15,11 @@
    - `DEAD:<短ID>` → 同 STALE 处理（先核磁盘再接力）（来源：monitor PID 探活, S4-1）
    - `STALE:<短ID>` → 崩溃恢复：先核磁盘（git status/日志/部分产物），确认死因后按任务卡边界从断点续做或重做；回执里记 `recovery_note`。同一任务同死法 2 次 = 回执 status=failed 报因，不再试
    - `REVIEW:<短ID>` → 已有 done/failed 回执待监督者核，执行者不碰，最终回复 = `REVIEW_PENDING <短ID>`
-2. **认领**：写回执 `tasks/agent-orchestration/receipts/<任务短ID>.json`：
+2. **认领**：写回执 `tasks/00-ops/agent-orchestration/receipts/<任务短ID>.json`：
    `{"task_id": "<短ID>", "status": "claimed", "started_at": "<ISO8601+08:00>", "evidence": {}, "thinking_log": []}`
    - thinking_log: 可选, 触发过必填 (无触发可省略)
 3. **读任务卡**（路径见下方任务卡映射）。任务卡是唯一指令来源，不读其他背景文件（任务卡明确要求的除外）。
-3.5. **触发检测**：跑 `python3 tasks/agent-orchestration/trigger_detector.py <上拍回执> <本拍任务卡路径> [--diff-empty]`
+3.5. **触发检测**：跑 `python3 tasks/00-ops/agent-orchestration/trigger_detector.py <上拍回执> <本拍任务卡路径> [--diff-empty]`
    - signal != none → 按 `## 触发思考轮` 节跑思考轮，thinking_log 进本拍回执
    - signal == none → 直接执行
 4. **执行**：严格按任务卡「执行方式」。

@@ -30,7 +30,7 @@ T53b 62 个消融 run 全部跑完并收口；验证 SSL 卡死修复（_probe_n
 4. 收口：全部 done 后汇总 ablation-results.json，commit
 
 ## SOP 索引
-- tasks/T53-bus/checkpoints-and-tests.md（卡点清单 + 测试矩阵）
+- modules/D-decomp-state-machine/T53-bus/checkpoints-and-tests.md（卡点清单 + 测试矩阵）
 - experiments/stage-ablation/verify_checkpoints.py（验证脚本）
 - experiments/stage-ablation/t53b-watchdog.sh（watchdog + SM stale 检测）
 

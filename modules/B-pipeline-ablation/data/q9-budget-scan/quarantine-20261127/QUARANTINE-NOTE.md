@@ -22,7 +22,7 @@
 
 ## 数据现状（隔离后）
 - 真 run 共 10 个（50x3 + 100x3 + 150x3 + 300-r1），sha256 全唯一，全 rc=0。
-- 300/719 档按 D 15:50 停扫决策（tasks/think-trigger/decomposition.md L192，
+- 300/719 档按 D 15:50 停扫决策（tasks/G-think-mechanism/think-trigger/decomposition.md L192，
   commit 1a6d25752「停扫+换仪器 LLM judge 覆盖判定」）正式停止，不补跑。
 - 换仪器 = q9_llm_judge_coverage.py（judge pid 2887，16:11 起，glob q9-*-2026*.json）。
   注：judge 16:11-16:21 窗口内可能已读到伪文件（其 stdout 16:21 仍在写），

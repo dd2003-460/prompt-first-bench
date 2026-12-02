@@ -42,7 +42,7 @@ think-mechanism-paper
 - `projects/AI-计算科学/D1-persona-align/memory/d-thinking-mechanism-first-principles-20261124.md`（核心框架，准则在上推论在下）
 - `projects/AI-计算科学/D1-persona-align/memory/general-thinking-template-20261124.md`（5 模板 + 标杆语料路径）
 - 标杆语料（只读结构特征，不贴原文）：`/Users/a1-6/WorkBuddy/AI对话抓取归档/data/ai_chats/corpus/claude/` 下 3 个 .md
-- 模板参照（可靠写法先例）：`pfb/tasks/idea53-goal/`（audit-final / minimal-zero-cost-publication-decision / arena-review-receipt）
+- 模板参照（可靠写法先例）：`pfb/modules/F-theory/idea53-goal/`（audit-final / minimal-zero-cost-publication-decision / arena-review-receipt）
 
 ## claim 边界（起草硬约束）
 1. 定位 = descriptive formalization + actionable protocol（描述性形式化 + 可注入操作协议）

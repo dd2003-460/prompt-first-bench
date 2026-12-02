@@ -8,7 +8,7 @@
 set -uo pipefail
 cd /Users/a1-6/Desktop/workspace/pfb
 STAGE=experiments/stage-ablation
-CC_STATE=tasks/T53-bus/cc-state.json
+CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json
 LOG=/tmp/t53b-batch.log
 
 log() { echo "[$(date '+%F %H:%M:%S')] $*" >> "$LOG"; }
@@ -66,7 +66,7 @@ PYEOF
       echo "## 批量执行器失败: $PENDING ($(date '+%F %T'))"
       echo "rc=${RC}，查 /tmp/t53b-batch.log"
       echo ""
-    } >> tasks/T53-bus/cc-to-lead.md
+    } >> modules/D-decomp-state-machine/T53-bus/cc-to-lead.md
   fi
 done
 
@@ -74,10 +74,10 @@ log "=== T53b 批量执行器结束: $RUNS runs ($OK ok, $FAIL fail) ==="
 
 # git commit
 cd /Users/a1-6/Desktop/workspace/pfb
-git add tasks/T53-bus/cc-state.json \
+git add modules/D-decomp-state-machine/T53-bus/cc-state.json \
         experiments/stage-ablation/ablation-runs/ \
         experiments/stage-ablation/ablation-notes/ \
         experiments/stage-ablation/ablation-results.json \
-        tasks/T53-bus/cc-to-lead.md 2>/dev/null
+        modules/D-decomp-state-machine/T53-bus/cc-to-lead.md 2>/dev/null
 git commit -m "T53b: $RUNS ablation runs ($OK ok, $FAIL fail) via batch driver" 2>&1 >> "$LOG"
 log "git commit 完成"

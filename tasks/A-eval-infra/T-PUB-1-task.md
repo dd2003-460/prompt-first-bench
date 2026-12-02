@@ -4,7 +4,7 @@
 ## 任务指纹（回执必须原样带回）
 - repo: dd2003-460/prompt-first-bench
 - branch: main
-- 任务书路径: tasks/T-PUB-1-task.md
+- 任务书路径: tasks/A-eval-infra/T-PUB-1-task.md
 - 任务书正文 sha256（第9行起，排除指纹块）: 20af62bf53435ea55b417825796eafc84b76e0949f802020a43ce4fe62677638
 - 派发时 main HEAD: a3d0b6d1b
 

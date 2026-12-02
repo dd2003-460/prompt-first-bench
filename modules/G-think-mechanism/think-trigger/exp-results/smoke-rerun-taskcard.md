@@ -6,7 +6,7 @@
 新锚点（V100 $704 / winner V100×4/W4/n=2）+ MAX_A 73728 下重跑 T8c smoke（n=3/臂），产出新 raw_outputs_t8c.json + t8c-smoke-eval.json。
 
 ## 前置（先核，任一不过 → 回执报 T-失配，不执行）
-1. `grep -n "^MAX_A" tasks/think-trigger/exp-results/run_exp_t8c.py` 显示 `MAX_A = 73728`（ReAnchor-A 已改）。
+1. `grep -n "^MAX_A" tasks/G-think-mechanism/think-trigger/exp-results/run_exp_t8c.py` 显示 `MAX_A = 73728`（ReAnchor-A 已改）。
 2. `git log --oneline -3 | grep -i reanchor` 有 ReAnchor-A 的 commit（锚定已落盘）。
 
 ## 执行方式（严格按序）
@@ -22,7 +22,7 @@
 1. `grep -c "WROTE arm_a\|WROTE arm_b + finished" t8c-smoke-rerun-*.log` ≥ 2
 2. `python3 -c "import json;d=json.load(open('raw_outputs_t8c.json'));print(len(d['arm_a']),len(d['arm_b']))"` = 3 3
 3. `python3 -c "import json;d=json.load(open('t8c-smoke-eval.json'));print(d)"` 有逐臂分数（数字抄进回执 evidence，不解读）
-4. `git add tasks/think-trigger/exp-results/raw_outputs_t8c.json tasks/think-trigger/exp-results/raw_outputs_t8c.pre-rerun.json tasks/think-trigger/exp-results/t8c-smoke-eval.json tasks/think-trigger/exp-results/t8c-smoke-eval.pre-rerun.json tasks/think-trigger/exp-results/t8c-smoke-rerun-*.log tasks/think-trigger/exp-results/t8c-smoke-rerun.pid tasks/agent-orchestration/receipts/T8c-smoke-rerun.json && git commit -m "T8c smoke rerun: new anchor V100 $704 + MAX_A 73728 (n=3/arm)"`
+4. `git add tasks/G-think-mechanism/think-trigger/exp-results/raw_outputs_t8c.json tasks/G-think-mechanism/think-trigger/exp-results/raw_outputs_t8c.pre-rerun.json tasks/G-think-mechanism/think-trigger/exp-results/t8c-smoke-eval.json tasks/G-think-mechanism/think-trigger/exp-results/t8c-smoke-eval.pre-rerun.json tasks/G-think-mechanism/think-trigger/exp-results/t8c-smoke-rerun-*.log tasks/G-think-mechanism/think-trigger/exp-results/t8c-smoke-rerun.pid tasks/00-ops/agent-orchestration/receipts/T8c-smoke-rerun.json && git commit -m "T8c smoke rerun: new anchor V100 $704 + MAX_A 73728 (n=3/arm)"`
 
 ## 边界
 - 只动本卡声明的文件 + 回执；不改 run_exp_t8c.py / eval_t8c_smoke.py / spec / prereg / 任何 calc 或 judge 代码

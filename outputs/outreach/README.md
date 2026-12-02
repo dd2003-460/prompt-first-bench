@@ -16,8 +16,8 @@ O1 discover 完成：从本地 16 份文献推出 **117 个候选**，零联网�
 
 | 指针 | 指向 | 内容 |
 |---|---|---|
-| `candidates.md` | `tasks/outreach/candidates.md` | 117 候选主表（57KB，11-25 14:32），A–E 五类，逐个连接点/合作角度/优先级 |
-| `drafts/` | `tasks/outreach/drafts/` | O2 个性化草稿落盘点，**当前空** |
+| `candidates.md` | `tasks/00-ops/outreach/candidates.md` | 117 候选主表（57KB，11-25 14:32），A–E 五类，逐个连接点/合作角度/优先级 |
+| `drafts/` | `tasks/00-ops/outreach/drafts/` | O2 个性化草稿落盘点，**当前空** |
 | `D1-generalization-旧版/` | `projects/AI-计算科学/D1-generalization/tasks/` | 11-21 的 SAGA 定向版：`outreach-sop-*`、`outreach-targets-saga-*`、`cold-email-design-*`、`emails/` |
 
 ## 下一步

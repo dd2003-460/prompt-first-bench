@@ -42,7 +42,7 @@
 │   ├── A1. 输入：goal 描述 + 当前状态（checkpoint/loop-state.json）
 │   ├── A2. 输出：子任务列表（每个带：目标/输入/输出/gate 标准）
 │   ├── A3. 约束：正交（不重叠）+ 完备（覆盖全部）+ 原子（一步可做完可检查）
-│   └── A4. 落盘：tasks/decomposition.md（分解树 + 任务表）
+│   └── A4. 落盘：tasks/D-decomp-state-machine/decomposition.md（分解树 + 任务表）
 │
 ├── B. 并行派发器（子任务 → delegate_task）
 │   ├── B1. 每个子任务一个 subagent（独立上下文）

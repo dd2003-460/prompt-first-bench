@@ -2,7 +2,7 @@
 
 > origin: ai · 2026-11-26 · idea53 论文附带动机讲解 note
 > 读者设定：物理背景、数学直觉强、不熟信息论术语。读完应能向第三方讲清"为什么是这个量"。
-> 素材：tasks/idea53-goal/manuscript-scoped/paper-zh.md（论文中文版）+ modules/F-theory/research/idea53-corrnoise-toy-results.md + idea53-additive-tree-perturbation.py
+> 素材：modules/F-theory/idea53-goal/manuscript-scoped/paper-zh.md（论文中文版）+ modules/F-theory/research/idea53-corrnoise-toy-results.md + idea53-additive-tree-perturbation.py
 
 ## 1. 一句话结论
 

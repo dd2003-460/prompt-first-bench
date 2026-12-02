@@ -42,7 +42,7 @@
 1. `experiments/stage-ablation/runs/hw-survey-flashnext/report.md` — 10 平台量化对比表（内存/带宽/decode t/s/价格/功耗）
 2. `experiments/stage-ablation/runs/hw-survey-flashnext/loop-artifacts/stages/02-information-research/research.md` — 9 条检索记录（R9700 价格/radiance 成熟度/M5 Ultra 实测/RunPod 价格）
 3. `bench/rubric-v3/ablation/gold-tree.md` — 候选硬件扩展（V100/TPU/Groq/Cerebras/SambaNova 的 FLOPs/带宽/显存）
-4. `tasks/gpu-gold-tree-completion/research/mfu-microarch-decomposition.md` — NCU 指标名表 + A100/H100 HBM 带宽
+4. `modules/E-sota-benchmark/gpu-gold-tree-completion/research/mfu-microarch-decomposition.md` — NCU 指标名表 + A100/H100 HBM 带宽
 
 ## Staging（2026-11-20 扩 6 卡，T53b 62 run 跑完后 mv 进本目录）
 

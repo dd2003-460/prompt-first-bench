@@ -13,7 +13,7 @@
 
 | 改动项 | 目标文件 | 改动描述 | 回滚方式 | 验证方法 (改前基线 vs 改后对照) |
 |---|---|---|---|---|
-| C1 | tasks/T53-bus/pilot-stage/sm-run6-preregistration-draft.md (新建) | 新建 sm-run6 预注册草案: 方向=混合 (a 为主 b 为辅), n=5/臂, Δ≥1.5 成立阈值, 敏感性条款, 失效条件 | `git rm` 该文件 + `git reset --soft HEAD~1` (commit c69fa38aa 仅含此文件, 单文件 commit 可整体回滚) | 改前基线: 仓库无 sm-run6 预注册文件 (sm-run5 已收口, G4 open 无后续设计); 改后: 文件存在且含 TASK.md 要求的全部 5 节 (方向选择/植入设计/样本量判决/臂定义判分/风险边界) — 对照 TASK.md 产出清单逐项打勾 |
+| C1 | modules/D-decomp-state-machine/T53-bus/pilot-stage/sm-run6-preregistration-draft.md (新建) | 新建 sm-run6 预注册草案: 方向=混合 (a 为主 b 为辅), n=5/臂, Δ≥1.5 成立阈值, 敏感性条款, 失效条件 | `git rm` 该文件 + `git reset --soft HEAD~1` (commit c69fa38aa 仅含此文件, 单文件 commit 可整体回滚) | 改前基线: 仓库无 sm-run6 预注册文件 (sm-run5 已收口, G4 open 无后续设计); 改后: 文件存在且含 TASK.md 要求的全部 5 节 (方向选择/植入设计/样本量判决/臂定义判分/风险边界) — 对照 TASK.md 产出清单逐项打勾 |
 | C2 | 同 C1 文件 §2 | 植入缺陷从 sm-run5 的 H1/H2 (单节内可质疑) 升级为 H3 (跨节口径不一致, 需跨节比对) + H4/H5 强化版 (含 H5 对照锚) | 同 C1 (同文件同 commit) | 改前基线: sm-run5-scoring.md 记录 B 臂 2/3 run 自发命中 H1/H2; 改后: §2 每条缺陷有"为什么比 sm-run5 更难自驳"论证 + 难度排序 + B 臂预期, 且 H3 的缺陷点 (719 落盘非主端点前置依赖) 可对照 sm-run5-ref-status.md 口径节 vs 最便宜下一步节验证确实存在不一致 |
 | C3 | 同 C1 文件 §4 | 判据收紧: 只认命中植入缺陷具体维度 (H3=跨节不一致本身; H4=novelty/对比/可防御性任一; H5="方差小"无测量支撑), "同方向不同维度"判 0, 排除 sm-run5 式宽判 | 同 C1 (同文件同 commit) | 改前基线: sm-run5-scoring.md 两例宽判 (run-8 H2, run-12 H1) 均判 1; 改后: §4 判分方法节明文列出 sm-run5 两例宽判为反例并规定判 0, 判分者 (Lead) 按此执行时无裁量空间 |
 

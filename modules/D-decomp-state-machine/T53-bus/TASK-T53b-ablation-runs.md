@@ -23,7 +23,7 @@
 
 ### 每个 run 的流程
 
-1. 读 `tasks/T53-bus/cc-state.json`，取第一个 `done: false` 的 work_unit
+1. 读 `modules/D-decomp-state-machine/T53-bus/cc-state.json`，取第一个 `done: false` 的 work_unit
 2. 执行 `cmd` 字段（在 pfb 仓库根目录）
 3. 等 run 完成（约 15-30 分钟，3 轮 × 每轮 5-10 分钟）
 4. 确认 JSON 落盘：`experiments/stage-ablation/runs-s5-sm-{qid}.json`
@@ -82,13 +82,13 @@
 - 不改 `judge_v2_depth.py`
 - 不改 `research_hook.py`
 - 只跑实验、记录数据、复现好轮次
-- 发现 bug → 写 `tasks/T53-bus/cc-to-lead.md` 找 Lead，不自己修
+- 发现 bug → 写 `modules/D-decomp-state-machine/T53-bus/cc-to-lead.md` 找 Lead，不自己修
 
 ## 失败降级
 
 - vLLM 超时 → 重试 3 次，仍失败标 [degraded] 继续
 - 检索通道全挂 → `--no-verify` 模式跑（节点全 degraded），标注降级
-- CC 防循环触发（8 次 block）→ 写 `tasks/T53-bus/cc-to-lead.md` 找 Lead 讨论
+- CC 防循环触发（8 次 block）→ 写 `modules/D-decomp-state-machine/T53-bus/cc-to-lead.md` 找 Lead 讨论
 
 ## 关键文件路径
 
@@ -101,8 +101,8 @@
 | 消融 run 存档 | `experiments/stage-ablation/ablation-runs/` |
 | 统计结果 | `experiments/stage-ablation/ablation-results.json` |
 | 过程 note | `experiments/stage-ablation/ablation-notes/` |
-| CC 状态 | `tasks/T53-bus/cc-state.json` |
-| CC 找 Lead | `tasks/T53-bus/cc-to-lead.md` |
+| CC 状态 | `modules/D-decomp-state-machine/T53-bus/cc-state.json` |
+| CC 找 Lead | `modules/D-decomp-state-machine/T53-bus/cc-to-lead.md` |
 
 ## 启动命令
 

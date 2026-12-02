@@ -76,7 +76,7 @@ tasks/<goal>/receipts/<id>.json # 回执（执行者写，监督者读）
 |---|---|
 | 持久执行宿主 | Hermes cron（已在跑，有全套工具，含 terminal/browser/vault） |
 | 任务卡格式 | 今日 reanchor-taskcard.md（已验证 27b 可消费） |
-| 最小片段派发 | tasks/subagent-injection-protocol.md（只传片段不传历史） |
+| 最小片段派发 | tasks/00-ops/subagent-injection-protocol.md（只传片段不传历史） |
 | 思考触发器 | think-trigger 12 阶段检查点（矛盾触发版，替换软提醒） |
 | 角色规格 | agents/task-manager.md（loop-leader 指挥协议，"不亲自执行"已是其铁律） |
 | 外部交叉 | arena 管道（sop/arena-loop-pipeline.md，调研/核验类首选） |

@@ -52,7 +52,7 @@ SPECS = {
 SEGMENTS = ['fp4', 'fp16', 'scalar', 'bw']
 BRANCH_OF = {0: 0, 1: 0, 2: 1, 3: 1}  # seg idx -> branch
 N_BR = 2
-# 1D 版 paper.md 的段级数字 (一致性锚, 来源 tasks/idea53-goal/paper.md §4)
+# 1D 版 paper.md 的段级数字 (一致性锚, 来源 modules/F-theory/idea53-goal/paper.md §4)
 PAPER_FLIP = {'5090': 0.527, 'T5000': 0.434, '4090': 0.563, 'A100': 0.556}
 PAPER_HSEG = {'5090': 0.7667, 'T5000': 0.7639, '4090': 0.7128, 'A100': 0.7464}
 

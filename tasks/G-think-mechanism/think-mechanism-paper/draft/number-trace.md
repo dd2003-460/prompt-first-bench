@@ -42,4 +42,4 @@ Source files:
 ## Coverage
 All claim-bearing numbers in the paper (7/7, 5/7, 5 templates, 4 facets, 2 structural observations, 3-step domain selection, D∘C≈id, multiresolution 2^j, tensor product, v1–v4, pilot 3/5 vs 5/5 + 9/10 truncation) are mapped above. No number in the paper lacks a source mapping.
 
-PILOT = `/Users/a1-6/Desktop/workspace/pfb/tasks/think-mechanism-paper/pilot/` (T4b round-2, commit c704a6637; Lead verify_t4b.py ALL PASS: 10/10 runs ok, raw byte-equal to runs.json).
+PILOT = `/Users/a1-6/Desktop/workspace/pfb/tasks/G-think-mechanism/think-mechanism-paper/pilot/` (T4b round-2, commit c704a6637; Lead verify_t4b.py ALL PASS: 10/10 runs ok, raw byte-equal to runs.json).

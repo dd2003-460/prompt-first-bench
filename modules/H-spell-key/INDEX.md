@@ -3,7 +3,7 @@
 - 编号: H（接 G-think-mechanism 之后）
 - 创建: 2026-12-01
 - 一句话: 用 4 句简单咒语（第一性原理 / 递归分解 / 正交完备 / 苏格拉底质疑）能否等效激活 PFB 各阶段复杂 prompt 的能力？
-- 前置调研: `../../research/drift-perturbation-sensitivity-20261201.md`（判决=条件敏感，决定本模块判据）
+- 前置调研: `../../modules/H-spell-key/research/drift-perturbation-sensitivity-20261201.md`（判决=条件敏感，决定本模块判据）
 
 ## 设计原则（用户硬要求）
 

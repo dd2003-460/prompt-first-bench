@@ -5,7 +5,7 @@
 - 状态: registered but not confirmed（OSF 出站邮件队列堵塞，验证邮件未到；2026-11-28 21:5x 已发密码重置探针也未到）
 
 ## 文件
-- PDF: pfb/tasks/idea53-goal/manuscript-scoped/paper-tmlr.pdf
+- PDF: pfb/modules/F-theory/idea53-goal/manuscript-scoped/paper-tmlr.pdf
 - 大小: 295,374 bytes (2026-11-28 20:50 编译)
 - MD5: d5205ae6811632c7ef43ca437e2e6495
 

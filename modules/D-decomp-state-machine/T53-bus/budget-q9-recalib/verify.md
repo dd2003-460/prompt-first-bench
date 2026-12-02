@@ -1,6 +1,6 @@
 # verify — budget-q9-recalib（04-verify，2026-11-29）
 
-任务卡：`tasks/T53-bus/budget-q9-recalib/TASK.md` 阶段 2。对照表：检查项 | 证据 | 通过否。
+任务卡：`modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/TASK.md` 阶段 2。对照表：检查项 | 证据 | 通过否。
 复算环境：`/usr/bin/python3`（sentence_transformers 5.1.2，bge-m3 本地 CPU），零 8787 调用，未重跑任何 run，未碰 quarantine，未改 12 个 run 原始文件。
 
 ## 1. sweep 数字可复算

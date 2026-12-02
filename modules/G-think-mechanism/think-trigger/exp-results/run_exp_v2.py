@@ -3,7 +3,7 @@
 # think-trigger T2 v2 跑数脚本：补抓 reasoning 字段（v1 只抓 content，丢了隐藏思考链）
 # 修正说明：v1 6 样本中 5 个 reasoning_tokens>0，机制推理在隐藏 reasoning 里，
 #           v1 只评 content = 系统性低估。v2 抓 content+reasoning，按完整思考链重评。
-# 预注册: tasks/think-trigger/preregistration.md (commit 38e6b34d6)
+# 预注册: tasks/G-think-mechanism/think-trigger/preregistration.md (commit 38e6b34d6)
 import json, time, urllib.request, os
 
 BASE = "http://127.0.0.1:8787/v1/chat/completions"

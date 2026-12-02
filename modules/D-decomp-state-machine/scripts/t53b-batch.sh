@@ -20,7 +20,7 @@ if p and os.path.exists(p):
     print("CC_STATE=" + s['cc_state'])
     print("RUN_PATTERN=" + '^(' + qids + ')_(' + arms + ')_r(\\d{2})$')
 else:
-    print("CC_STATE=tasks/T53-bus/cc-state.json")
+    print("CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json")
     print("RUN_PATTERN=^(gpu|nat|soc)_(formula|text)_r(\\d{2})$")
 PY
 source "$_SPEC_ENV"
@@ -109,7 +109,7 @@ PYEOF
           echo "## 批量执行器失败: $PENDING ($(date '+%F %T'))"
           echo "rc=${RC}，连续${COUNT}次，查 /tmp/t53b-batch-${QID_FILTER:-all}.log"
           echo ""
-        } >> tasks/T53-bus/cc-to-lead.md
+        } >> modules/D-decomp-state-machine/T53-bus/cc-to-lead.md
       else
         log "失败: $PENDING (rc=143, 第${COUNT}次)，保持 done=false 重跑"
       fi
@@ -135,7 +135,7 @@ PYEOF
         echo "## 批量执行器失败: $PENDING ($(date '+%F %T'))"
         echo "rc=${RC}，查 /tmp/t53b-batch-${QID_FILTER:-all}.log"
         echo ""
-      } >> tasks/T53-bus/cc-to-lead.md
+      } >> modules/D-decomp-state-machine/T53-bus/cc-to-lead.md
     fi
   fi
 done
@@ -144,10 +144,10 @@ log "=== T53b 批量执行器结束: $RUNS runs ($OK ok, $FAIL fail) ==="
 
 # git commit
 cd /Users/a1-6/Desktop/workspace/pfb
-git add tasks/T53-bus/cc-state.json \
+git add modules/D-decomp-state-machine/T53-bus/cc-state.json \
         modules/B-pipeline-ablation/data/t53b/runs/ \
         modules/B-pipeline-ablation/data/t53b/notes/ \
         modules/B-pipeline-ablation/data/t53b/results.json \
-        tasks/T53-bus/cc-to-lead.md 2>/dev/null
+        modules/D-decomp-state-machine/T53-bus/cc-to-lead.md 2>/dev/null
 git commit -m "T53b: $RUNS ablation runs ($OK ok, $FAIL fail) via batch driver" 2>&1 >> "$LOG"
 log "git commit 完成"

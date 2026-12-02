@@ -10,7 +10,7 @@
   N-3.1 bare-r1 保持 miss（翻对），N-3.2.4 反向保持 miss，无误伤。
 
 口径段 = 原 NODE_PROMPT 的口径段 + 追加条款（逐字保留原句）。
-输出: tasks/mechanical-judgment/rubric-v6/<run>-pernode-v6.json（不碰实验数据目录）。
+输出: modules/A-eval-infra/mechanical-judgment/rubric-v6/<run>-pernode-v6.json（不碰实验数据目录）。
 用法: python3 rejudge_rubric_v6.py [--sleep 1.0]
 """
 import argparse, importlib.util, json, os, re, sys, time, urllib.request
@@ -21,7 +21,7 @@ MODEL = "qwen3.8-27b-mtp"
 MAX_TOKENS = 4000
 
 BASE = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe"
-OUT_DIR = "/Users/a1-6/Desktop/workspace/pfb/tasks/mechanical-judgment/rubric-v6"
+OUT_DIR = "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/mechanical-judgment/rubric-v6"
 RUNS = [f"sm-t0-{a}-r{r}" for a, r in [("bare",1),("bare",2),("closure",1),("closure",2),
                                         ("r5a",1),("r5a",2),("r5c",1),("r5c",2),
                                         ("r5e",1),("r5e",2)]]

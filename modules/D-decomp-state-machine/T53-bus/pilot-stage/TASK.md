@@ -13,7 +13,7 @@
 - modules/G-think-mechanism/rsi-pilot/sm-run5-ref-status.md (参考快照)
 
 ## 产出
-- 写入 tasks/T53-bus/pilot-stage/sm-run6-preregistration-draft.md, 必含:
+- 写入 modules/D-decomp-state-machine/T53-bus/pilot-stage/sm-run6-preregistration-draft.md, 必含:
   1. 方向选择 (a 或 b 或混合) + 选择理由(引 sm-run5 具体数字)
   2. 植入缺陷设计(若选 a): 每条缺陷 + 为什么比 sm-run5 更难自驳
   3. 样本量与判决阈值(若选 b 或混合): n/臂, 预注册判决标准(成立/不显著/负结果), 方差估计怎么来
@@ -23,7 +23,7 @@
 ## 边界(硬)
 - 只写上面指定的产出文件; 不跑实验、不调 8787、不碰 sm-run5 已收口的任何文件
 - git: 只 add 你自己写的产出文件; cc-state.json / cc-to-lead.md 是 Lead 管理的, 永不 add
-- 卡住/需要 Lead 判断 → 写 tasks/T53-bus/pilot-stage/cc-to-lead.md 说明哪项过不了+原因, 然后停止
+- 卡住/需要 Lead 判断 → 写 modules/D-decomp-state-machine/T53-bus/pilot-stage/cc-to-lead.md 说明哪项过不了+原因, 然后停止
 
 ## 状态机
 你在 stage 模式下运行: 每个 Stop 时 hook 会注入当前阶段的 reminder+gate。

@@ -19,7 +19,7 @@
 | M10 | T4 修脚本打转检测（同报错≥2/同文件打转→general 思考注入） | 同上 T4（stage-gate 仓 7229159） | 卡住时的升级触发；12 生产 session 0 误报 | 触发条件是"卡住"，D 式质疑是先验的、不依赖卡住 |
 | M11 | 缺口信号触发器（正则扫防御性语言→反思注入→模型写 [SEARCH]） | experiments/stage-ablation/oood-probe/trigger-verdict-20261128.md | 决定性正：习惯×信息×触发回路成立，查得精准对口 | 只在"模型已说出缺口"后点火；D 式"看到东西就质疑"发生在缺口表述之前，无缺口信号可扫 |
 | M12 | 元层习惯注入（v4：质疑方向/查前人/找更快） | experiments/stage-ablation/oood-probe/redteam-inject-verdict-20261128.md | 买到"层次敏感度"（能指出层次错配） | 买不到"自发去查前人"——缺信息前提+触发器；5 臂全没问"M0 调研为何没用" |
-| M13 | metacog 两轴测量（metacog 轴=信息状态监控，quality 轴=gold 条件覆盖） | tasks/metacog-main-conference-skeleton-20261123.md | 27b research agent 的 monitoring/repair 分离测量框架（可发表） | 测的是"信息缺口监控"，不是 4 维 strategic 判断的命中率 |
+| M13 | metacog 两轴测量（metacog 轴=信息状态监控，quality 轴=gold 条件覆盖） | tasks/F-theory/metacog-main-conference-skeleton-20261123.md | 27b research agent 的 monitoring/repair 分离测量框架（可发表） | 测的是"信息缺口监控"，不是 4 维 strategic 判断的命中率 |
 | M14 | 证据缺失时弃答/主动澄清（语义熵+口头置信度 +5 F1） | pfb/experiments/stage-ablation/lit-survey/t24-receipt.md Q-C | 缺证据时行为正确 | 证据误导时失效（GRAB-RAG 63% 复述植入错误）；且是被动响应，非先验质疑 |
 | M15 | 分解增益归因：增益来自执行可靠性非规划能力 | 同上 Q-B（Sprague ICLR'25 110 篇元分析） | 校准"planning 注入"类机制的预期上限 | 直接削弱"注入 strategic 习惯能提升判断质量"的假设基础 |
 

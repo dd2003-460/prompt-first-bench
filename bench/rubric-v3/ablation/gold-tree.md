@@ -72,7 +72,7 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
    └─ N-5.3  缓存命中率     cache_hit_rate  nuisance  B8  7.6x       leaf S-b
 ```
 
-**图例**　`.25` SHARE（对父节点的弹性份额）｜`2.2x` BOUND｜`B4` 黑盒编号（见 [`L5`](L5-blackbox.md)）｜`S-a/b/c` 停止依据（见 [`README`](README.md)）｜`★F-D` 微架构显式分解订正（2026-11-19，MFU/η_bw 从黑盒 leaf 改 split，见 [`research/mfu-microarch-decomposition.md`](../../../tasks/gpu-gold-tree-completion/research/mfu-microarch-decomposition.md)）｜`★` 本次分解订正的地方
+**图例**　`.25` SHARE（对父节点的弹性份额）｜`2.2x` BOUND｜`B4` 黑盒编号（见 [`L5`](L5-blackbox.md)）｜`S-a/b/c` 停止依据（见 [`README`](README.md)）｜`★F-D` 微架构显式分解订正（2026-11-19，MFU/η_bw 从黑盒 leaf 改 split，见 [`research/mfu-microarch-decomposition.md`](../../../modules/E-sota-benchmark/gpu-gold-tree-completion/research/mfu-microarch-decomposition.md)）｜`★` 本次分解订正的地方
 
 > **停止判据声明（2026-11-26 D 定）**：本树的停止判据是**可测量性收口**，不是纯可分解性。典型：`N-3.2.4 η_bw`（1.43x 经验系数）把 L2 访存、SM 带宽等微架构效应吸收进黑盒——带宽结构上仍可继续分解（显存/L2/SM 多层传输），但本树有意停在"可查表 + 实测拟合"的边界，用系数代替继续分解。这是**有意收口，非不可分解**。
 > **对 judge 的含义**：模型输出若把收口处继续拆到更深的正确结构（如带宽 → 显存带宽 + L2 + SM），**记为加分项，不记为"没拆到"**。加分项 = 超出 gold 深度的正确分解，单独计数，不进 cov 分母。

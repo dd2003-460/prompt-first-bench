@@ -9,7 +9,7 @@
 set -uo pipefail
 cd /Users/a1-6/Desktop/workspace/pfb
 STAGE=experiments/stage-ablation
-CC_STATE=tasks/T53-bus/cc-state.json
+CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json
 LOG=/tmp/t53b-watchdog.log
 BATCH_PIDFILE=/tmp/t53b-batch.pid
 WATCHDOG_LOCK=/tmp/t53b-watchdog.lock
@@ -134,7 +134,7 @@ for wu in s['work_units']:
     # commit + 重启（写 PID 文件供下轮检测）
     log "批量执行器不在，清场后重启"
     cd /Users/a1-6/Desktop/workspace/pfb
-    git add tasks/T53-bus/cc-state.json \
+    git add modules/D-decomp-state-machine/T53-bus/cc-state.json \
             modules/B-pipeline-ablation/data/t53b/runs/ \
             modules/B-pipeline-ablation/data/t53b/notes/ \
             experiments/stage-ablation/ablation-results.json 2>/dev/null

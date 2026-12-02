@@ -1,7 +1,7 @@
 # SM-PROPOSAL: autoresearch 认知层状态机 v0.1
 # origin: ai · 2026-11-25 · 状态: DRAFT（待 D 拍板立项）
 # 触发: D 2026-11-25 "autoresearch 经常陷入局部，也没有成熟的批判和工作流程"（信号 S43）
-# 动机案例: idea53 审计（pfb/outputs/idea53/ + tasks/idea53-goal/，2026-11-25 只读审计）
+# 动机案例: idea53 审计（pfb/outputs/idea53/ + modules/F-theory/idea53-goal/，2026-11-25 只读审计）
 
 ## 0. 一句话
 不建第四个平行状态机。已有的两台（ralph 管流程、s5 管实验执行）不动，

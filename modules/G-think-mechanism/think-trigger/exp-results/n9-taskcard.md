@@ -29,7 +29,7 @@
 2. `python3 -c "import json;d=json.load(open('raw_outputs_t8c.json'));print(len(d['arm_a']),len(d['arm_b']))"` = `9 9`
 3. 18 样本 run 号列表（抄进 evidence，不解读）：`python3 -c "import json;d=json.load(open('raw_outputs_t8c.json'));print('A_runs',[s['run'] for s in d['arm_a']]);print('B_runs',[s['run'] for s in d['arm_b']])"`（期望 A_runs=B_runs=[1..9]）
 4. 截断计数（A 臂平铺 finish_reason / B 臂逐 stage finish_reason；抄进 evidence，不解读）：`python3 -c "import json;d=json.load(open('raw_outputs_t8c.json'));a=sum(1 for s in d['arm_a'] if s.get('finish_reason')=='length');b=sum(1 for s in d['arm_b'] for st in s.get('stages',{}).values() if st.get('finish_reason')=='length');print('A_trunc',a,'B_trunc',b)"`
-5. `git add tasks/think-trigger/exp-results/raw_outputs_t8c.json tasks/think-trigger/exp-results/raw_outputs_t8c.pre-n9-manual.json tasks/think-trigger/exp-results/t8c-n9-rerun-*.log tasks/think-trigger/exp-results/t8c-n9.pid tasks/agent-orchestration/receipts/T8c-N9.json && git commit -m "T8c n=9: 补 run4-9 (9/arm, A×6+B×6)"`
+5. `git add tasks/G-think-mechanism/think-trigger/exp-results/raw_outputs_t8c.json tasks/G-think-mechanism/think-trigger/exp-results/raw_outputs_t8c.pre-n9-manual.json tasks/G-think-mechanism/think-trigger/exp-results/t8c-n9-rerun-*.log tasks/G-think-mechanism/think-trigger/exp-results/t8c-n9.pid tasks/00-ops/agent-orchestration/receipts/T8c-N9.json && git commit -m "T8c n=9: 补 run4-9 (9/arm, A×6+B×6)"`
 
 ## 边界
 - 只动本卡声明的文件 + 回执；不改 run_exp_t8c.py / run_exp_t8c_n9.py / eval_*.py / spec / prereg / 任何 calc 或 judge 代码

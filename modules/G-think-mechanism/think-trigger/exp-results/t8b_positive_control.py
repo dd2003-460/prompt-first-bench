@@ -74,7 +74,7 @@ def main():
         "content": r["content"],
         "reasoning": r["reasoning"],
     }
-    path = "/Users/a1-6/Desktop/workspace/pfb/tasks/think-trigger/exp-results/t8b_positive_control.json"
+    path = "/Users/a1-6/Desktop/workspace/pfb/tasks/G-think-mechanism/think-trigger/exp-results/t8b_positive_control.json"
     with open(path, "w") as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     print(f"WROTE {path}  ({dt:.0f}s, finish={r['finish_reason']}, "

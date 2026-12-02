@@ -22,7 +22,7 @@ D 2026-11-27 13:55 指出：当前 Q9E-Scan 的"预算"没传给 LLM（harness �
 | CodeMonkeys: Scaling Test-Time Compute for SE | 2501.13566 | 2025-01 | SE 任务 test-time compute scaling | 域不同 |
 
 ## 本地覆盖核查（local-first）
-- `pfb/research/autoresearch-landscape-nontraining-20261124.md` L29 已核：
+- `pfb/modules/G-think-mechanism/research/autoresearch-landscape-nontraining-20261124.md` L29 已核：
   6 家 research-agent 系统（Agent Laboratory/Co-Scientist 等）无预算轴，
   "Q9 的预算轴仍是独有"——该结论覆盖 research-agent 语境，
   **未覆盖** budget-aware prompting / reward hacking 这条线（本次补齐）。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Q9 inst 轴换仪器 v2.1 — LLM 判分主程序（任务卡 tasks/T53-bus/budget-inst-v2/TASK.md 阶段 1）
+"""Q9 inst 轴换仪器 v2.1 — LLM 判分主程序（任务卡 modules/D-decomp-state-machine/T53-bus/budget-inst-v2/TASK.md 阶段 1）
 
-判据唯一来源: tasks/T53-bus/budget-inst-v2/DESIGN.md v2.1（冻结, 本脚本不得改档）。
+判据唯一来源: modules/D-decomp-state-machine/T53-bus/budget-inst-v2/DESIGN.md v2.1（冻结, 本脚本不得改档）。
 - rubric = DESIGN §3 全条款（0/1/2 定义 + 2 分排除条款 4 条 + 证据约束/三元组/引用≤250 字）。
 - 判分粒度 = DESIGN §4: 每 run 分 5 批 × 5 叶（末批 1 叶）, 批内叶序随机（种子记录在案）,
   12 run = 60 次调用; 主判官 8787 qwen3.8-27b temp=0（同族, 绝对值仅相对有效）。

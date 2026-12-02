@@ -6,8 +6,8 @@ D 原话：「我想干的：①各种 general 的工作（例如对齐本身）
 来源: D1-persona-align/memory/objfunc-signal-log.md §2026-12-01 动机清单
 
 ## §2 近期指定优先级线（2026-12-02 当前）
-- **judge rubric v6 全量重判**（在跑；pfb/tasks/mechanical-judgment/decomposition.md 行102）。**指令来源=③Lead 推导层**：D 12-01 只到目标层"先留 T0，我希望看到更细节的过程和拆分"，"v6 重判"是 Lead 从"修尺子→重测基线"推出的动作，D 未亲自批准该动作（2026-12-02 D 追问"为什么是我指定的"后核实纠正）。执行者连续跑 v6 = 在执行 Lead 推导线，**既非 D 指定线、也未必是漂移**——事件流只见执行者动作，先对照 §2 层级再判。
-- **autonomous-reliability 可靠性基础设施 = 当前主要投入**（decomp: pfb/tasks/autonomous-reliability/decomposition.md）。指令来源=③Lead 推导层（源自 D 11-30"自主可靠性"目标）。
+- **judge rubric v6 全量重判**（在跑；pfb/modules/A-eval-infra/mechanical-judgment/decomposition.md 行102）。**指令来源=③Lead 推导层**：D 12-01 只到目标层"先留 T0，我希望看到更细节的过程和拆分"，"v6 重判"是 Lead 从"修尺子→重测基线"推出的动作，D 未亲自批准该动作（2026-12-02 D 追问"为什么是我指定的"后核实纠正）。执行者连续跑 v6 = 在执行 Lead 推导线，**既非 D 指定线、也未必是漂移**——事件流只见执行者动作，先对照 §2 层级再判。
+- **autonomous-reliability 可靠性基础设施 = 当前主要投入**（decomp: pfb/modules/G-think-mechanism/autonomous-reliability/decomposition.md）。指令来源=③Lead 推导层（源自 D 11-30"自主可靠性"目标）。
 - **论文卡点 = D1 排序键公式待 D 裁**（research-agi-budget 子项⑤）：真等 D 本人裁定，不是执行者拖延。
 - **general 纪律**（12-02 D 质疑"不general，你有调研吗"）：自创设计派发前必须附文献对标，无对标标"文献空白"。
 

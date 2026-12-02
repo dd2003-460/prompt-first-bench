@@ -15,7 +15,7 @@
 检索词: D1-think-token-budget
 - 来源: /Users/a1-6/Desktop/workspace/projects/AI-计算科学/D1-efficiency-optimization/INDEX.md
   摘录: 15:- `D1-think-token-budget` — thinking token 预算（R3 前沿映射已交付）
-- 来源: /Users/a1-6/Desktop/workspace/projects/AI-计算科学/D1-efficiency-optimization/tasks/decomposition.md
+- 来源: /Users/a1-6/Desktop/workspace/projects/AI-计算科学/D1-efficiency-optimization/tasks/D-decomp-state-machine/decomposition.md
   摘录: 15:| thinking-token-budget | `projects/AI-计算科学/D1-think-token-budget/` | R3 前沿映射（P1=prompt 级前沿，414.5ch/104tok 2.63x 短于 P0） |
 - 来源: /Users/a1-6/Desktop/workspace/projects/AI-计算科学/D1-persona-align/memory/qanda-ledger.md
   摘录: 17:| 2026-10-18 | m00980 | 不是让你解决思考太长问题吗，为什么你主要让ai算数而且看起来也不像bench (D1-think-token-budget) | AIME 2025 本身就是 bench：Qwen3-32B 技术报告官方表里 thinking−non-thinking gap 52.7pt 的那行，官方公开 30 题（经 hf-mirror 取）；subagent 运行就是实验本身——同一题 × 3 个提示臂（P0 默认/P1 answe

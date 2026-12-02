@@ -14,7 +14,7 @@ harness 已修：04.5 阶段单独上限 16384（MAX_B_REVIEW），其余阶段�
    单 run 验证脚本已备好（`capfix_verify_single.py`，逻辑与 run_exp_t8c.run_arm_b
    单 run 同源，sidecar 写隔离目录 `t8c_stages_capfix-verify/` 不覆盖 smoke 数据）：
    ```
-   cd tasks/think-trigger/exp-results
+   cd tasks/G-think-mechanism/think-trigger/exp-results
    setsid nohup python3 capfix_verify_single.py > t8c-capfix-verify-$(date +%Y%m%d-%H%M%S).log 2>&1 &
    echo $! > capfix-verify.pid
    ```
@@ -22,7 +22,7 @@ harness 已修：04.5 阶段单独上限 16384（MAX_B_REVIEW），其余阶段�
    的 context.restart_pid（防 stop_hook 等待分支失明，F1 教训）。
 3. 探活：`kill -0 $(cat capfix-verify.pid)` + 日志末尾 + sidecar 落盘三件事都查
    （长跑进程三判据，executor-protocol）。预计 30-60 分钟（6 阶段串行）。
-4. 完成后写回执 `tasks/agent-orchestration/receipts/T8c-CapFix-Verify.json`
+4. 完成后写回执 `tasks/00-ops/agent-orchestration/receipts/T8c-CapFix-Verify.json`
    （status/finished_at/verdict/evidence：pid、log 路径、sidecar 04.5 的
    finish_reason、completion_tokens）。
 

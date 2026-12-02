@@ -1,6 +1,6 @@
 # H 模块对比判据
 
-依据: `../../research/drift-perturbation-sensitivity-20261201.md` 的"条件敏感"判决。
+依据: `../../modules/H-spell-key/research/drift-perturbation-sensitivity-20261201.md` 的"条件敏感"判决。
 核心: **风格可以随便漂，公式不能漂一格** → 判据必须把"表层"和"承重"分开测。
 
 ## 三臂 prompt 的唯一变量（对照公平性）

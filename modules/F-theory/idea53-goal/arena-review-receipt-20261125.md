@@ -6,7 +6,7 @@
 |---|---|
 | taskSpace | 16059（pfb-idea53-narrative-review） |
 | 会话 URL | https://arena.ai/agent/01a21291-f5e5-7a22-94cb-31c7daff0c5e |
-| 任务卡 | `tasks/idea53-goal/arena-review-brief-20261125.md`（1788 字符落字核验） |
+| 任务卡 | `modules/F-theory/idea53-goal/arena-review-brief-20261125.md`（1788 字符落字核验） |
 | SOP | `tasks/00-ops/sop-arena-review-light.md`（本次新建，轻量 review 专用） |
 | 登录态 | 邮箱 xyifeng81@gmail.com 已显示 + composer 可见；New Chat 首页 inSession=false 属正常（首条消息后生成 UUID 会话） |
 | GitHub 绑定 | 已关闭（纯 review，防误改仓库） |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # origin: ai
 # think-trigger T2 实验跑数脚本：调本地 27b，两臂各 3 次采样
-# 预注册: tasks/think-trigger/preregistration.md (commit 38e6b34d6)
+# 预注册: tasks/G-think-mechanism/think-trigger/preregistration.md (commit 38e6b34d6)
 # 红线: 不泄露 gold 后半段给 27b
 import json, time, urllib.request, sys, os
 

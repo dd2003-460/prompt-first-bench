@@ -1,6 +1,6 @@
 # SOC 0.813 上限估算的逻辑审查（thinking team）
 
-**任务书**: `tasks/T-soc-upperbound-thinking-20261116.md`
+**任务书**: `tasks/D-decomp-state-machine/T-soc-upperbound-thinking-20261116.md`
 **主分析**: team-lead · **独立审查**: @alice（见文末）
 **日期**: 2026-11-16 · **方法**: 纯逻辑审查，不联网，不逐条读节点（仅用 checkpoint 聚合字段分布 + 少量抽查验证分类逻辑）
 **数据源**: `experiments/stage-ablation/checkpoints/sm-soc-r1.json`（nodes 283 条，state=verify, round=1, network_degraded=False）

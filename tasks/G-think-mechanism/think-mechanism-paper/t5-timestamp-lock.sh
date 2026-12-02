@@ -11,14 +11,14 @@ SUBDIR="submission-thinkmech"
 BRANCH="${TAG}-branch"
 
 BUNDLE=(
-  tasks/think-mechanism-paper/draft/paper.tex
-  tasks/think-mechanism-paper/draft/paper.pdf
-  tasks/think-mechanism-paper/draft/number-trace.md
-  tasks/think-mechanism-paper/draft/revision-log.md
-  tasks/think-mechanism-paper/pilot/runs.json
-  tasks/think-mechanism-paper/pilot/results.md
-  tasks/think-mechanism-paper/pilot/audit-rubric.md
-  tasks/think-mechanism-paper/pilot/scores.json
+  tasks/G-think-mechanism/think-mechanism-paper/draft/paper.tex
+  tasks/G-think-mechanism/think-mechanism-paper/draft/paper.pdf
+  tasks/G-think-mechanism/think-mechanism-paper/draft/number-trace.md
+  tasks/G-think-mechanism/think-mechanism-paper/draft/revision-log.md
+  tasks/G-think-mechanism/think-mechanism-paper/pilot/runs.json
+  tasks/G-think-mechanism/think-mechanism-paper/pilot/results.md
+  tasks/G-think-mechanism/think-mechanism-paper/pilot/audit-rubric.md
+  tasks/G-think-mechanism/think-mechanism-paper/pilot/scores.json
 )
 
 prep() {

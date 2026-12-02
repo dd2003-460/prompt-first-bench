@@ -38,7 +38,7 @@ if p and os.path.exists(p):
         print("ARMFLAGS_%s=%s" % (a, fl))
 else:
     print("STAGE=experiments/stage-ablation")
-    print("CC_STATE=tasks/T53-bus/cc-state.json")
+    print("CC_STATE=modules/D-decomp-state-machine/T53-bus/cc-state.json")
     print("SM_SEED=42")
     print("RUN_PATTERN=^(gpu|nat|soc)_(formula|text)_r(\\d{2})$")
     print("JUDGE_MODULE=judge_v2_depth")

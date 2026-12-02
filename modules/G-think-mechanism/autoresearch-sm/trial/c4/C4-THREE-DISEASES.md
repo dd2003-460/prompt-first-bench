@@ -94,9 +94,9 @@ ESCALATE_HUMAN_AT=4 均未触及) — 每轮有新发现, 计数器行为正确�
 **P_4 (ID3/C4.5 定位缺失, major) 在 paper 层面已被化解** — kill-argument 的作用域是
 trial/ 的 6 份复算材料, 这些材料确实不含 related work; 但 paper 正文已引 ID3
 (Quinlan 1986) 并含对照表:
-- tasks/idea53-goal/manuscript-scoped/paper-zh.md:83 (ID3 行: 数据分布/分裂属性/需数据)
-- tasks/idea53-goal/manuscript-scoped/paper-en.md:83 (同表英文版)
-- tasks/idea53-goal/manuscript-scoped/paper-zh-additive-tree.tex:239,248
+- modules/F-theory/idea53-goal/manuscript-scoped/paper-zh.md:83 (ID3 行: 数据分布/分裂属性/需数据)
+- modules/F-theory/idea53-goal/manuscript-scoped/paper-en.md:83 (同表英文版)
+- modules/F-theory/idea53-goal/manuscript-scoped/paper-zh-additive-tree.tex:239,248
   ("信息增益（ID3，Quinlan 1986）…都是既有工具，本文不主张它们新" + 对照表)
 
 **修正后判定**: verdict=WARN 在 trial/ 材料范围内机械成立 (映射表输入未变), 但

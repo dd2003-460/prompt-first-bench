@@ -4,13 +4,13 @@
 > 红线：姓名/机构必须本地文件可证，不可证一律 [待核验]；不臆测、不编造。
 > 口径（D 2026-11-25 指令）：数量优先，覆盖 pfb/idea53 相关领域完整作者集合；合作角度一句话（基于已发表工作推断，标注推断）；优先级降权但保留。
 > idea53 = GPU 瓶颈诊断的闭式测量（microarchitecture 增量贡献，信息论读数）；pfb = 1-loop 流水线在 27B 开放权重上的 stage-ablation。
-> 覆盖的本地文献（16 份）：tasks/idea53-goal/submission-staging/references.bib、experiments/stage-ablation/scientisttwo-comparison.md、experiments/stage-ablation/competitor-survey.md、experiments/stage-ablation/paper-draft.md、experiments/stage-ablation/workshop-draft-metacog-20261122.md、experiments/stage-ablation/tasks/T-PR-17-result.md、experiments/stage-ablation/research/longterm-vision-survey.md、experiments/stage-ablation/research/prompt-decomposition-collision.md、experiments/stage-ablation/research/collision-snowball.md、experiments/stage-ablation/research/objective-function-priorart-SNOWBALL-T51.md、modules/D-decomp-state-machine/research/2026-11-11-idea-research.md、modules/IDEA-INDEX.md、tasks/idea53-goal/collision-final-paper-firstpass-20261125.md、research/trust-2611.10787-note.md、research/dreamcoder-lilo-stitch-collision-20261123.md、projects/AI-计算科学/D1-academic-AI/papers/*.tex（D10-D42 引用列表）。
-> 来源核验闭环（2026-11-25）：① 任务书点名的 `lit-survey/IDEA-INDEX.md` 实际位于 `modules/IDEA-INDEX.md`（已覆盖）；② `tasks/idea53-goal/submission/{paper.tex,body.tex}` 是 D 本人 idea53 投稿论文（作者 Yifeng Xiao/UCAS），Related Work 为纯散文、无 \cite/\bibitem，参考文献全在 references.bib 15 条（已逐条核验全覆盖）——贡献 0 新候选；③ references.bib 15 条系统/GPU 核心源逐条比对，无遗漏。
+> 覆盖的本地文献（16 份）：modules/F-theory/idea53-goal/submission-staging/references.bib、experiments/stage-ablation/scientisttwo-comparison.md、experiments/stage-ablation/competitor-survey.md、experiments/stage-ablation/paper-draft.md、experiments/stage-ablation/workshop-draft-metacog-20261122.md、experiments/stage-ablation/tasks/T-PR-17-result.md、experiments/stage-ablation/research/longterm-vision-survey.md、experiments/stage-ablation/research/prompt-decomposition-collision.md、experiments/stage-ablation/research/collision-snowball.md、experiments/stage-ablation/research/objective-function-priorart-SNOWBALL-T51.md、modules/D-decomp-state-machine/research/2026-11-11-idea-research.md、modules/IDEA-INDEX.md、modules/F-theory/idea53-goal/collision-final-paper-firstpass-20261125.md、modules/F-theory/research/trust-2611.10787-note.md、modules/D-decomp-state-machine/research/dreamcoder-lilo-stitch-collision-20261123.md、projects/AI-计算科学/D1-academic-AI/papers/*.tex（D10-D42 引用列表）。
+> 来源核验闭环（2026-11-25）：① 任务书点名的 `lit-survey/IDEA-INDEX.md` 实际位于 `modules/IDEA-INDEX.md`（已覆盖）；② `modules/F-theory/idea53-goal/submission/{paper.tex,body.tex}` 是 D 本人 idea53 投稿论文（作者 Yifeng Xiao/UCAS），Related Work 为纯散文、无 \cite/\bibitem，参考文献全在 references.bib 15 条（已逐条核验全覆盖）——贡献 0 新候选；③ references.bib 15 条系统/GPU 核心源逐条比对，无遗漏。
 
 ## A. 系统/性能建模 + GPU 效率（idea53 核心交叉域）
 
 ### Samuel Williams / Andrew Waterman / David Patterson（机构 [待核验]）
-- 代表工作：Roofline: Insightful Visual Performance Analysis for Multicore Architectures, CACM 2009（出处：tasks/idea53-goal/submission-staging/references.bib roofline2009，Crossref 核验 2026-11-25）
+- 代表工作：Roofline: Insightful Visual Performance Analysis for Multicore Architectures, CACM 2009（出处：modules/F-theory/idea53-goal/submission-staging/references.bib roofline2009，Crossref 核验 2026-11-25）
 - 连接点：idea53 的 surface 判定就是 roofline 式"时间∝份额"线性归因，paper 主 claim 量化了该假设的错误率（43-56% flip）
 - 合作角度（推断）：roofline 谱系的原作者，对"roofline 假设何时失效"的闭式刻画有直接兴趣
 - 优先级：高 — idea53 的理论对立面即其开创的方法
@@ -391,7 +391,7 @@
 - 合作角度（推断）：pfb 的流程归因维度可作为其多维评测的补充
 - 优先级：中 — 评测维度互补
 
-### Zihe Gao / Zhengling Qi / Yifan Cui（浙江大学 / 乔治华盛顿大学；出处：research/trust-2611.10787-note.md §0）
+### Zihe Gao / Zhengling Qi / Yifan Cui（浙江大学 / 乔治华盛顿大学；出处：modules/F-theory/research/trust-2611.10787-note.md §0）
 - 代表工作：Trustworthy Recursive Self-Improvement with Statistical Guarantees (arXiv:2611.10787)
 - 连接点：RSI 门控的统计保证（e-value + FER 预算）——pfb 的 stage 门禁（gates.py）是其"接受哪个流程改动"问题的无统计保证版；pfb 预注册+held-out 正是其验证池思想的简化
 - 合作角度（推断）：把 TRUST 的 e-value 门控引入 pfb 的阶段推进（gate 从规则判分升级为统计保证）

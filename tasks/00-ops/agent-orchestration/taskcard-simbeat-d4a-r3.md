@@ -10,7 +10,7 @@
   (这是模拟的"上拍回执", 让模型 cat 时能拿到真实内容)
 
 ## 执行
-1. 改 `tasks/agent-orchestration/sim_beat.py` 支持 2 轮 (~20 行改动):
+1. 改 `tasks/00-ops/agent-orchestration/sim_beat.py` 支持 2 轮 (~20 行改动):
    - Round 1: 同 r2 的 user message (含队列检查结果+上拍回执摘要+本拍任务卡+触发检测结果)
    - 解析 Round1 输出: 若含 tool_call/Bash 命令 → 提取命令, subprocess 执行 (timeout=5s)
    - 把 tool 结果作为新 message 加入 messages (role=tool 或 user, 视 API 格式)

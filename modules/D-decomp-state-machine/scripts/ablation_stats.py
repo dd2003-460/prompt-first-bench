@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T53b 统计汇总（cc-state work_unit: stats_summary）。
 
-口径（tasks/T53-bus/TASK-T53b-ablation-runs.md 验收标准 3/4/6）：
+口径（modules/D-decomp-state-machine/T53-bus/TASK-T53b-ablation-runs.md 验收标准 3/4/6）：
 - 每题每臂 coverage/depth 均值±SE + 95%CI（per-run 聚合，n 以实际为准）
 - 标出"特别好的轮次"（coverage 或 depth > 均值+1SE）
 - r7 复现：gpu 题 ≥3 轮 l1_uncertainty=true

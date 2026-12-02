@@ -1,6 +1,6 @@
 # pfb 主线状态核对 + 到可发表里程碑最短路径（2026-11-28 15:49 核）
 # origin: ai · 一手证据: modules/B-pipeline-ablation/data/q9-budget-scan/ + /tmp/q9-budget-scan-queue.log + ps/kill-0
-# 参考文件: tasks/stage-ablation/gpu-mainline-status-20261127.md（21:50 快照, 已过时 ~18h）
+# 参考文件: tasks/B-pipeline-ablation/stage-ablation/gpu-mainline-status-20261127.md（21:50 快照, 已过时 ~18h）
 
 ## ① 当前状态（每条 已核/不符 + 一手证据）
 1. [不符] "Q9 扫描 8/15 runs 落地(…300-r1)" → 现 11/15: 50/100/150 各3 + 300 全3。证据: ls q9-300-*.json = 3 个(r1 14:47 / r2 22:55 / r3 11-28 13:50 落盘)。

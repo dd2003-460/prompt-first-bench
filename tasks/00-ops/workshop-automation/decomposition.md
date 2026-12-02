@@ -47,7 +47,7 @@
 | 树级信息增益是否撞车 | B1→B4 | 读 ICLR 2027 4 篇 + arXiv 补查 |
 | 条件信息增益评测时怎么算 | B2 | 理论 + 代理方案 |
 | ICLR 2027 4 篇在审论文全文 | B1 | OpenReview 拉全文 |
-| 顶会 workshop 实际论文清单（agent 评测方向） | D2→D3 | arena 调研（D1，任务书 tasks/T-WKS-BENCH-task.md） |
+| 顶会 workshop 实际论文清单（agent 评测方向） | D2→D3 | arena 调研（D1，任务书 tasks/A-eval-infra/T-WKS-BENCH-task.md） |
 | "过程级测量"claim 是否有反例 | D3 | arena 对抗核验（D3） |
 
 ## 执行顺序（产投比排序）

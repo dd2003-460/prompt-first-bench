@@ -11,12 +11,12 @@
 
 | 指针 | 指向 | 内容 |
 |---|---|---|
-| `submission/` | `tasks/idea53-goal/submission/` | **投稿包**：paper.tex / paper.pdf（9pp）/ body / header / formalism-skeleton / SHA256SUMS / hds 复算脚本 |
-| `paper.md` | `tasks/idea53-goal/paper.md` | 早期 markdown 全文 25KB（投稿版是 tex，这个不是） |
+| `submission/` | `modules/F-theory/idea53-goal/submission/` | **投稿包**：paper.tex / paper.pdf（9pp）/ body / header / formalism-skeleton / SHA256SUMS / hds 复算脚本 |
+| `paper.md` | `modules/F-theory/idea53-goal/paper.md` | 早期 markdown 全文 25KB（投稿版是 tex，这个不是） |
 | `audit-final-20261125.md` | 同名 | 11-25 05:42 审计：H(D|S) 口径争议闭合、三待决闭环、复现实跑 |
 | `collision-final-paper-firstpass-20261125.md` | 同名 | arena round6 之后的初判：未撞车 conf 0.7 + venue 排序 |
-| arena 六轮回执 | 不在工作树，只在 git 分支 `origin/arena/f8477718-prompt-first-bench` | 读法：`git show origin/arena/f8477718-prompt-first-bench:tasks/IDEA-review/result.md`。追加 1–5 节，含最难一击和守法三条件；工作树里的 `tasks/IDEA-review/` 只有 TASK.md |
-| `GOAL.md` | `tasks/idea53-goal/GOAL.md` | 目标、验收 5/6 勾（第 6 条实际已做未勾）、venue 概率 |
+| arena 六轮回执 | 不在工作树，只在 git 分支 `origin/arena/f8477718-prompt-first-bench` | 读法：`git show origin/arena/f8477718-prompt-first-bench:tasks/00-ops/IDEA-review/result.md`。追加 1–5 节，含最难一击和守法三条件；工作树里的 `tasks/00-ops/IDEA-review/` 只有 TASK.md |
+| `GOAL.md` | `modules/F-theory/idea53-goal/GOAL.md` | 目标、验收 5/6 勾（第 6 条实际已做未勾）、venue 概率 |
 | `IDEA-INDEX.md` | `modules/IDEA-INDEX.md` | #53 行 = 全部结论演化史（四轮撞车、三源实测、一次证伪） |
 | `research-scripts/` | `modules/F-theory/research/` | 27 个 `idea53-*` 脚本与结果 JSON |
 

@@ -14,10 +14,10 @@ cron (30m, job d7f720fed14d)
 
 关键区别 vs 纯 cron：cron 只负责"叫醒 Lead"，Lead 被叫醒后通过 **bus 文件** 和 subagent 交换信息（持久、可追溯），subagent 由 Lead 用 delegate_task 派、定 goal 跑 ralph。subagent 不能自己联网/问人，所以需要在线信息的活由 Lead 代查写文件给它。
 
-## bus 协议（沿用 tasks/T53-bus/PROTOCOL.md，Decision 21）
+## bus 协议（沿用 modules/D-decomp-state-machine/T53-bus/PROTOCOL.md，Decision 21）
 
-- `tasks/T53-bus/lead-to-teamer.md`：Lead 写指令/方向修正，格式 `## L<n> <HH:MM> — 标题`
-- `tasks/T53-bus/teamer-to-lead.md`：Teamer 写进展/决策点/坑，格式 `## T<n> <HH:MM> — 标题`
+- `modules/D-decomp-state-machine/T53-bus/lead-to-teamer.md`：Lead 写指令/方向修正，格式 `## L<n> <HH:MM> — 标题`
+- `modules/D-decomp-state-machine/T53-bus/teamer-to-lead.md`：Teamer 写进展/决策点/坑，格式 `## T<n> <HH:MM> — 标题`
 - 双方追加式不覆盖；每完成一个工作单元读一次对方文件尾部。
 - 实时纠偏走 delegate_task steer；bus 是持久记录。
 

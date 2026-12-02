@@ -12,7 +12,7 @@
 import re, sys, os
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-CARD = os.path.join(ROOT, 'tasks/think-trigger/exp-results/reanchor-taskcard.md')
+CARD = os.path.join(ROOT, 'tasks/G-think-mechanism/think-trigger/exp-results/reanchor-taskcard.md')
 
 
 def unescape(s):

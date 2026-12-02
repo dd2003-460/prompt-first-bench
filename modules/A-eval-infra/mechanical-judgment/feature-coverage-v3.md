@@ -92,5 +92,5 @@ A 类 9 不变，B 类 24→31。比 gold-rewrite.md 预估的「~3-5」略高�
 
 ```bash
 python3 /Users/a1-6/.hermes/cache/scratch/v3/v3_master.py   # 重算 + 重写 json
-python3 /Users/a1-6/Desktop/workspace/pfb/tasks/mechanical-judgment/verify_v3.py                                    # 15 项核验
+python3 /Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/mechanical-judgment/verify_v3.py                                    # 15 项核验
 ```

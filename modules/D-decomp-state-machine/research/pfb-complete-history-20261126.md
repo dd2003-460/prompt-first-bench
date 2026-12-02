@@ -161,7 +161,7 @@ exploration-history.md Phase 2 给了叙事，这里补 git log 逐版本锚点�
 |----------|-------------|------|------|
 | **NS1 十月 prompt-first 任务系** | T6=换域效果验证（机械键盘域 loop 首测）；T7.1=会议室预约系统选型全流程首跑；T8=prompt 消融研究 v1-v7+C3 v3+rubric-v3 迭代 | 10-28~11-05 | git log `T6 任务书`/`T7.1 任务书`/`T8 v2..v7`/`T8 Part A 分卷 B/C` |
 | **NS2 stage-ablation runs/ 臂系** | T0/T1/T2=措辞梯度臂（phrasing-gradient，Q1/Q2 n=5）；**T3-T8 无此命名空间的臂数据**（runs/ 实测只有 T0/T1/T2 + D1/D1deep） | 11-07~11-09 | commit 2a4c16b6c（11-07 17:12）+ runs/T0-Q1-r1.json 等实测 |
-| **NS3 十一月 goal 任务系（think-trigger）** | T1=思考触发 hook 实现；T2="接着考虑"实验；T3=落点整合；T4=修脚本卡住→general 思考升级触发；T5=流程索引层（咒语=调度器 ROUTING.md）；T6=SOP 检查点效果验证；T7=always 层加牙（自评式→可执行式）；T8=pfb 六阶段 vs 直接求解 GPU 题（T8b smoke/T8c token-matched 对照） | 11-24~11-26 | tasks/think-trigger/decomposition.md 任务表（全 ✅/进行中） |
+| **NS3 十一月 goal 任务系（think-trigger）** | T1=思考触发 hook 实现；T2="接着考虑"实验；T3=落点整合；T4=修脚本卡住→general 思考升级触发；T5=流程索引层（咒语=调度器 ROUTING.md）；T6=SOP 检查点效果验证；T7=always 层加牙（自评式→可执行式）；T8=pfb 六阶段 vs 直接求解 GPU 题（T8b smoke/T8c token-matched 对照） | 11-24~11-26 | tasks/G-think-mechanism/think-trigger/decomposition.md 任务表（全 ✅/进行中） |
 | **NS4 cc/夜间任务书系** | T1 核验/T2 套磁/T3 related work/T4 臂标注/T5 sweep（消融矩阵+前人标记）；另一份夜间任务书 T1-T5=langgraph gpu 题+汇总+commit，T6=A0-A13 sweep | 11-18 | experiments/stage-ablation/cc-tasks/ablation-prior-marking.md + ralph-loop-night.md |
 
 **易混点澄清**：

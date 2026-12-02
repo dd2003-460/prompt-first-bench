@@ -13,7 +13,7 @@ SOC 消融臂（S5 状态机跑中文社考题，逐条 claim 核验，cov = ver
 1. **审估算方法**：「46/10 是拍的」这种拍法有什么系统性偏差？（提示：乐观偏差——人拍"可翻"数时倾向于把模糊的算进可翻）
 2. **给一个更严谨的估算框架**：不逐条核的前提下，怎么用 checkpoint 里的字段分布（source/evidence 空否/search_query 空否）推出上限的区间（下界-上界）而不是点估计？把公式写出来，字段名写清楚。
 3. **gate 可达性判断**：即使按你的上界，0.898 可达吗？如果不可达，gate 本身是不是设错了（比如该按"可核子集"算 cov 而不是全量）？给建议。
-4. **和另外两路交叉**：core team 正在逐条分类 pending 77（`tasks/T-soc-pending77-team-20261116.md`），arena 正在调研外部来源可达性（`tasks/T-soc-arena-20261116.md`）。你的框架要设计成**能直接吃他们的产出**——写清楚"等他们的文件 X 出现后，把 Y 字段代入公式 Z"。
+4. **和另外两路交叉**：core team 正在逐条分类 pending 77（`tasks/D-decomp-state-machine/T-soc-pending77-team-20261116.md`），arena 正在调研外部来源可达性（`tasks/D-decomp-state-machine/T-soc-arena-20261116.md`）。你的框架要设计成**能直接吃他们的产出**——写清楚"等他们的文件 X 出现后，把 Y 字段代入公式 Z"。
 
 ## 交付
 `experiments/stage-ablation/loop-artifacts/stages/arena-outsource/soc-upperbound-review.md`

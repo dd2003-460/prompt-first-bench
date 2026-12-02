@@ -1,8 +1,8 @@
 # T53-bus budget-base-path — 阶段 05 验收（stage-gate: budget-base-path）
 
-> origin: ai · 2026-11-29 · 执行通道：CC 总线（tasks/T53-bus/budget-base-path/），非标准 loop 通道
-> 工件映射：本 goal 的 01/03 等价工件 = 任务卡 `tasks/T53-bus/budget-base-path/TASK.md`（唯一指令来源，含 3 阶段分解），
-> 04 等价工件 = `tasks/T53-bus/budget-base-path/verify.md`，05 = 本文件 + `tasks/T53-bus/budget-base-path/accept.md`。
+> origin: ai · 2026-11-29 · 执行通道：CC 总线（modules/D-decomp-state-machine/T53-bus/budget-base-path/），非标准 loop 通道
+> 工件映射：本 goal 的 01/03 等价工件 = 任务卡 `modules/D-decomp-state-machine/T53-bus/budget-base-path/TASK.md`（唯一指令来源，含 3 阶段分解），
+> 04 等价工件 = `modules/D-decomp-state-machine/T53-bus/budget-base-path/verify.md`，05 = 本文件 + `modules/D-decomp-state-machine/T53-bus/budget-base-path/accept.md`。
 > loop-artifacts/stages/01..04.5 无本 goal 条目属通道差异非缺失（先例：T53b-05-accept.md 同判）。
 
 ## 验收标准逐项检查（TASK.md 三阶段门禁，不许抽样）
@@ -17,7 +17,7 @@
 | 6 | 判决口径齐全（stop_reason/约束绑定/剔除注记） | 达标 | verify.md 检查 2a-2d：12/12 stop_reason（budget_cap×11 + depth_ceiling×1）；300 档 1/3 非 budget_cap < 2/3 未触发 §3.4 剔除（注记已写）；重锚纪律全档未触发（max dev 0.0067） |
 | 7 | 效度 caveat 6 条逐条标注 | 达标 | verify.md 检查 3a-3f：6 条全标注（3b 阈值伪影=影响显著降级 cov 权重；3d 719 缺失=限域 [50,300]） |
 | 8 | 主判决（§4.1）+ 次判决（§4.2）落盘 | 达标 | 设计文档 §6.1：主判决=不成立（无效判据「cov 全档<0.10」触发，sim_medians 0.583-0.600 全<0.70 阈值）；次判决=本批无法裁决（条件性输入：inst 轴 150 未饱和倾向 300 方向对，不构成推翻 D 冻结） |
-| 9 | 设计文档追加「判决执行记录」节 | 达标 | `tasks/stage-ablation/budget-control-experiment-design-20261128.md` §6（结论+曲线摘要+B\*+效度注记含 719 缺失+commit 链+§4.3 诊断指向） |
+| 9 | 设计文档追加「判决执行记录」节 | 达标 | `tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md` §6（结论+曲线摘要+B\*+效度注记含 719 缺失+commit 链+§4.3 诊断指向） |
 | 10 | 边界：不 push / 不补跑 / 不碰 quarantine / 12 run 原始文件零修改 | 达标 | 全程仅本地 commit；12 run 全为 11-27/11-28 在盘原文件；quarantine-20261127/ 未读写；`git status` q9-budget-scan 目录 clean |
 
 ## commit 链

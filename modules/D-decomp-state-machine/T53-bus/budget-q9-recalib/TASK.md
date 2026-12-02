@@ -1,6 +1,6 @@
 # 任务卡: Q9 阈值重标定 + 重判（设计文档 §4.3 预注册诊断分支）
 
-> 唯一指令来源。设计文档: `tasks/stage-ablation/budget-control-experiment-design-20261128.md`（§4.1 三条件 / §4.3 诊断分支 / §6 基础路径判决）。
+> 唯一指令来源。设计文档: `tasks/B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md`（§4.1 三条件 / §4.3 诊断分支 / §6 基础路径判决）。
 > 上一单（budget-base-path，commit 1581083bb）判决: 主判决「预算控制成立」本批不成立，无效判据「cov 全档 < 0.10」触发；§4.3 预注册下一步 = COS_THRESHOLD 按 Q9 域 sim 分布重标定 → 重判 §4.1。
 
 ## 现状（已核，勿重查）
@@ -34,7 +34,7 @@
 2. 写 `accept.md`（验收对照 + 最终 commit 列表）。commit。
 - **不 push。不重跑任何 run。不碰 quarantine-20261127/。不修改 12 个 run 原始文件。**
 - 预期结果大概率是「cov 轴无效」（negative_control 已示分布重叠），但必须走完 prereg 流程落盘，不许跳过直接宣布——判决的可防御性靠流程留痕。
-- 卡住 >2 轮 → 写 `tasks/T53-bus/budget-q9-recalib/cc-to-lead.md` 说明卡点，不要硬猜。
+- 卡住 >2 轮 → 写 `modules/D-decomp-state-machine/T53-bus/budget-q9-recalib/cc-to-lead.md` 说明卡点，不要硬猜。
 
 ## 后续决策（2026-11-29 01:00, Lead 拍板）
 **不换 cov 仪器，先扩预算下界**。理由: 条件 2 (B*=50 落 [100,719] 外) 卡在 inst 轴自身, 换 cov 仪器救不了总判决; 扩下界是唯一新信息源 (单调贯穿全域 vs 真拐点在低预算端)。
