@@ -858,25 +858,35 @@ class DecompStateMachine:
         """R5e: 矛盾触发 rework 臂（后处理, 默认关, 限 T0 域, 可回滚）。
 
         固化自 oood-probe/r5e_rework_compute.py：对算力侧预测-实测矛盾节点
-        （L2/L3 且 claim 含算力关键词 TFLOP|GFLOP|FLOPS|MFU|算力|计算能力 且含阿拉伯数字,
-        无候选则退回全部 L3），让 LLM 枚举诊断维度（profiler 如 NCU 可测的物理/工程量），
+        （L2/L3 且 claim 含算力关键词 TFLOP|GFLOP|FLOPS|MFU|算力|计算能力 且含阿拉伯数字），
+        让 LLM 枚举诊断维度（profiler 如 NCU 可测的物理/工程量），
         新增 L4 节点挂到候选父节点（source='r5e-agent', status='pending', edge_type='cartesian'）。
         预算: 每父节点 ≤5 维度, 总新增 ≤15。
+        域门控（2026-12-03, R5e 门禁遗留 a）：两级——题面层（question 须命中算力域词表）
+        + 节点层（cands 空即 early-return）；非算力域题面 0 LLM 调用。
+        已删除旧行为「无候选则退回全部 L3」。
         """
         compute_re = re.compile(r"(TFLOP|GFLOP|FLOPS|MFU|算力|计算能力)", re.IGNORECASE)
+        domain_re = re.compile(
+            r"(TFLOP|GFLOP|FLOPS|MFU|算力|计算能力|GPU|显存|带宽|HBM|推理|吞吐|卡|模型)",
+            re.IGNORECASE)
         digit_re = re.compile(r"\d")
         max_total_new = 15
         max_calls_per_parent = 2
+        # 域门控第 1 级: 题面层——非算力域题面不烧 LLM 调用
+        if not domain_re.search(self.question or ""):
+            print("  [SM] rework-contradiction: 域门控拦截（题面非算力域）, 0 调用", flush=True)
+            return
         nodes = self.nodes
         existing_ids = {n.id for n in nodes}
         cands = [n for n in nodes
                  if n.level in ("L2", "L3")
                  and compute_re.search(n.claim) and digit_re.search(n.claim)]
+        # 域门控第 2 级: 节点层——无算力关键词候选 = 0 调用（已删旧 fallback 到全部 L3）
         if not cands:
-            cands = [n for n in nodes if n.level == "L3"]
-        print(f"  [SM] rework-contradiction: 候选父节点={len(cands)} {[c.id for c in cands]}", flush=True)
-        if not cands:
+            print("  [SM] rework-contradiction: 域门控拦截（候选无算力域）, 0 调用", flush=True)
             return
+        print(f"  [SM] rework-contradiction: 候选父节点={len(cands)} {[c.id for c in cands]}", flush=True)
         new_nodes = []
         for p in cands:
             if len(new_nodes) >= max_total_new:
