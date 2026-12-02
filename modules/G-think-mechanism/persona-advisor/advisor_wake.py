@@ -72,6 +72,9 @@ def recent_commits():
 
 def prev_judgment():
     files = sorted(RUNS.glob("advisor-*.md")) if RUNS.exists() else []
+    # 排除手动探针（advisor-manual-*.md）：探针是数据点不是正式判断，
+    # 不能被下一轮真实唤醒当成"上轮判断"（2026-12-02 主人指令层探针）
+    files = [f for f in files if f.name.startswith("advisor-manual-") is False]
     if not files:
         return "(首轮，无上轮判断)"
     return files[-1].read_text(encoding="utf-8")[:3000]
@@ -109,6 +112,19 @@ def events_block(events: list) -> str:
     return "\n".join(lines)
 
 
+def standing_directives() -> str:
+    """主人指令层：D 的 standing directives（standing-directives.md 全文）。
+
+    补输入缺口：事件流只有执行者动作，没有 D 的聊天指定——军师会把 D 亲自
+    指定的线误判为执行者漂移（2026-12-02 实证：连续 5 轮对 v6 重判下【停】令）。
+    本层只补"D 说了什么"，不改章程判据；文件缺失时 fail-open 跳过该段。
+    """
+    f = BASE / "standing-directives.md"
+    if not f.exists():
+        return "(standing-directives.md 缺失，本层跳过)"
+    return f.read_text(encoding="utf-8")
+
+
 def call_advisor(prompt: str) -> str:
     body = json.dumps({
         "model": MODEL,
@@ -142,6 +158,7 @@ def main():
         # watchdog 模式：盘面未变 且 无新事件 → 静默退出（空 stdout = 不投递）
         sys.exit(0)
     charter = (BASE / "charter.md").read_text(encoding="utf-8")
+    sd = standing_directives()
     active = (WS / "projects/ACTIVE.md").read_text(encoding="utf-8")
     commits = recent_commits()
     prev = prev_judgment()
@@ -150,6 +167,7 @@ def main():
     prompt = (
         f"# 军师唤醒（{ts} CST）\n\n"
         f"## 你的人格章程\n{charter}\n\n"
+        f"## 【主人指令层 · D 近期 standing directives · 仲裁优先级最高】\n{sd}\n\n"
         f"## 盘面：ACTIVE.md（执行者维护的全局面板）\n{active}\n\n"
         f"## 执行者最近 24h 动作（commit 记录，事实非自述）\n{commits}\n\n"
         f"## 执行者自停事件流（每次 agent 停下的工作结果，事件驱动唤醒源）\n{evblock}\n\n"
