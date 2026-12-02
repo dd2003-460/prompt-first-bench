@@ -1,0 +1,79 @@
+# 最小自动循环规格
+
+> 替代 supervisor v1/v2 方案。核心洞察：不需要"决策引擎"，stage-gate 状态机 + 1-loop 01 分解 + USER.md 偏好权重已经是 general 决策层。缺的只是一个时钟。
+
+## 架构（一句话）
+
+Hermes cron 每 5 分钟唤醒一个全新 agent session → 读 stage-gate 状态 → 执行一个原子动作 → 写回状态 → 结束。
+
+## 每次唤醒的动作（原子，只做一件）
+
+```
+1. 读 ~/.hermes/.stage-gate/ 下所有 *.json
+   → 得到：哪些 goal 在哪个 stage，current_index 是多少
+
+2. 判优先级（USER.md 权重：对齐0.6 / 效率 / 数学 / 拓展）：
+   a. 有 goal 卡在 06-find-next-goal？
+      → 执行 1-loop 01 分解：读目标 + 偏好 → 拆子任务 → 排序 → create 新 goal
+   b. 有 goal 在进行中（01-05）？
+      → 推进当前 stage：按该 stage JSON 的 reminder 执行下一步
+        （派 sub / 检查结果 / 过 gate / stage_advance）
+   c. 全部 goal 完成或无活跃 goal？
+      → 从 stage-gate 06 的判据里选下一个最高产投比目标
+   d. 无事可做？
+      → 写一行 "idle" 到 log，结束
+
+3. 写回：
+   - 更新 stage-gate JSON（current_index / context）
+   - 更新 decomposition.md（任务表状态）
+   - git commit（留痕）
+   - 追加 log.jsonl（时间戳 + 动作 + 结果）
+```
+
+## 关键约束
+
+- **每次唤醒 = 一个原子动作**：不贪多，做完一件就结束。5 分钟后下一次唤醒接着做。
+- **状态全在磁盘**：stage-gate JSON 是唯一真相源。session 崩了/断了/压缩了，下一次唤醒从磁盘恢复，不丢状态。
+- **fail-open**：任何一步出错 → 写 error 到 log.jsonl → 结束本次唤醒 → 下次重试。不阻塞整个循环。
+- **不重复劳动**：唤醒后先检查上次 log 的时间戳和动作，如果上次刚做过同一件事且没新输入 → idle 跳过。
+- **sub 在跑时不抢**：如果 stage 状态显示有 sub 在跑（PID 活着）→ 只检查进度，不派新 sub，idle 等下次。
+
+## 实现方式
+
+Hermes cron job，payload 是一段指令（不是脚本）：
+
+```
+读 ~/.hermes/.stage-gate/ 所有活跃 goal 状态。
+按 SPEC.md 的优先级规则选一个动作执行。
+只做一件事，做完 commit，结束。
+无事可做就写 idle 结束。
+```
+
+cron 配置：
+- 间隔：5 分钟
+- 投递：origin（本 chat，D 能看到每次唤醒做了什么）
+- 模型：qwen3.8-27b-mtp（够用，不需要更强）
+
+## 为什么这比 supervisor 好
+
+| | supervisor v1/v2 | 最小循环 |
+|---|---|---|
+| 决策来源 | 手写 tasks.json / 27b 选下一步 | stage-gate 状态机（已有） |
+| 新目标生成 | 无（tasks.json 是手写的） | 1-loop 01 分解（已有） |
+| 状态管理 | 自建 state.json | stage-gate JSON（已有） |
+| 新增组件 | supervisor_tick.py + tasks.json + plist | 一个 cron job |
+| 崩溃恢复 | 需自建 | 天然（状态在磁盘，新 session 读磁盘） |
+
+## 验证标准
+
+1. cron 连续 3 次唤醒，每次都做了不同的有效动作（不是 idle）
+2. 杀掉 session 后下一次唤醒能从磁盘恢复继续
+3. 无活跃 goal 时正确进入 idle 而不是乱做
+4. 有 sub 在跑时不重复派 sub
+
+## 不做的事
+
+- 不做 27b 决策层（v2 方案废弃）
+- 不做 tasks.json 队列（stage-gate 已是队列）
+- 不做 LaunchAgent（Hermes cron 原生支持）
+- 不做 supervisor_tick.py（cron payload 就是 tick）
