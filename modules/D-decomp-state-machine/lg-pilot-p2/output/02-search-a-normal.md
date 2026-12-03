@@ -3,14 +3,14 @@
 ## [g1] Roofline 拐点公式
 - query: roofline knee
 - kind: local
-- sources: roofline-notes.md
+- sources: local:roofline-notes.md
 
 ## [g2] NCU 带宽计数器
 - query: dram__throughput
 - kind: local
-- sources: ncu-counters.md
+- sources: local:ncu-counters.md
 
 ## [g3] 能耗成本模型
 - query: energy_per_token
 - kind: local
-- sources: cost-factors.md
+- sources: local:cost-factors.md
