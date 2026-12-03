@@ -18,6 +18,14 @@ FF = ("f1\t目标分析\t\t理解问题域与成功标准;"
       "f2\t信息来源\t本地repo,文献索引\t;"
       "f3\t检索流程\t\t查询设计与去重;"
       "f4\t质量核验\t\t来源独立性与引用有效性")
+# P10: coverage 场景专用 FIXED_FACTORS (不动原 FF)。GOAL_HW 括号维度词(经 _goal_dims 提取):
+# ['24h稳定','噪音','并发>=6'] (整机价格/功耗 属 _GENERIC_DIMS 被排除)。
+FF_G = ("h1\t硬件选型\t整机价格,功耗预算\t;"          # 覆盖 24h稳定/并发>=6, 故意漏 噪音
+        "h2\t稳定性验证\t24h稳定压测\t;"
+        "h3\t并发容量\t并发>=6吞吐评估\t")
+FF_H = ("h1\t硬件选型\t整机价格,功耗预算\t;"
+        "h2\t稳定性与噪音\t24h稳定压测,噪音抑制\t;"    # 全覆盖三维
+        "h3\t并发容量\t并发>=6吞吐评估\t")
 FS = ("s1\t收集本地素材\t\t素材清单\t数量与来源标注\tagent;"
       "s2\t整理证据\ts1\t证据表\t每条证据有来源\tagent;"
       "s3\t撰写结论\ts2\t结论稿\t结论全部有引用\tagent;"
@@ -54,6 +62,13 @@ SCENARIOS = {
     # P9a: 01-F gap_retrieve 闭环激活 (INJECT_LOCAL_GAP+GAP_RETRIEVE+offline, 全确定性)
     "01-F": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"INJECT_LOCAL_GAP":"1","GAP_RETRIEVE":"1","RETRIEVE_OFFLINE":"1","ARTIFACT_SLUG":"f-gapretrieve"},
                  art="output/01-decomposition-f-gapretrieve.md", ids=["f1","f2","f3","f4"]),
+    # P10: 01-G coverage-missing 触发 (FF_G 故意漏 GOAL_HW 括号维度'噪音'; FORCE_FIXED 每轮重注入同因素,
+    # 机械层每轮命中 → gate:FAIL rework 路径, zero-progress 先到终态 gate:END-STOP)
+    "01-G": dict(mod="graph01", goal=GOAL_HW, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF_G,"RETRIEVE_OFFLINE":"1","ARTIFACT_SLUG":"g-coverage-missing"},
+                 art="output/01-decomposition-g-coverage-missing.md", ids=[]),
+    # P10: 01-H coverage 全覆盖 PASS (FF_H 覆盖 GOAL_HW 全部括号维度词; 行为与 01-A 等价 PASS 路径)
+    "01-H": dict(mod="graph01", goal=GOAL_HW, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF_H,"RETRIEVE_OFFLINE":"1","ARTIFACT_SLUG":"h-coverage-ok"},
+                 art="output/01-decomposition-h-coverage-ok.md", ids=[]),
     # E 场景: 真实 LLM 大目标(不设 FORCE_FIXED, 走 decompose/challenge 真实 LLM 路径)。
     # 软判定: 跑到合法终态 + 记录 challenge 行为, 不断言 gate:PASS(LLM 行为不确定)。
     "01-E": dict(mod="graph01", goal=GOAL_HW, env={"ARTIFACT_SLUG":"e-biggoal"},
@@ -218,6 +233,36 @@ def run_scenario(tag):
               and tr and tr[-1] == "gate:PASS" and reworks <= 2)
         res["pass"] = ok
         res.update(did_line=did_line, evidence_len=len(ev), reworks=reworks, trace=tr)
+    elif tag == "01-G":
+        # P10: coverage-missing 触发 (确定性: FORCE_FIXED 每轮重注入 FF_G, 机械层每轮命中,
+        # gate:FAIL 走到 rework 路径; 同因素重注入 → zero-progress(zpc>=2) 先到, 终态 gate:END-STOP)
+        p = spawn(sc, thread)
+        done = wait_done(p, 300)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        last = tr[-1] if tr else ""
+        fails = [t for t in tr if t.startswith("gate:FAIL")]
+        cov_tr = [t for t in tr if "coverage-missing" in t]
+        cov_fail = [fi for fi in (st or {}).get("fail_items", []) if fi.startswith("f:coverage-missing")]
+        reworks = (st or {}).get("reworks", 0)
+        ok = (done and st is not None and cov_tr and cov_fail
+              and len(fails) >= 1 and reworks >= 1 and last.startswith("gate:END"))
+        res["pass"] = ok
+        res.update(last=last, gate_FAILs=len(fails), reworks=reworks,
+                   coverage_trace=cov_tr, coverage_fail=cov_fail, trace=tr)
+    elif tag == "01-H":
+        # P10: coverage 全覆盖 PASS (行为与 01-A 等价: gate:PASS, reworks=0, 无 coverage-missing)
+        p = spawn(sc, thread)
+        done = wait_done(p, 300)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        last = tr[-1] if tr else ""
+        cov_tr = [t for t in tr if "coverage-missing" in t]
+        reworks = (st or {}).get("reworks", 0)
+        ok = (done and st is not None and last == "gate:PASS" and reworks == 0
+              and not cov_tr and st.get("__next__") == [] and not st.get("__interrupt__"))
+        res["pass"] = ok
+        res.update(last=last, reworks=reworks, coverage_trace=cov_tr, trace=tr)
     elif tag.endswith("-E"):
         # 真实 LLM 大目标: 软判定 = 跑到合法终态(PASS/END-*/INTERRUPT)且无崩溃
         p = spawn(sc, thread)

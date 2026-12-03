@@ -101,16 +101,22 @@ def _write_artifact(goal, factors, gaps):
 _DIM_SUFFIXES = ("管理","控制","优化","保障","设计","策略")
 _GENERIC_DIMS = {"性能","成本","价格","功耗"}  # 本就是合法分解维度, 不作约束升格检查
 
-def _constraint_hits(goal, factors):
-    """机械层: goal 括号内列出的预算/约束维度词, 若以'维度词+管理/控制'形式成为一级因素名 → 命中。
-    例: goal 含'预算维度(整机价格/功耗/噪音)' → '噪音控制'/'功耗管理' 命中,
-    '硬件性能'(性能为通用维度)与'成本结构'(结构不在后缀表) 不命中。"""
+def _goal_dims(goal):
+    """P10: 括号维度词提取公共函数 (_constraint_hits 与 coverage 检查共用, 保证两处口径一致)。
+    括号组内按 /、,， 切分, 长度 2-6 且非 _GENERIC_DIMS 的词为维度词。"""
     dims = set()
     for grp in re.findall(r"[（(]([^）)]*)[）)]", goal):
         for tok in re.split(r"[/、,，]", grp):
             tok = tok.strip()
             if 2 <= len(tok) <= 6 and tok not in _GENERIC_DIMS:
                 dims.add(tok)
+    return dims
+
+def _constraint_hits(goal, factors):
+    """机械层: goal 括号内列出的预算/约束维度词, 若以'维度词+管理/控制'形式成为一级因素名 → 命中。
+    例: goal 含'预算维度(整机价格/功耗/噪音)' → '噪音控制'/'功耗管理' 命中,
+    '硬件性能'(性能为通用维度)与'成本结构'(结构不在后缀表) 不命中。"""
+    dims = _goal_dims(goal)
     hits = []
     for f in factors:
         core = f["name"].strip()
@@ -119,6 +125,32 @@ def _constraint_hits(goal, factors):
                 hits.append(f"{f['id']}:{core}~{d}")
                 break
     return hits
+
+_OOS_KW = ("不含","排除","不涉及","out-of-scope")
+
+def _coverage_missing(goal, factors):
+    """P10 完备性机械层: goal 括号声明的每个维度词, 必须被某一级/二级因素名覆盖(子串匹配,
+    比 _constraint_hits 宽松: 不要求 _DIM_SUFFIXES 后缀), 或 goal 中显式 out-of-scope 声明
+    (关键词与 d 同行或同括号组)。返回未覆盖维度词列表; 无括号维度词 → [] (空转不 fail)。"""
+    dims = _goal_dims(goal)
+    if not dims: return []
+    names = []
+    for f in factors:
+        names.append(f["name"])
+        names.extend(f.get("sub", []))
+        for nm in (f.get("sub_detail") or {}): names.append(nm)
+    oos = []
+    for kw in _OOS_KW:
+        for ln in goal.splitlines():
+            if kw in ln: oos.append(ln)
+        for grp in re.findall(r"[（(]([^）)]*)[）)]", goal):
+            if kw in grp: oos.append(grp)
+    miss = []
+    for d in sorted(dims):
+        covered = any(d in nm for nm in names)
+        declared = any(any(kw in seg and d in seg for kw in _OOS_KW) for seg in oos)
+        if not covered and not declared: miss.append(d)
+    return miss
 
 def _parse_challenges(text, valid_ids):
     """质疑按因素id定位: 首列必须是产物中真实存在的一级因素id。

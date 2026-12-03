@@ -15,7 +15,8 @@ jr = jmod.Journal(JPATH, THREAD)
 CB = [jmod.JournalCallback(jr)]
 with SqliteSaver.from_conn_string(DB) as ck:
     app = gm.build_graph(ck)
-    cfg = {"configurable": {"thread_id": THREAD}, "callbacks": CB}
+    cfg = {"configurable": {"thread_id": THREAD}, "callbacks": CB,
+           "recursion_limit": int(os.environ.get("GRAPH_RECURSION_LIMIT", "200"))}
     con = sqlite3.connect(DB)
     try:
         n = con.execute("select count(*) from checkpoints where thread_id=?", (THREAD,)).fetchone()[0]

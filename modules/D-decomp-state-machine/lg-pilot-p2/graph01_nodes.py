@@ -6,7 +6,7 @@ from langgraph.graph import END
 from langgraph.types import interrupt
 import retriever
 from graph01_schema import S, MAX_REWORKS, ZERO_PROGRESS_LIMIT, llm
-from graph01_helpers import _parse_factors, _validate_factors, _write_artifact, _constraint_hits, _parse_challenges, _looks_no_defect, _rewrite_targets
+from graph01_helpers import _parse_factors, _validate_factors, _write_artifact, _goal_dims, _constraint_hits, _coverage_missing, _parse_challenges, _looks_no_defect, _rewrite_targets
 
 def decompose(state):
     goal, reworks = state.get("goal",""), state.get("reworks",0)
@@ -208,6 +208,14 @@ def challenge(state):
     if mech:
         fail.append(f"f:constraint-as-factor={mech}")
         trace.append(f"challenge:mech hits={mech}")
+    # P10 完备性机械层: goal 括号声明的每个维度词须被因素名覆盖或显式 out-of-scope。
+    # 与 _constraint_hits 并列, FIXED_FACTORS 路径下同样执行(机械层确定性, 不随 LLM 层跳过)。
+    cov = _coverage_missing(goal, factors)
+    if cov:
+        fail.append(f"f:coverage-missing={cov}")
+        trace.append(f"challenge:coverage-missing={cov}")
+    elif not _goal_dims(goal):
+        trace.append("challenge:coverage-nodims")
     # LLM 层 (FIXED_FACTORS 路径跳过, 与 decompose 的测试注入路径保持一致)
     if not os.environ.get("FIXED_FACTORS",""):
         flines = "\n".join(
