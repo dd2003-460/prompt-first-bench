@@ -44,6 +44,67 @@ CALC_PATH = ("/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
 
 FORMULA_MARK = re.compile(r'[=≈]|×|÷|\\frac')
 
+# T29 (2026-12-04): LaTeX 变量解析盲区修复。
+# 背景：T27 臂门禁 rework 把 79% 节点 claim 改写成 LaTeX，变量提取正则 VAR_RE
+# 不认识 LaTeX——`$V_{weights}$` 的下标花括号使 `V_weights` 被截成 `V_`，同一变量
+# 在不同节点出现两种写法（LaTeX `V_` vs 纯文本 `V_weights`），L2 闭包的
+# 定义/引用失配，closure_rate 假崩（0.81→0.42，Lead 剥-LaTeX 探针已证实是仪器
+# 伪影非树退化）。修法：在变量提取/公式判据前对 claim 做一次 LaTeX 归一化，
+# 把 LaTeX 写法还原成纯文本写法，让 VAR_RE/lhs_defined 看到统一形态。
+# 幂等：无 `$` 且无 `\` 的纯文本 claim 原样返回（保证 T26 老树行为不变）。
+# 注意：FORMULA_MARK 判据本身不改（`\\frac` 归一化成 `/` 后 L1 不降——实证无
+# 节点仅靠 \\frac 判公式，加 `/` 反而会破坏 T26 货币 `$1600/26280` 的幂等性）。
+
+# 其他 \command 的小映射表（未知命令：删命令名，保留参数或空）
+_LATEX_CMD_MAP = {
+    "times": "*", "cdot": "*", "div": "/",
+    "approx": "≈", "sim": "≈", "neq": "≠",
+    "in": "∈", "circ": "",
+    "ge": "≥", "geq": "≥", "le": "≤", "leq": "≤",
+    "propto": "∝", "pm": "±",
+}
+# \text{...} / \mathrm{...} 等：去掉命令保留内容
+_LATEX_TEXT_CMDS = r"(?:text|mathrm|mathbf|mathcal|operatorname)"
+
+
+def _normalize_latex(claim):
+    """claim 的 LaTeX 归一化（变量提取/公式判据前调用一次）。
+
+    规则：
+      1. `$...$` 包裹的数学模式：去掉 `$` 符号本身
+      2. `\\frac{a}{b}` -> `(a)/(b)`（嵌套 frac 递归处理）
+      3. `X_{abc}` -> `X_abc`（下标花括号展平，X 是标识符）
+      4. `\\text{...}`/`\\mathrm{...}` -> 去掉命令保留内容
+      5. 其他 `\\command`（\\times->*, \\cdot->*, \\approx->≈, \\in->∈, \\circ->""
+         等）：按 _LATEX_CMD_MAP 替换；未知命令直接删命令名保留参数或空
+    幂等：无 `$` 且无 `\\` 的纯文本 claim 原样返回。
+    """
+    if "$" not in claim and "\\" not in claim:
+        return claim
+    s = claim
+    # 转义字符先还原（\$ -> $, \% -> %, \_ -> _），避免被后面的 $ 去除/命令删除误伤
+    s = s.replace("\\$", "$").replace("\\%", "%").replace("\\_", "_")
+    # \frac{a}{b} -> (a)/(b)：反复替换最内层，直到无嵌套
+    pat = re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}")
+    prev = None
+    while prev != s:
+        prev = s
+        s = pat.sub(lambda m: "(%s)/(%s)" % (m.group(1), m.group(2)), s)
+    # \text{...}/\mathrm{...} 等：去命令保留内容
+    s = re.sub(r"\\" + _LATEX_TEXT_CMDS + r"\{([^{}]*)\}", r"\1", s)
+    # 已知命令按映射表替换（长命令优先，避免前缀误匹配）
+    for cmd in sorted(_LATEX_CMD_MAP, key=len, reverse=True):
+        s = s.replace("\\" + cmd, _LATEX_CMD_MAP[cmd])
+    # 未知命令：删命令名（保留其后参数或空）
+    s = re.sub(r"\\[A-Za-z]+", "", s)
+    # 下标花括号展平：X_{abc} -> X_abc
+    s = re.sub(r"([A-Za-z])_\{([^{}]*)\}", r"\1_\2", s)
+    # 去掉 $ 符号本身
+    s = s.replace("$", "")
+    # 压缩空白
+    s = re.sub(r"[ \t]+", " ", s)
+    return s.strip()
+
 
 def is_formula_node(claim):
     """claim 含公式结构（赋值/近似/乘除号/LaTeX 分式）。"""
@@ -76,7 +137,7 @@ def parse_layer(nodes):
     gdefs = set()
     per_node = []
     for n in nodes:
-        c = n["claim"]
+        c = _normalize_latex(n["claim"])   # T29: 入口处归一化一次（L1 公式判据+变量提取共用）
         f = is_formula_node(c)
         if f:
             n_formula += 1
@@ -168,7 +229,7 @@ def closure_layer(nodes, gdefs):
     for ch, rx in CHAIN_RX.items():
         consumed = {}   # var -> [node_ids]
         for n in nodes:
-            c = n["claim"]
+            c = _normalize_latex(n["claim"])   # T29: 入口处归一化一次（链路由+公式判据+变量提取共用）
             if not rx.search(c):
                 continue
             if not is_formula_node(c):
