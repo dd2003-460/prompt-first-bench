@@ -131,6 +131,12 @@ class ObjectiveConfig:
     contrib_temperature: float = 0.0  # 采样温度（0.0 = 确定性，退化为现状）
     lambda_uncertainty: float = 1.0   # 不确定度系数：剪枝判据 = mean + λ·std < θ（λ越大越保守越难剪）
     stop_std_max: float = 0.06        # E4/P5: J_stop 方差上限（gain std > 此值 = 还在探索，不触发停止计数）。P5 CDF 回标 2026-11-12：8 样本（drb-1×3+drb-2×2+gpu×3，n_new=0 轮剔除）std_pop=0.056 → 取 1x σ；原 0.15 是拍脑袋值，比实测波动宽 2.7x，等于永不 reset
+    # ── T20b (2026-12-03): 三改动开关，默认全关 = 行为与现状字节级一致（设计 t20-filter-fix-design-20261203.md）──
+    use_contrib_predicate: bool = False  # 改动1: necessary 谓词从"新颖性(型号/数字)"改"对目标贡献(最终答案用不用这个具体值/判断)"
+    use_inst_layer_sep: bool = False     # 改动2-i/ii: 实例化层分离——INST 节点（SKU 名+规格值双命中）作叶子不进 frontier，准入/约束子树豁免
+    stop_by_density: bool = False        # 改动2-iii: 停止判据从 pass_rate 换边际信息密度（本轮新增 PROC 占比 < 阈值 连续 stop_rounds 轮 → 停）
+    contrib_all_depth: bool = False      # 改动3: contribution 闸门从 L1-only 扩到全 frontier（辅助闸，E2 不确定度感知判据不变）
+    density_stop_threshold: float = 0.5  # stop_by_density 用：本轮新增节点 PROC 占比低于此值计一轮（基线深层 INST 61% → PROC 0.39 < 0.5 触发）
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -158,6 +164,37 @@ def marginal_gain(new_claims: list[str], existing_claims: list[str]) -> float:
     return 1.0 - total_max_sim / len(new_claims)
 
 
+# ── T20b 改动2-i: INST/PROC 轻量分类器（确定性、可复现、可审计，主闸）──
+# 统一规则"实例化是叶子不是分支"：含具体硬件 SKU 名/规格值的节点是"参数叶子"。
+# 判 INST 需**双条件同时命中**（SKU 名 + 规格值），单含数字不算 INST
+# （防误杀带数值的过程因子，如 KV Cache 公式节点）。
+# 词表可配置（换域只换词表不换规则）；准入/约束子树豁免（INST 叶子本就是约束边界）。
+T20B_GPU_SKU_RE = re.compile(
+    r"(A100|A30|A40|A6000|A800|H100|H200|H800|H800|B100|B200|B300|B40|B200|"
+    r"L40S|L40|L4|RTX\s?\d{3,5}|RTX\s?\d{2}|4090|3090|3080|2080|GTX\s?\d{3,5}|"
+    r"M1\s+Max|M2\s+(Max|Ultra)|M3\s+(Max|Ultra)|M4\s+(Max|Ultra)|M1\s+Ultra|"
+    r"Mac\s+Studio|MacBook|Threadripper|Ryzen|Xeon|EPYC|MI[12]\d\d|V100|P100|(?<![A-Za-z])T4\b|T4X)",
+    re.IGNORECASE)
+T20B_SPEC_RE = re.compile(
+    r"\d+(\.\d+)?\s?(GB/s|TB/s|MB/s|GB\b|GiB|TB\b|TFLOP|GFLOP|FLOPS|W\b|MT/s|"
+    r"TOPS|MHz|GHz|bit|bytes|Bytes|bytes\b)")
+T20B_ADMISSION_RE = re.compile(r"(划掉|准入|不可行|排除|淘汰|划除|淘汰|门槛|下限|资格|筛选|淘汰)")
+
+
+def classify_inst_proc(claim: str) -> str:
+    """T20b: 双条件判 INST（SKU 名 + 规格值同时命中），否则 PROC。"""
+    if T20B_GPU_SKU_RE.search(claim) and T20B_SPEC_RE.search(claim):
+        return "INST"
+    return "PROC"
+
+
+def is_admission_exempt(claim: str, edge_type: str = "") -> bool:
+    """T20b: 准入/约束子树豁免（edge_type 或 claim 含准入词 → 不合并、不剪）。"""
+    if edge_type and edge_type != "cartesian":
+        return True
+    return bool(T20B_ADMISSION_RE.search(claim))
+
+
 def judge_necessary_batch(candidates: list[tuple[str, list[str]]],
                           confirmed: list[tuple], cfg: "ObjectiveConfig") -> list[bool]:
     """批量 necessary-judge：一次 LLM 调用判定多个候选节点。
@@ -171,7 +208,12 @@ def judge_necessary_batch(candidates: list[tuple[str, list[str]]],
     for idx, (claim, par_claims) in enumerate(candidates):
         par = "\n".join(f"    - {c}" for c in par_claims[-5:]) or "    （无）"
         items_block += f"[{idx}] claim: {claim}\n    父节点:\n{par}\n\n"
-    prompt = prompts.necessity_batch_prompt(confirmed_block, items_block, len(candidates))
+    # T20b 改动1: use_contrib_predicate=True 时用"对目标贡献"谓词（删型号/数字新颖性奖励）；
+    # 默认关 = 原"新颖性"谓词，行为字节级不变。
+    if getattr(cfg, "use_contrib_predicate", False):
+        prompt = prompts.necessity_contrib_prompt(confirmed_block, items_block, len(candidates))
+    else:
+        prompt = prompts.necessity_batch_prompt(confirmed_block, items_block, len(candidates))
     try:
         # E11 (2026-11-12): max_tokens 上限保护——8787 端点（ninfer/qwen3.8-27b）对超大
         # max_tokens 返回 HTTP 400；r9 首轮 20+ 候选 → ~7000 tokens 触发。封顶 4096，
@@ -1193,6 +1235,21 @@ class DecompStateMachine:
             frontier = [n for n in self.nodes
                         if int(str(n.level).lstrip("L")) == lv_max]
 
+            # ── T20b 改动2-ii: 实例化层分离（"实例化是叶子不是分支"）──
+            # INST 节点（SKU 名+规格值双命中）= 参数叶子：留在树里但不进 frontier，
+            # 不再生子（每卡一个子树 = O(a*b) 乘积展开被压成叶子）。
+            # 准入/约束子树豁免（edge_type 非 cartesian 或 claim 含准入词）→ 正常递归。
+            # 默认关 = 不过滤，行为字节级不变。
+            if getattr(self.cfg, "use_inst_layer_sep", False):
+                _inst_leaves = [n for n in frontier
+                                if classify_inst_proc(n.claim) == "INST"
+                                and not is_admission_exempt(n.claim, n.edge_type)]
+                if _inst_leaves:
+                    _inst_ids = {n.id for n in _inst_leaves}
+                    frontier = [n for n in frontier if n.id not in _inst_ids]
+                    print(f"  [SM] inst-leaf-sep r{rnd}: {len(_inst_ids)} INST 节点作叶子不进 frontier "
+                          f"{sorted(_inst_ids)}", flush=True)
+
             # ── DECOMPOSE ──
             self.state = State.DECOMPOSE
             new_nodes = []
@@ -1206,7 +1263,12 @@ class DecompStateMachine:
                     # （L1 是模型自估的骨架，默认 cartesian 可信）
                     pass  # 复核留到下一版；当前先信任继承值
             # 对 L1 节点（首次拆出的顶层维度）做边分类——这是 v17 爆炸的入口
-            l1_frontier = [p for p in frontier if str(p.level) == "L1"]
+            # T20b 改动3: contrib_all_depth=True 时 contribution 闸门从 L1-only 扩到全 frontier
+            # （辅助闸，复用 E2 不确定度感知判据 mean+λ·std<θ；默认关 = 仅 L1，行为不变）。
+            if getattr(self.cfg, "contrib_all_depth", False):
+                l1_frontier = list(frontier)
+            else:
+                l1_frontier = [p for p in frontier if str(p.level) == "L1"]
             low_contrib_nodes = []  # idea #45: 贡献低于阈值的节点不展开
             use_var = self.cfg.contrib_samples > 1  # E2: 多采样启用方差感知
             for p in l1_frontier:
@@ -1421,7 +1483,30 @@ class DecompStateMachine:
             n_candidates = len(deduped) + n_new_dropped
             pass_rate = len(deduped) / max(n_candidates, 1)
             self._prev_dropped = _dr
-            if pass_rate < 0.3 and deduped:
+            # ── T20b 改动2-iii: 停止判据换边际信息密度 ──
+            # stop_by_density=True 时：本轮新增节点里 PROC（过程因子）占比 < density_stop_threshold
+            # 且连续 stop_rounds 轮 → 停（内生刹车，不再只靠 max_depth 墙）。
+            # 默认关 = 沿用 pass_rate<0.3 判据，行为字节级不变。
+            if getattr(self.cfg, "stop_by_density", False):
+                if deduped:
+                    _proc_cnt = sum(1 for nn in deduped
+                                    if classify_inst_proc(nn.claim) == "PROC")
+                    proc_frac = _proc_cnt / len(deduped)
+                    self._density_frac = proc_frac
+                    if proc_frac < self.cfg.density_stop_threshold:
+                        # 同 pass_rate 路径：gain 方差大 = 还在探索，不触发停止计数
+                        _win = self._gain_history[-5:]
+                        _gstd = (sum((g - sum(_win)/len(_win))**2 for g in _win)/len(_win)) ** 0.5 if len(_win) >= 2 else 0.0
+                        if _gstd <= self.cfg.stop_std_max:
+                            low_gain_streak += 1
+                        else:
+                            low_gain_streak = 0
+                            print(f"    [SM] high-gain-std ({_gstd:.3f} > {self.cfg.stop_std_max}): density-streak reset", flush=True)
+                    else:
+                        low_gain_streak = 0
+                else:
+                    low_gain_streak += 1
+            elif pass_rate < 0.3 and deduped:
                 # E4/P3: gain 方差感知 — 近窗 gain std > stop_std_max 说明还在探索期，不触发停止计数
                 _win = self._gain_history[-5:]
                 _gstd = (sum((g - sum(_win)/len(_win))**2 for g in _win)/len(_win)) ** 0.5 if len(_win) >= 2 else 0.0
