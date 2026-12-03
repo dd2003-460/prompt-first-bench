@@ -115,3 +115,12 @@ formula-level concreteness or overall research quality remains inconclusive."
 4. 300 操作点：保留但显式降级为"成本效率工程启发式（n=3 功效限制下）"，或补 bootstrap CI。
 
 **conf**：2 独立源共识 = high（对"标题 claim 不成立"这一判决）；具体化解方案的可行性 = medium（未在本系统实测）。
+
+## 红队输入偏差自查（Lead 落盘后核对论文正文）
+
+红队是基于**摘要级信息**评判的（我给两源的输入只含 headline 数字，未给 §6 全文）。核对正文后发现：
+
+- **ChatGPT 弱点 1 的部分指控不成立**：它说"concreteness 被提及但没报 budget 条件结果"——但 §6 L149 明确写了 "the quality axis (verifiable concreteness) does not rise with budget in any measurable way"，且 L137-140 给了长度免疫的条件深度（Spearman ρ=0.271 无趋势）+ leaf-by-leaf n₂ 轴无上升。论文正文**已经报了** concreteness 的 budget 条件结果（是零结果）。→ ChatGPT 这条攻击打在信息缺口上，不在论文上。
+- **Gemini 弱点 1/3 部分已被 §6 "honest core" 小节预答**：L109-152 已承认 coverage 轴与长度纠缠、长度调整后 300 节点与 50 节点不可区分、coverage 只应读作上限。→ 论文自我披露比红队以为的深。
+- **仍然成立的（未被正文预答）**：①标题/摘要的二元措辞仍比正文诚实核心强——正文说"质量轴零增益+覆盖轴是混淆上限"，标题却说"NOT a quality knob"，且摘要 coverage 0.38→0.67 的正面数字摆在"not a quality knob"旁边，自相矛盾观感真实存在（两源独立命中，不因信息偏差作废）；②n=3 功效/CI 问题正文未充分处理（§6 只说 CI including zero in Q7，未给档间 delta 的 CI 对比）；③map-reduce/分窗判官重判（化解 32K 上限）正文未做也未提。
+- **净结论**：红队共识中"标题必须改"= 成立且最高优先（零成本，改措辞）；"仪器加固（分窗判官重判已存输出）"= 成立且零新 rollout；"concreteness 补报"= 不成立（已报，红队信息偏差）。
