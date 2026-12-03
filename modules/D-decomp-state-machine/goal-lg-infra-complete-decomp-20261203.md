@@ -11,23 +11,29 @@
 
 ```
 lg-infra-complete
-├── P5 基础设施基础件（已收口）
-│   ├── P5a 状态视图 lg_status.py ✅ 8f5141a87（含 interrupt 分支状态更新修复）
+├── [基础件前置] P5a 状态视图 lg_status.py ✅ 8f5141a87（P5b/P6a 依赖它，非平级）
+├── [改动项]（六项 MECE：不同产物、无重叠、覆盖 D 点名三件 + rework）
 │   ├── P5b 四图串联 pipeline.py ✅ 02282c743（01→02.5→03→04.5，SqliteSaver 跨进程 resume）
-│   └── P5c arena 交叉 SOP ✅ 542dfb0e9（半手动：状态机 interrupt→Lead 备盲打材料→arena 跑→回填）
-├── P6 搜索上图（02 子图）
+│   ├── P5c arena 交叉 SOP ✅ 542dfb0e9（半手动：状态机 interrupt→Lead 备盲打材料→arena 跑→回填）
 │   ├── P6a 建 graph02.py 本体 🔄 在跑（sub）
 │   │   节点：plan(拟查询)→search(真 rg 命中 fixtures)→verify(核对覆盖)→gate(pass/fail/rework)
 │   │   4 场景：A 全命中 / B 部分缺口(负例) / C 零命中(rework) / D interrupt-resume
-│   └── P6b 02 接进 pipeline.py ⏳ 待 P6a
-│       链变 01→02→02.5→03→04.5；PIPE-A/PIPE-D 三调用验证；回归 p3 8 + p2 14
-├── P7 跨阶段 rework（回退边）⏳ 待 P6b
-│   pipeline.py 现为单向链（stage_index 只增）。roadmap §2 设计了 repair_stage 条件边
-│   （04.5 终审发现证据链断→回退上游阶段重做），线没接。
-│   实现：pipeline.py 加回退边 + PIPE-E 场景（注入 04.5 断点→回退 03→重跑→PASS）
-└── P8 收口验收（本 goal 终态）
+│   ├── P6b 02 接进 pipeline.py ⏳ 待 P6a
+│   │   链变 01→02→02.5→03→04.5；PIPE-A/PIPE-D 三调用验证；回归 p3 8 + p2 14
+│   │   内部子环节（供 sub 死后缩小重派）：STAGES 插段 / bridge_01_to_02 / bridge_02_to_025 / FORCE_FIXED 透传 / PIPE 验证
+│   └── P7 跨阶段 rework（回退边）⏳ 待 P6b
+│       pipeline.py 现为单向链（stage_index 只增）。roadmap §2 设计了 repair_stage 条件边
+│       （04.5 终审发现证据链断→回退上游阶段重做），线没接。
+│       实现：pipeline.py 加回退边 + PIPE-E 场景（注入 04.5 断点→回退 03→重跑→PASS）
+│       内部子环节（供 sub 死后缩小重派）：04.5 gate 加 repair_stage / pipeline 捕获回退 / MAX_ROLLBACKS 护栏 / PIPE-E 场景
+└── [横切验收层] P8 收口（非正交兄弟——它核验上述全部改动项，不产独立文件）
     全量回归 + 验收标准逐条核验 + commit 留痕 + goal complete
 ```
+
+**MECE 自检（D 12-03 判据：节点间正交完备 + 节点内可分解性）**：
+- 正交（互斥）：六个改动项各产独立文件（lg_status.py / pipeline.py / SOP 文档 / graph02.py / pipeline.py 接线段 / pipeline.py 回退边+graph045），无重叠。P5a 标基础件前置（被 P5b/P6a 依赖），P8 降横切验收层（不产文件，只核验 P5-P7 产出）——两者此前误标为兄弟节点，已修正。
+- 完备（穷尽）：覆盖 D 点名三件（搜索上图=P6a+P6b、状态视图=P5a、arena 接线=P5c）+ 四图串联（P5b）+ rework（P7）。无遗漏。
+- 可分解性：改动项拆到"交付物级"即到位（每项=一个可独立验证的文件/改动）；更细的改动点（P6b 五环节 / P7 四环节）下沉到任务书"分段改"节，不塞进树里爆叶子——sub 死后按任务书子环节缩小重派，不必把树拆碎。
 
 ## 缺口清单
 
