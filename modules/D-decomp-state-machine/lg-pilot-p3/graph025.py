@@ -152,6 +152,11 @@ def contradiction(state):
     return {"claims": valid, "prev_claims": valid, "fail_items": fail,
             "last_fill_delta": delta, "zero_progress_count": zpc, "trace": trace}
 
+def _sw():
+    from lg_status import StatusWriter
+    return StatusWriter(os.environ.get("GOAL", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)),
+        "output", "lg-status-%s.json" % (os.environ.get("ARTIFACT_SLUG") or "main")))
+
 def gate(state):
     trace = list(state.get("trace", []))
     reworks, fail = state.get("reworks", 0), state.get("fail_items", [])
@@ -159,6 +164,8 @@ def gate(state):
     ss = [c["id"] for c in claims if c.get("status") == "single-source"]
     if ss:
         trace.append("gate:INTERRUPT single_source=%s" % ss)
+        _sw().update("02.5", "gate", gap_count=len(ss), rework_count=reworks, trace_line="gate:INTERRUPT single_source=%s" % ss)
+        _sw().event("interrupt", "single_source=%s" % ss)
         interrupt("arena 对抗核验(外查通道): %s" % ss)
         return {"trace": trace}
     if fail:
@@ -169,8 +176,11 @@ def gate(state):
         if reworks >= MAX_REWORKS:
             trace.append("gate:END-CAP"); return {"trace": trace}
         trace.append("gate:FAIL items=%s reworks=%d" % (fail, reworks))
+        _sw().event("gate_fail_rework", "items=%s reworks=%d" % (fail, reworks))
         return {"reworks": reworks + 1, "trace": trace}
     trace.append("gate:PASS")
+    _sw().update("02.5", "gate", gap_count=0, rework_count=reworks, trace_line="gate:PASS")
+    _sw().event("gate_pass", "reworks=%d" % reworks)
     return {"trace": trace}
 
 def route_after_gate(state):

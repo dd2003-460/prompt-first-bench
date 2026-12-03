@@ -149,12 +149,19 @@ def regime_check(state):
     return {"conclusions": valid, "prev_conclusions": valid, "fail_items": fail,
             "last_fill_delta": delta, "zero_progress_count": zpc, "trace": trace}
 
+def _sw():
+    from lg_status import StatusWriter
+    return StatusWriter(os.environ.get("GOAL", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)),
+        "output", "lg-status-%s.json" % (os.environ.get("ARTIFACT_SLUG") or "main")))
+
 def gate(state):
     trace = list(state.get("trace", []))
     reworks, fail = state.get("reworks", 0), state.get("fail_items", [])
     llm_stop, zpc = state.get("llm_stop", False), state.get("zero_progress_count", 0)
     if os.environ.get("INJECT_REGIME") == "1":
         trace.append("gate:INTERRUPT regime")
+        _sw().update("04.5", "gate", gap_count=0, rework_count=reworks, trace_line="gate:INTERRUPT regime")
+        _sw().event("interrupt", "regime 突变/换基判断(不可逆, 等 D)")
         interrupt("regime 突变/换基判断(不可逆, 等 D)")
         return {"trace": trace}
     if fail:
@@ -165,8 +172,11 @@ def gate(state):
         if reworks >= MAX_REWORKS:
             trace.append("gate:END-CAP"); return {"trace": trace}
         trace.append("gate:FAIL items=%s reworks=%d" % (fail, reworks))
+        _sw().event("gate_fail_rework", "items=%s reworks=%d" % (fail, reworks))
         return {"reworks": reworks + 1, "trace": trace}
     trace.append("gate:PASS")
+    _sw().update("04.5", "gate", gap_count=0, rework_count=reworks, trace_line="gate:PASS")
+    _sw().event("gate_pass", "reworks=%d" % reworks)
     return {"trace": trace}
 
 def route_after_gate(state):
