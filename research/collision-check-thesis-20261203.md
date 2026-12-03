@@ -37,6 +37,24 @@
 
 **Verdict**：🟡 combination gap，**conf 0.65 → 0.8**。两篇最接近的全文确认"adjacent theme, different mechanism"（非 collision）。**conf 封顶 0.8 不能升"高"**：① arXiv blind spot（under-review 未上 arXiv 论文不可见）② 只深读 2 篇未做完整 citation graph trace ③ 无 OpenReview/ACL Anthology 交叉。投稿前需 rolling re-check + 这三项补齐。
 
+**⚠️ 修正（2026-12-03 晚, D 追问"矛盾加深推理"后概念级重读）：上面判轻了 Stackelberg。**
+
+概念级重读 Stackelberg 核心结论（全文 [3][23][35]）：
+- 主研究问题（[23]）："does the selected repaired controller reduce real-API token cost ... **without detectable quality degradation**?"
+- 主结论（[3][35]）："reduces mean token cost by 17.4% (p=0.022), while the measured quality difference is **not statistically significant** (p=0.44)"。
+
+这是**和我 L2 同一命题的镜像**：我说"加 budget 不提质量"，它说"减 token 不掉质量"——对称命题，共同指向 **token 预算和质量解耦**。我上午判它"allocation 优化的副作用观察，非 causal measurement"是错的——token-quality 解耦就是它的**主实验结论**，不是副作用。
+
+**方法论漏洞（登记）**：distinctive-term grep 漏了概念级碰撞。Stackelberg 不用我的词（"cost knob/quality knob/length-immune"），用"reduces token cost without detectable quality degradation"，但说同一件事。grep 0 hit ≠ 无碰撞。**collision check 必须概念级比对（命题/机制），不能只靠 distinctive-term grep。**
+
+**L2 重判**：conf **0.8 → 0.6**。不是完全空白——已有镜像命题（Stackelberg 2026-06, LLM agent 资源治理域）。差异化仍在但变窄：
+- domain：research agent（有 gold 标准的研究质量测量）vs LLM agent 资源治理（被动 shadow eval，无 gold）
+- 测量：gold 标准 + 截断因果对照 + 长度免疫测量 vs 无 gold 的被动质量信号
+- 机制解释：截断导致 coverage 轴失效（机制级）vs 无机制解释（只报 p 值）
+- 但审稿人会问"Stackelberg 已证明 token 预算和质量解耦，你新在哪"→ 必须在 related work 明确区分并引用它。
+
+**教训（登记）**：collision check 两层都做——① distinctive-term grep（快筛）② 概念级命题比对（对方不用我的词但说同一件事=真碰撞）。本次 ① 漏了 ②。
+
 ## L2 初步判断（abstract 层, 已被上方 concept-level 深读取代）
 
 最接近的 3 篇（基于 abstract）：
@@ -85,7 +103,7 @@ L2 是新 thesis 的 novelty 命脉，需 concept-level 深读确认（conf 0.65
 | L1 judge 长度偏倚 | 是否已知 | 🔴 已知 | Explaining Length Bias 2024-07 |
 | #17 同族判官 visibility bias | 是否已知 | 🔴 已知 | Self-Preference Bias in LLM-as-a-Judge 2024-10 / Play Favorites 2025-08 / Breaking the Mirror 2025-09 |
 | cond_depth 长度免疫测量 | 是否已知 | 🔴 已知方法 | Length-Controlled AlpacaEval 2024-04（"Simple Way to Debias Automatic Evaluators"） |
-| L2 budget=成本旋钮 in research agent | 是否已知 | 🟡 gap | 两篇全文 distinctive terms 全 0 |
+| L2 budget=成本旋钮 in research agent | 是否已知 | 🟡 gap 但变窄 | 镜像命题已存在（Stackelberg 2026-06, token 预算-质量解耦）, 差异化=gold 标准+截断因果+机制解释 |
 
 **归因（矛盾根源）**：thesis 的测量故事三个支柱（长度偏倚/同族偏倚/长度免疫测量）**全是 LLM judge 文献的已知组件**。错误 = 把"在 LLM judge 文献里已知"当成"在 research-agent 文献里未知"——类别错误。headline collision 只是冰山一角，我不该只查 headline 就收手。
 
@@ -98,4 +116,4 @@ L2 是新 thesis 的 novelty 命脉，需 concept-level 深读确认（conf 0.65
 - 可防御性：审稿人问"长度偏倚不是老生常谈吗"→ 答"是，我们引用它；我们的贡献是它在 research-agent budget 控制下的具体 finding + 可复现 benchmark"。
 - 投稿定位：D&B track（finding + benchmark），不冲 method 贡献。
 
-**剩余风险（诚实标注）**：L2 finding 本身是否够强，是论文生死线。它是负向 finding（budget 不买质量）+ benchmark，需异族判官+n 扩大（缺口 2）支撑稳健性。conf 0.7（支柱审计后，比上午的"正面贡献"定位更稳，因为不再押注已知的 novelty）。
+**剩余风险（诚实标注）**：L2 finding 本身是否够强，是论文生死线。它是负向 finding（budget 不买质量）+ benchmark，需异族判官+n 扩大（缺口 2）支撑稳健性。**且 L2 不是完全空白**（见上方修正：Stackelberg 镜像命题已存在），差异化靠 gold 标准+截断因果+机制解释撑，related work 必须明确区分并引用它。conf 0.6（概念级重读后下调，比上午"唯一 gap"的 0.8 更诚实）。
