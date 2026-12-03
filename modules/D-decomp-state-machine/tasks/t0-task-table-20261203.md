@@ -8,6 +8,7 @@
 | T20a 过滤器修法设计（仅方案不改码） | ✅ 完成 f4941931a | T20 发散证据(已落盘) | 诊断引用已核验（条款a"型号/数字"实存 s1/prompts.py:395；⚠️行号漂移：sub 引顶层副本，实际 import 是 oood-probe/s1/，contribution 闸在 s1:1209-1230、pass_rate 停在 s1:1422-1437、J_precision 在 s1:1377） | tasks/t20-filter-fix-design-20261203.md | f4941931a | sub-27b |
 | T20b 实现三改动+验收跑 | 🔄 派发(ON臂已落盘待OFF) | T20a 设计 | s1/s5_state_machine.py + s1/prompts.py（cfg 开关默认关） | sm-t0-r5e-conv-nobudget-T20fix-{on,off}.json + t20b-metrics.json | — | sub-27b |
 | T20b-ON 中间核验（Lead 独立算） | ✅ 已算 | T20b ON 臂 | sm-t0-r5e-conv-nobudget-T20fix-on.json | 见下方"T20b ON 臂中间判决" | — | Lead |
+| T20c 工作点层修法设计（仅方案） | 🔄 派发 | T20b ON 臂失败模式(工作点层泄漏) | ON 臂树 N49-51/N59-62 非叶 SKU 工作点 + t20-filter-fix-design | tasks/t20c-workpoint-fix-design-*.md | — | sub-27b |
 
 ## T19 判决（同尺 44 节点）
 - r1@44=22/44, r2@44=27/44, net +5（11 改善/6 退化）
