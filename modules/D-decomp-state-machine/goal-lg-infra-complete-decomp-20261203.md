@@ -16,8 +16,13 @@ lg-infra-complete
 │   ├── P5b 四图串联 pipeline.py ✅ 02282c743（01→02.5→03→04.5，SqliteSaver 跨进程 resume）
 │   ├── P5c arena 交叉 SOP ✅ 542dfb0e9（半手动：状态机 interrupt→Lead 备盲打材料→arena 跑→回填）
 │   ├── P6a 建 graph02.py 本体 🔄 在跑（sub）
-│   │   节点：plan(拟查询)→search(真 rg 命中 fixtures)→verify(核对覆盖)→gate(pass/fail/rework)
-│   │   4 场景：A 全命中 / B 部分缺口(负例) / C 零命中(rework) / D interrupt-resume
+│   │   节点：plan(拟查询)→search(真 rg 命中 fixtures)→verify(核对覆盖)→gate
+│   │   gate 完整逻辑（D 12-03 rework 第 3 条：搜索驱动分解决策）：
+│   │     ① 全 covered → PASS（找到定义→按定义拆分，来源进 02.5 claims）
+│   │     ② 有 pending + rework < MAX → 回 plan rework（换检索词重试）
+│   │     ③ 有 pending + 零进展强停（本地+网络+小众社区全穷尽）→ 标记 status=phenomenological + PASS（保留唯象因子，不强行分解，带标记继续往下）
+│   │   4 场景：A 全命中 / B 部分缺口(负例) / C 零命中(rework→命中) / D interrupt-resume
+│   │   [待补] 场景 E：零命中(rework→仍零命中→唯象因子 PASS)——P6a 验收时补
 │   ├── P6b 02 接进 pipeline.py ⏳ 待 P6a
 │   │   链变 01→02→02.5→03→04.5；PIPE-A/PIPE-D 三调用验证；回归 p3 8 + p2 14
 │   │   内部子环节（供 sub 死后缩小重派）：STAGES 插段 / bridge_01_to_02 / bridge_02_to_025 / FORCE_FIXED 透传 / PIPE 验证
@@ -47,6 +52,7 @@ lg-infra-complete
 ## 量化验收标准（机器可检查）
 
 1. **graph02.py**：4 场景（A/B/C/D）全 PASS；search 节点真 rg 命中 fixtures（回执含命中输出原文，非 mock）。
+1.5. **唯象因子分支（D 12-03 rework 第 3 条）**：gate 零进展强停后不 FAIL，标记 `status=phenomenological` + PASS（本地+网络+小众社区穷尽→保留唯象因子不强行分解）；场景 E（零命中→rework→仍零命中→唯象 PASS）补进 run.py。P6a 验收后小补丁（P6a-2）。
 2. **pipeline.py 五段链**：01→02→02.5→03→04.5；PIPE-A（全程）/PIPE-D（interrupt-resume）三调用 exit 0；状态文件 summary 走完全链。
 3. **PIPE-E 跨阶段 rework**：注入 04.5 证据链断点→回退 03 重跑→PASS（证明回退边真生效，非单向）。
 4. **回归**：p3 8 场景 + p2 14 场景（含 02-A/B/C/D）全过；B 组 False 负例预期（负例必须 False，防全 True 假阳性）。
