@@ -10,6 +10,7 @@
 | T20b-ON 中间核验（Lead 独立算） | ✅ 已算 | T20b ON 臂 | sm-t0-r5e-conv-nobudget-T20fix-on.json | 见下方"T20b ON 臂中间判决" | — | Lead |
 | T20c 工作点层修法设计（仅方案） | ✅ 完成 0576ad03f | T20b ON 臂失败模式 | t20c-workpoint-fix-design-20261204.md（W/B/E/M 四规则，回放0误伤） | 同左 | 0576ad03f | sub-27b |
 | T20d 实现 T20c 四规则+验收跑+OFF judge 补跑 | 🔄 重派(sub死@1835s repetition loop, 代码238行已落位未提交) | T20c 设计 | s1/s5_state_machine.py(四规则函数全在, cfg默认关) | sm-t0-r5e-conv-nobudget-T20fix-T20d-on.json + OFF goldcov + 四判据(含④公式指纹重复) | — | sub-27b |
+| T20d 判据④对照组基线（Lead 独立算，槽位版=同结构角色×同SKU≥2节点） | ✅ 已算 | T20d 验收 | 三臂树离线回放 | baseline212: 29 重复槽位(24 带子) / off199: 21(13 带子) / T20b-on35 坍缩臂无对照意义；⚠️严格指纹版(1组)漏判、角色桶版(22/8/12)双重计数，均弃用；验收靶=T20d 臂重复槽位显著↓(靶≤5) 且树规模>60 节点(防坍缩假阴性) | — | Lead |
 
 ## T19 判决（同尺 44 节点）
 - r1@44=22/44, r2@44=27/44, net +5（11 改善/6 退化）
