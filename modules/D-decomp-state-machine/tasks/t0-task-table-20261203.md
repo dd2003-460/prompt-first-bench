@@ -9,7 +9,7 @@
 | T20b 实现三改动+验收跑 | ✅ 完成(实现达成/验收0/4) | T20a 设计 | s1/s5_state_machine.py + s1/prompts.py（cfg 开关默认关） | t20b-receipt-20261203.md + ON/OFF 臂产物 | — | sub-27b |
 | T20b-ON 中间核验（Lead 独立算） | ✅ 已算 | T20b ON 臂 | sm-t0-r5e-conv-nobudget-T20fix-on.json | 见下方"T20b ON 臂中间判决" | — | Lead |
 | T20c 工作点层修法设计（仅方案） | ✅ 完成 0576ad03f | T20b ON 臂失败模式 | t20c-workpoint-fix-design-20261204.md（W/B/E/M 四规则，回放0误伤） | 同左 | 0576ad03f | sub-27b |
-| T20d 实现 T20c 四规则+验收跑+OFF judge 补跑 | 🔄 派发 | T20c 设计 | s1/s5_state_machine.py（新开关 strict_wpoint 等，默认关） | sm-t0-r5e-conv-nobudget-T20fix-T20d-on.json + OFF goldcov + 三判据 | — | sub-27b |
+| T20d 实现 T20c 四规则+验收跑+OFF judge 补跑 | 🔄 重派(sub死@1835s repetition loop, 代码238行已落位未提交) | T20c 设计 | s1/s5_state_machine.py(四规则函数全在, cfg默认关) | sm-t0-r5e-conv-nobudget-T20fix-T20d-on.json + OFF goldcov + 四判据(含④公式指纹重复) | — | sub-27b |
 
 ## T19 判决（同尺 44 节点）
 - r1@44=22/44, r2@44=27/44, net +5（11 改善/6 退化）
