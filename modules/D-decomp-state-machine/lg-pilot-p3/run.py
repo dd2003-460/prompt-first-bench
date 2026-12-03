@@ -138,7 +138,9 @@ def run_scenario(tag):
 
 # P7: PIPE-* 管线场景(非 worker 场景), 转发 pipeline.py; PIPE-E env 叠加注入
 # INJECT_MISSING_VERIFICATION=1(04.5 证据链断->回退 03), 其余沿用 PIPE-A 确定性配置
-PIPE_SCEN = {"PIPE-A": {}, "PIPE-D": {}, "PIPE-E": {"INJECT_MISSING_VERIFICATION": "1"}}
+# P6b-fix: PIPE-P 叠加 INJECT_PERSISTENT_PENDING=1(02 g2 零命中->phenomenological)
+PIPE_SCEN = {"PIPE-A": {}, "PIPE-D": {}, "PIPE-E": {"INJECT_MISSING_VERIFICATION": "1"},
+             "PIPE-P": {"INJECT_PERSISTENT_PENDING": "1"}}
 
 def main():
     tags = sys.argv[1] if len(sys.argv) > 1 else "all"

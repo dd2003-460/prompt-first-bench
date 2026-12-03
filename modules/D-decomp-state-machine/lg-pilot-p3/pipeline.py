@@ -1,5 +1,5 @@
 """P6b: 全管线串联 01 -> 02 -> 02.5 -> 03 -> 04.5 (P6a 02 搜索子图接入, 04 留图外)。
-用法: python3 pipeline.py PIPE-A|PIPE-D [--resume]
+用法: python3 pipeline.py PIPE-A|PIPE-D|PIPE-E|PIPE-P [--resume]
 - 单一状态文件: GOAL=pipeline-test, ARTIFACT_SLUG=pipe -> output/lg-status-pipe.json
   (02/02.5/04.5 图内 _sw() 自动写; 01/03 由本文件在每阶段前后补写)
 - 阶段桥接: 4 个确定性映射函数(顶部), 不经 LLM; 02 检索产物(gaps+sources)
@@ -70,7 +70,8 @@ def bridge_02_to_025(gaps, inject_single_source=False):
     sources 数定 status: >=2 源=ok, 1 源=single-source, 0 源=不进 claims 记 gap;
     0 源且 status==phenomenological(P6a-2 搜索穷尽标记) -> 进 claims 带
     status=phenomenological(下游契约: 不得当 missing-source 错误处理)。
-    源计数: fixture 命中 + 检索 query 本身(检索产物的一部分, 查询证据链)。
+    源计数用真实源 real=len(sources)(fixture 命中); query 行仅作 evidence
+    展示(展示≠计数, P6b-fix: 旧版把 query 计入致 phenom 分支永不可达)。
     inject_single_source: PIPE-D 首轮注入单源 claim 触发 02.5 gate interrupt。"""
     lines, claims, dropped = [], [], []
     for g in gaps:
@@ -81,9 +82,10 @@ def bridge_02_to_025(gaps, inject_single_source=False):
         lines.append("## [%s] %s\n- query: %s\n- sources: %s\n"
                      % (g["id"], g.get("text", ""), q,
                         ", ".join(srcs) or "(零命中)"))
-        if len(srcs) >= 2:
+        real = len(list(g.get("sources", [])))
+        if real >= 2:
             st = "ok"
-        elif len(srcs) == 1:
+        elif real == 1:
             st = "single-source"
         elif g.get("status") == "phenomenological":
             st = "phenomenological"
@@ -177,6 +179,8 @@ def run(scenario, resume):
                 env["RESUME_FIX_SINGLE_SOURCE"] = "1"  # 外查已完成: 首个单源 claim 补第二来源
             if scenario == "PIPE-E":
                 env["INJECT_MISSING_VERIFICATION"] = "1"  # P7: 注入 04.5 证据链断(回退 03)
+            if scenario == "PIPE-P":
+                env["INJECT_PERSISTENT_PENDING"] = "1"  # P6b-fix: 02 g2 走 BOGUS_QUERY 零命中->phenomenological
             os.environ.update(env)
             sw().update(st["stage"], "entry", trace_line="stage_start:%s" % st["key"])
             app = st["mod"].build_graph(ck)
@@ -254,7 +258,7 @@ def run(scenario, resume):
                     continue
                 print("PIPE-ROLLBACK-CAP: stage %s rollback cap reached (%s)" % (st["key"], rs))
                 return 1
-            if last != "gate:PASS":
+            if not (last.startswith("gate:PASS") or last.startswith("gate:PHENOM-PASS")):  # PHENOM-PASS: 02 搜索穷尽(PIPE-P)
                 print("PIPE-FAIL: stage %s ended %s" % (st["key"], last)); return 1
             sw().update(st["stage"], "gate", gap_count=0, rework_count=vals.get("reworks", 0),
                         trace_line="stage_done:%s" % st["key"],
@@ -264,7 +268,7 @@ def run(scenario, resume):
             ps["ctx"] = ctx
             save_state(ps)
             i += 1
-    sw().event("done", "PIPE-A|PIPE-D|PIPE-E 全链 01->02->02.5->03->04.5")
+    sw().event("done", "PIPE-A|PIPE-D|PIPE-E|PIPE-P 全链 01->02->02.5->03->04.5")
     out["rollbacks"] = ps.get("rollbacks", 0)  # P7: 回退计数(断言用)
     out["state_file"] = {"stage_index": ps["stage_index"], "completed": ps["completed"]}
     print(json.dumps(out, ensure_ascii=False, indent=1))
@@ -272,7 +276,7 @@ def run(scenario, resume):
 
 def main():
     args = [a for a in sys.argv[1:]]
-    scenario = next((a for a in args if a in ("PIPE-A", "PIPE-D", "PIPE-E")), None)
+    scenario = next((a for a in args if a in ("PIPE-A", "PIPE-D", "PIPE-E", "PIPE-P")), None)
     if not scenario:
         print(__doc__); return 2
     return run(scenario, "--resume" in args)
