@@ -5,6 +5,8 @@
 | T19 rework 响应质量（role 机制角色字段） | ✅ DONE 4839af132 | — | prompts.py:474, s5_state_machine.py _rework_contradiction | 回执 t19-receipt-20261203.md | 4839af132 | sub-27b+Lead 核验 |
 | 无预算臂（D 指令: 惩罚冗余非预算） | ✅ DONE 212 节点/31.6min | T19 | s5_state_machine.py J_precision/J_stop | sm-t0-r5e-conv-nobudget.json | 待提交 | Lead 后台进程 |
 | T20 necessary 过滤器校准（候选） | ⏸ 等无预算臂 | 无预算臂结果 | s5_state_machine.py:1463-1524 | 待定 | — | 待定 |
+| T20a 过滤器修法设计（仅方案不改码） | ✅ 完成 f4941931a | T20 发散证据(已落盘) | 诊断引用已核验（条款a"型号/数字"实存 s1/prompts.py:395；⚠️行号漂移：sub 引顶层副本，实际 import 是 oood-probe/s1/，contribution 闸在 s1:1209-1230、pass_rate 停在 s1:1422-1437、J_precision 在 s1:1377） | tasks/t20-filter-fix-design-20261203.md | f4941931a | sub-27b |
+| T20b 实现三改动+验收跑 | 🔄 派发 | T20a 设计 | s1/s5_state_machine.py + s1/prompts.py（cfg 开关默认关） | sm-t0-r5e-conv-nobudget-T20fix.json + 密度/INST占比指标 | — | sub-27b |
 
 ## T19 判决（同尺 44 节点）
 - r1@44=22/44, r2@44=27/44, net +5（11 改善/6 退化）
