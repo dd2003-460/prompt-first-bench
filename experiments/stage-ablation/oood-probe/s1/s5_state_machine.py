@@ -167,6 +167,15 @@ class ObjectiveConfig:
     # 数值中间量全部来自 canonical 参数表（calc.py 同源），模型只做"代入+算术"；
     # 解析失败/算术越界时用 canonical 真值兜底（同 T22 pick() 模式，保证节点不落到垃圾值）。
     use_elasticity_synthesis: bool = False
+    # ── T26 (2026-12-04): 公式形式门禁开关，默认关 = 行为字节级一致（任务 t0-task-table T26）──
+    # 根因（Lead 诊断，已核）：规则9 只要求"数值/公式/可计算表达式"三选一，模型选"数值+散文"
+    # 即合规 → T24 臂 L1 含公式率仅 69.8%。27b 对软性 prompt 指令遵循差（T2c 实证：软性自查
+    # 0/3，显式声明 3/3），光改 prompt 不够，必须配 rework 门禁。
+    # 门禁判据：对每个非根节点(depth≥1, 有 parent_ids)，claim 含具体数字(\d) 但无公式形式
+    # 标志(= ≈ × ÷ \frac —— 与 mech_formula_judge.has_formula 对齐，保证"门禁放过⇒机判必过")
+    # 且非豁免类(claim 以维度动词开头 或 depth==0) → 触发一次公式 rework（LLM 改写 claim 为
+    # 量=表达式）。默认关：不改变既有臂行为。
+    use_formula_gate: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -257,6 +266,37 @@ T20C_CALC_TRACE_RE = re.compile(
 T20C_QUANT_RE = re.compile(r"\b(FP16|FP8|INT8|INT4|BF16)\b")
 T20C_MERGE_HEAD_MAX = 40   # 归并表行内容：冒号后计算段截断（行内再截 120）
 T20C_MERGE_LINE_MAX = 120  # 归并表单行上限（设计 §3.4）
+
+
+# ── T26 (2026-12-04): 公式形式门禁（cfg.use_formula_gate，默认关 = 行为字节级一致）──
+# 根因：规则9 只要求"数值/公式/可计算表达式"三选一，模型选"数值+散文"即合规 →
+# T24 臂 L1 含公式率仅 69.8%（36% 无公式：12 个 depth0 根维度声明[豁免] + 48 个
+# depth1-3 定量节点，claim 有数字但没写成公式）。27b 对软性 prompt 遵循差（T2c 实证
+# 软性自查 0/3），光改 prompt 不够，配 rework 门禁强制改写。
+# 关键对齐：门禁的"公式标志"正则与 mech_formula_judge.has_formula 完全一致
+# （[=≈]|×|÷|\\frac）——保证"门禁放过 ⇒ 机判必过"。任务书点名的 ∈/:/ 不被机判
+# 计数，若按它们放行，节点会过门禁却仍挂机判（与验收 ≥85% 相悖），故以机判为准。
+T26_FORMULA_MARKER_RE = re.compile(r"[=≈]|×|÷|\\frac")
+T26_NUMBER_RE = re.compile(r"\d")
+# 豁免判据①：claim 以维度动词开头（描述要评估/拆解/分析的维度本身，不含判定结论）。
+T26_DIM_VERB_RE = re.compile(
+    r"^(评估|拆解|分析|定义|框架|边界|考察|梳理|盘点|枚举|识别|界定|厘清|概述|规划)")
+
+
+def _t26_exempt(claim: str, is_root: bool) -> bool:
+    """T26 豁免判据：depth==0(根) 或 claim 以维度动词开头 → 纯维度声明，豁免公式门禁。"""
+    if is_root:
+        return True
+    return bool(T26_DIM_VERB_RE.match(claim.strip()))
+
+
+def _t26_needs_formula_rework(claim: str, is_root: bool) -> bool:
+    """T26 门禁判据：非豁免节点，claim 含具体数字但无公式形式标志 → 需公式 rework。"""
+    if _t26_exempt(claim, is_root):
+        return False
+    if not T26_NUMBER_RE.search(claim):
+        return False
+    return not T26_FORMULA_MARKER_RE.search(claim)
 
 
 def sku_family_set(claim: str) -> set[str]:
@@ -1371,6 +1411,74 @@ class DecompStateMachine:
         self.network_degraded = True
         print("  [SM] network probe FAILED (all channels) — retrieval degraded", flush=True)
 
+    def _t26_formula_rework(self, node) -> "str | None":
+        """T26: 把含数字但无公式形式的 claim 改写为 量=表达式（一次 LLM 调用）。
+        返回改写后的 claim（含公式标志）；失败/无改善返回 None（调用方保留原 claim）。
+        只改 claim 的"形式"，不重核验、不改数值结论方向（保留原 status）。"""
+        from ablation_harness import call_llm as _cll
+        p = (
+            "你是严谨的研究员。下面的事实节点 claim 是一个定量判断（含具体数字），"
+            "但没写成公式形式。请把它改写为 `量 = 表达式` 或 `量 ∈ 区间` 形式，"
+            "保留原有数值与含义，不要新增事实，不要改变结论方向。\n"
+            "输出 JSON：{\"claim\": \"<改写后的完整 claim>\"}。\n"
+            "改写后的 claim 必须包含 = 或 ≈ 或 × 或 ÷ 之一（公式形式标志）。\n\n"
+            f"【原 claim】\n{node.claim}\n\n"
+            "【输出】"
+        )
+        try:
+            out, _ = _cll(p, max_tokens=500, temperature=0.2, retries=2)
+            d = _extract_json(out or "") or {}
+            new_claim = str(d.get("claim") or "").strip()
+            if new_claim and T26_FORMULA_MARKER_RE.search(new_claim):
+                return new_claim
+        except Exception as e:
+            print(f"  [T26-gate] rework {node.id} error: {e}", flush=True)
+        return None
+
+    def _maybe_formula_gate(self):
+        """T26: 公式形式门禁（cfg.use_formula_gate 开时）。
+        对每个非根(depth≥1, 有 parent_ids)非豁免节点，claim 含数字但无公式形式标志
+        (= ≈ × ÷ \\frac，与 mech_formula_judge.has_formula 对齐) → 触发一次公式 rework
+        （LLM 改写 claim 为 量=表达式）。放在分解主循环之后、T22/T24 合成之前——
+        合成的 L5 锚点节点(source=synthesis)不参与门禁，避免扰动 L3b 锚点(7/7)。
+        默认关：不改变既有臂行为。"""
+        if not getattr(self.cfg, "use_formula_gate", False):
+            return
+        flagged = [n for n in self.nodes
+                   if n.parent_ids
+                   and n.source != "synthesis"
+                   and _t26_needs_formula_rework(n.claim, is_root=False)]
+        if not flagged:
+            print("  [T26-gate] no formula rework needed", flush=True)
+            return
+        print(f"  [T26-gate] {len(flagged)} node(s) need formula rework: "
+              f"{[n.id for n in flagged][:20]}", flush=True)
+        from concurrent.futures import ThreadPoolExecutor
+        def _do_rework(node):
+            return node.id, self._t26_formula_rework(node)
+        by_id = {n.id: n for n in flagged}
+        with ThreadPoolExecutor(max_workers=min(len(flagged), 4)) as ex:
+            results = list(ex.map(_do_rework, flagged))
+        fixed = 0
+        for nid, new_claim in results:
+            node = by_id.get(nid)
+            if node is None or not new_claim:
+                continue
+            old = node.claim
+            node.claim = new_claim
+            node.rework_count += 1
+            node.evidence = (f"[t26-formula-gate r{node.rework_count}] 公式形式改写: "
+                             f"{old[:40]} → {new_claim[:40]}")
+            self.rework_events.append({
+                "type": "t26_formula_rework",
+                "node_id": nid,
+                "old_claim": old[:80],
+                "new_claim": new_claim[:80],
+            })
+            fixed += 1
+        print(f"  [T26-gate] {fixed}/{len(flagged)} node(s) reformatted to formula form",
+              flush=True)
+
     def _maybe_end2end_synthesis(self):
         """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。
         把三主链最终点值落成新树节点（source=synthesis, parent 指对应主链根）。
@@ -1909,6 +2017,9 @@ class DecompStateMachine:
                 print(f"  [SM] STOP: no new nodes (saturation)", flush=True)
                 break
 
+        # T26: 公式形式门禁（cfg 开关，默认关 = 行为不变）。放在分解主循环之后、
+        # T22/T24 合成之前——只治理分解产出的节点，不碰合成的 L5 锚点（保 L3b 7/7）。
+        self._maybe_formula_gate()
         # T22: 分解跑完后补端到端数值合成（cfg 开关，默认关 = 行为不变）
         self._maybe_end2end_synthesis()
         # T24: 分解跑完后补因子弹性 + 配置排名合成（cfg 开关，默认关 = 行为不变；
