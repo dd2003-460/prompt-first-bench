@@ -9,7 +9,7 @@ import json, os, sys, tempfile
 from datetime import datetime
 
 TRACE_KEEP = 5
-EVENT_KINDS = ("gate_pass", "gate_fail_rework", "interrupt", "done")
+EVENT_KINDS = ("gate_pass", "gate_fail_rework", "interrupt", "done", "phenom_pass")
 
 def _now():
     return datetime.now().astimezone().isoformat()

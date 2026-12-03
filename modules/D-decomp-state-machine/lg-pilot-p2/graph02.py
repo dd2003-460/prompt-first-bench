@@ -61,6 +61,18 @@ def _rg(query):
     except Exception:
         return []
 
+def _append_phenom(ex, gid):
+    marker = "## [%s]" % gid
+    i = ex.find(marker)
+    if i < 0:
+        return ex
+    j = ex.find("\n## [", i + 1)
+    end = j if j >= 0 else len(ex)
+    if "status: phenomenological" in ex[i:end]:
+        return ex
+    line = "- status: phenomenological（搜索穷尽，保留唯象因子）\n"
+    return ex[:end] + line + ex[end:]
+
 def _write_artifact(goal, gaps):
     os.makedirs("output", exist_ok=True)
     slug = os.environ.get("ARTIFACT_SLUG") or goal[:20].replace(" ", "-")
@@ -77,6 +89,11 @@ def _write_artifact(goal, gaps):
         mode = "w" if not ex else "a"
         hdr = "# 02 Search: %s\n\n" % goal if not ex else ""
         open(path, mode).write(hdr + "\n".join(secs))
+        ex = open(path).read()
+    for g in gaps:
+        if g.get("status") == "phenomenological":
+            ex = _append_phenom(ex, g["id"])
+    open(path, "w").write(ex)
     return path
 
 def _sw():
@@ -100,6 +117,12 @@ def plan(state):
                     g["query"] = BOGUS_QUERY if reworks == 0 else FIXED_GAPS[1]["query"]
                     g["kind"] = "local"
             trace.append("plan:inject-pending reworks=%d" % reworks)
+        if os.environ.get("INJECT_PERSISTENT_PENDING") == "1":
+            for g in gaps:
+                if g["id"] == "g2":
+                    g["query"] = BOGUS_QUERY
+                    g["kind"] = "local"
+            trace.append("plan:inject-persistent reworks=%d" % reworks)
         if os.environ.get("INJECT_EXTERNAL") == "1":
             for g in gaps:
                 if g["id"] == "g3":
@@ -157,7 +180,16 @@ def gate(state):
         return {"trace": trace}
     if fail:
         if zpc >= ZERO_PROGRESS_LIMIT:
-            trace.append("gate:END-STOP reason=zero-progress"); return {"trace": trace}
+            phenom = [g["id"] for g in gaps if g.get("status") == "pending"]
+            for g in gaps:
+                if g.get("status") == "pending":
+                    g["status"] = "phenomenological"
+            trace.append("gate:PHENOM-PASS phenom=%s" % phenom)
+            _write_artifact(state.get("goal", ""), gaps)
+            _sw().update("02", "gate", gap_count=len(phenom), rework_count=reworks,
+                         trace_line="gate:PHENOM-PASS phenom=%s" % phenom)
+            _sw().event("phenom_pass", "ids=%s" % phenom)
+            return {"gaps": gaps, "trace": trace}
         if reworks >= MAX_REWORKS:
             trace.append("gate:END-CAP"); return {"trace": trace}
         trace.append("gate:FAIL items=%s reworks=%d" % (fail, reworks))

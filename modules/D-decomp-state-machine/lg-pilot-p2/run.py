@@ -41,6 +41,8 @@ SCENARIOS = {
                  art="output/02-search-c-cycle.md", ids=["g1","g2","g3"]),
     "02-D": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","INJECT_EXTERNAL":"1","ARTIFACT_SLUG":"d-interrupt"},
                  art="output/02-search-d-interrupt.md", ids=["g1","g2","g3"]),
+    "02-E": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","INJECT_PERSISTENT_PENDING":"1","ARTIFACT_SLUG":"e-phenom"},
+                 art="output/02-search-e-phenom.md", ids=["g1","g2","g3"]),
     "03-A": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"a-normal"},
                  art="output/03-actions-a-normal.md", ids=["s1","s2","s3","s4"]),
     "03-B": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"b-crash","NODE_SLEEP":"2.0"},
@@ -180,6 +182,22 @@ def run_scenario(tag):
         ok = (done and st is not None and st.get("__interrupt__") and st.get("__next__") == ["gate"])
         res["pass"] = ok
         res.update(interrupt=(st or {}).get("__interrupt__"), nxt=(st or {}).get("__next__"), trace=tr)
+    elif tag == "02-E":
+        # P6a-2: 02 搜索穷尽→唯象因子 PHENOM-PASS (确定性 FORCE_FIXED, 3 轮: FAIL/FAIL/PHENOM-PASS)
+        p = spawn(sc, thread)
+        done = wait_done(p, 300)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        last = tr[-1] if tr else ""
+        fails = [t for t in tr if t.startswith("gate:FAIL")]
+        secs = sec_counts(ap, sc["ids"])
+        phenom_mark = ("status: phenomenological" in open(ap).read()) if os.path.exists(ap) else False
+        ok = (done and st is not None and last.startswith("gate:PHENOM-PASS")
+              and len(fails) == 2 and st.get("reworks") == 2
+              and all(v == 1 for v in secs.values()) and phenom_mark)
+        res["pass"] = ok
+        res.update(gate_FAILs=len(fails), last=last, reworks=(st or {}).get("reworks"),
+                   phenom_marked=phenom_mark, trace=tr, artifacts=secs)
     elif tag.endswith("-E"):
         # 真实 LLM 大目标: 软判定 = 跑到合法终态(PASS/END-*/INTERRUPT)且无崩溃
         p = spawn(sc, thread)
