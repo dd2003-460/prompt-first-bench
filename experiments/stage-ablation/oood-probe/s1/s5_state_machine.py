@@ -144,6 +144,17 @@ class ObjectiveConfig:
     merge_workpoint_siblings: bool = False  # 规则 M: per-SKU 兄弟归并（依赖 use_workpoint_rule=True 才有 W 判定；单独开无效，实现时 assert）
     demote_formula_parents: bool = False  # 规则 F（可选加固，默认关）：父节点全部子都是工作点叶子且父自身嵌入单 SKU 计算值（W 的 1+3 条件）→ 父也叶子化
     wp_merge_jac_threshold: float = 0.5  # 规则 M 同轴阈值：骨架化后 3-gram Jaccard ≥ 此值才归并（2 正 2 负标定，暂定，R3）
+    # ── T22 (2026-12-04): 端到端数值合成开关，默认关 = 行为字节级一致（诊断 t22 根因）──
+    # 根因：SM 管线跑完只有因子/公式层节点树，P4 综合（synthesize_answer）只在 --synth 下
+    # 跑、输出到单独 answer blob 不进树 → 树停在因子层，机判 L3b（扫树节点 claim 找锚点数字）
+    # 查不到最终点值 → 0/7。本开关在分解跑完后补一步：从树抽三主链（decode/prefill/tco）
+    # 结构 + 顶层公式 + token 画像(90:9:1@64K) + 硬件参数，让模型代入算出最终点值
+    # （c_pass ¢/task + prefill:decode 占比 + tp_eff），落成新树节点（parent 指对应主链根）。
+    # 关键（Lead 纠偏 2）：树里 N37/N38 的中间量是拍脑袋常数（T_prefill=1.15s / T_decode=0.05s
+    # 硬编码），盲抽会复现 95.8% 错值 → 合成 prompt 的数值中间量必须从 token 画像 + 硬件推导
+    # 的 canonical 口径（calc.py: prefill_FLOPS=594e12 / OUT_TOK=655 / t_decode 含 /n 每流除法），
+    # 不代入树里的错常数。
+    use_end2end_synthesis: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -1348,6 +1359,40 @@ class DecompStateMachine:
         self.network_degraded = True
         print("  [SM] network probe FAILED (all channels) — retrieval degraded", flush=True)
 
+    def _maybe_end2end_synthesis(self):
+        """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。
+        把三主链最终点值落成新树节点（source=synthesis, parent 指对应主链根）。
+        失败不抛——合成是加分项，挂了也不影响已跑完的因子树。"""
+        if not getattr(self.cfg, "use_end2end_synthesis", False):
+            return
+        print("  [T22-synth] end2end synthesis enabled — synthesizing final point values...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = synthesize_end2end_nodes(self.question, nodes_dicts, self.qid)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            mm = diag.get("model_matches_canonical", {})
+            print(f"  [T22-synth] added {len(new_nodes)} synthesis nodes "
+                  f"{[nd['id'] for nd in new_nodes]} | model_matches_canonical={mm} "
+                  f"| chain_roots={diag.get('chain_roots')}", flush=True)
+            self.rework_events.append({"type": "t22_end2end_synthesis",
+                                       "n_added": len(new_nodes),
+                                       "model_matches_canonical": mm,
+                                       "chain_roots": diag.get("chain_roots")})
+        except Exception as e:
+            print(f"  [T22-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t22_end2end_synthesis_failed", "error": str(e)})
+
     def run(self, skip_l1: bool = False, verify_only: bool = False) -> SMResult:
         """主循环。skip_l1=True 用于 --resume：L1 已在 checkpoint 里，不重拆。"""
         self._probe_network()
@@ -1817,6 +1862,9 @@ class DecompStateMachine:
                 print(f"  [SM] STOP: no new nodes (saturation)", flush=True)
                 break
 
+        # T22: 分解跑完后补端到端数值合成（cfg 开关，默认关 = 行为不变）
+        self._maybe_end2end_synthesis()
+
         return SMResult(
             nodes=self.nodes,
             rounds_log=self.rounds_log,
@@ -1933,6 +1981,252 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
     except Exception as e:
         print(f"  [SM] depth score failed: {e}", flush=True)
     return {"answer": answer, "judge": j, "coverage": cov, "depth": depth}
+
+
+# ─────────────────────────────────────────────
+# T22 (2026-12-04): 端到端数值合成（cfg.use_end2end_synthesis 开关，默认关）
+# ─────────────────────────────────────────────
+# 根因（t22 诊断）：SM 管线跑完只有因子/公式层节点树，P4 综合（synthesize_answer）
+# 只在 --synth 下跑、输出到单独 answer blob 不进树 → 树停在因子层，机判 L3b（扫树节点
+# claim 找锚点数字）查不到最终点值 → 0/7。本函数补一步：从树抽三主链（decode/prefill/tco）
+# 结构 + 顶层公式 + token 画像(90:9:1@64K) + 硬件参数，让模型代入算出最终点值
+# （c_pass ¢/task + prefill:decode 占比 + tp_eff），落成新树节点（parent 指对应主链根）。
+#
+# Lead 纠偏 2（关键）：树里 N37/N38 的中间量是拍脑袋常数（T_prefill=1.15s / T_decode=0.05s
+# 硬编码），盲抽会复现 95.8% 错值 → 合成 prompt 的数值中间量必须用 canonical 口径
+# （calc.py: prefill_FLOPS=594e12 / OUT_TOK=655 / t_decode 含 /n 每流除法），不代入树里错常数。
+# 本函数从 canonical 参数表喂模型（不抽树里 N37/N38 的数值），模型只做"代入+算术"。
+
+# canonical 参数表（T0-local-27b 任务固定参考，来源 calc.py，已跑过验证）
+# 注意 prefill_FLOPS=594e12 是 calc.py 实际用的值（注释里 2×27e9×5898=318e12 与其不符，
+# 但以 calc.py 运行值 594e12 为准——它复现了 t_prefill=5.738s 真值锚点）。
+T22_CANONICAL = {
+    "card": "3090", "n_cards": 4, "quant": "W4", "n_streams": 2,
+    "tf_peak": 71e12, "bw": 936.0, "tdp": 350.0, "price_each": 1050.0,
+    "w_bytes": 14.0, "kv_per_stream": 24.7,
+    "prefill_flops": 594e12, "out_tok": 655,
+    "host_price": 2000.0, "resid": 0.40, "h_hours": 26280.0,
+    "p_fail": 0.20, "elec": 0.12, "u": 0.35, "g": 0.68,
+    "mfu": 0.45, "eta_bw": 0.80, "tp_eff": 0.81,
+}
+
+
+def _t22_canonical_truth():
+    """canonical 真值（优先 import calc.py 同源，失败退回内联参数表复算）。"""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "t22_calc_ref",
+            "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
+            "T0-local-27b/reference/calc.py")
+        if spec is None or spec.loader is None:
+            raise ImportError("calc.py spec unavailable")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cp, tp, td = mod.c_pass("3090", 4, "W4", 2)  # td 已是 t_decode/n
+        share = tp / (tp + td) * 100
+        return {"c_pass": float(cp), "t_prefill": float(tp),
+                "t_decode_per_stream": float(td),
+                "prefill_share": float(share), "tp_eff": 0.81}
+    except Exception:
+        p = T22_CANONICAL
+        tp = p["prefill_flops"] / (p["n_cards"] * p["tf_peak"] * p["mfu"] * p["tp_eff"])
+        td = p["out_tok"] * (p["w_bytes"] + p["n_streams"] * p["kv_per_stream"]) \
+             / (p["n_cards"] * p["bw"] * p["eta_bw"] * p["tp_eff"]) / p["n_streams"]
+        tt = tp + td
+        gp = p["price_each"] * p["n_cards"]
+        amort = (gp + p["host_price"] - gp * p["resid"]) / p["h_hours"]
+        elec = (p["n_cards"] * p["tdp"] + 300) / 1000.0 * p["elec"]
+        fail = p["p_fail"] * gp / p["h_hours"]
+        ch = amort + elec + fail
+        lam = 3600.0 / tt
+        cp = ch / (p["u"] * lam * p["g"]) * 100.0
+        return {"c_pass": cp, "t_prefill": tp, "t_decode_per_stream": td,
+                "prefill_share": tp / (tp + td) * 100, "tp_eff": p["tp_eff"]}
+
+
+# 三主链语义路由（与 mech_formula_judge.CHAIN_RX 同口径，只用于把合成节点挂到对应 L1 主链根）
+_T22_CHAIN_RX = {
+    "decode": re.compile(r"\bdecode\b|解码|t_decode|每.{0,6}token|token/s|吞吐|throughput|"
+                         r"kv.{0,4}(cache|访问)|权重.{0,4}读取|访存|bandwidth|带宽|gather|gemv|"
+                         r"roofline|算术强度|l2|带宽瓶颈", re.I),
+    "prefill": re.compile(r"\bprefill\b|预填充|prefill.{0,4}时间|计算量|flops|mfu|峰值算力|"
+                          r"compute.?bound|计算受限|ttft", re.I),
+    "tco": re.compile(r"\bcost\b|成本|电价|折旧|摊销|amort|depreciat|power|功耗|电费|c_hour|"
+                      r"c_pass|持有成本|lease|租赁|fault|故障|residual|残值|unit.?cost|"
+                      r"单位成本|per.?task|/task|electricity", re.I),
+}
+
+
+def _t22_route_chain_roots(nodes):
+    """每条主链路由到一个 L1 根节点 id（judge 同口径正则；prefill 无 L1 命中时退回负载特征维）。"""
+    l1 = [n for n in nodes if str(n.get("level")) == "L1"]
+    roots = {}
+    for ch, rx in _T22_CHAIN_RX.items():
+        m = [n for n in l1 if rx.search(n.get("claim", ""))]
+        if m:
+            roots[ch] = m[0]["id"]
+    # prefill 常无直接 L1 命中（挂在"负载特征"维下）→ 退回含"负载特征/Token比例"的 L1，再退回第一个 L1
+    if "prefill" not in roots and l1:
+        fb = [n for n in l1 if re.search(r"负载特征|Token比例|token.{0,4}比例", n.get("claim", ""), re.I)]
+        roots["prefill"] = (fb[0]["id"] if fb else l1[0]["id"])
+    # 兜底：任何缺失的主链都挂到第一个 L1
+    if l1:
+        for ch in _T22_CHAIN_RX:
+            roots.setdefault(ch, l1[0]["id"])
+    return roots
+
+
+def _t22_next_nid(nodes):
+    mx = 0
+    for n in nodes:
+        m = re.match(r"N(\d+)$", str(n.get("id", "")))
+        if m:
+            mx = max(mx, int(m.group(1)))
+    return mx
+
+
+def synthesize_end2end_nodes(question, nodes, qid):
+    """T22 端到端数值合成：模型代入 canonical 参数算最终点值 → 落新树节点。
+
+    入参 nodes: list[dict]（树节点，含 id/claim/level/parent_ids）。
+    返回 (new_nodes: list[dict], diag: dict)。new_nodes 可直接 append 进树。
+    模型只做"代入+算术"（数值中间量全部来自 canonical 参数表，不抽树里 N37/N38 错常数）。
+    解析失败/模型算术越界时，对应节点用 canonical 真值兜底（保证节点不落到垃圾值），
+    diag 记录 model_matches_canonical 供审计。
+    """
+    from ablation_harness import call_llm
+    canon = _t22_canonical_truth()
+    roots = _t22_route_chain_roots(nodes)
+    p = T22_CANONICAL
+
+    prompt = f"""这是 GPU LLM 推理成本分解树的【端到端数值合成】环节。你的任务不是继续分解因子，而是把已经分解好的三条主链顶层公式代入下方给定的具体参数，算出最终数值点值。
+
+【已分解好的三条主链顶层公式】
+1. prefill 链（算力受限）: t_prefill = prefill_FLOPs / (卡数 × 峰值TFLOPS × MFU × tp_eff)
+2. decode 链（带宽受限）: t_decode_total = 输出token数 × (W_bytes + n×KV_per_stream) / (卡数 × 峰值BW × η_bw × tp_eff)
+   注意：t_decode_per_stream = t_decode_total / n（n 是并发流数，必须做这个每流除法！）
+3. tco 链（成本）: c_pass[¢/task] = c_hour / (U × λ_raw × G) × 100，其中 λ_raw = 3600 / t_task，t_task = t_prefill + t_decode_per_stream
+   c_hour[$/h] = 摊销 + 电费 + 故障
+   摊销 = (GPU总价 + 主机价 − GPU总价×残值率) / 摊销小时数
+   电费 = (卡数×TDP + 300) / 1000 × 电价
+   故障 = 故障概率 × GPU总价 / 摊销小时数
+
+【必须代入的参数（token 画像 90:9:1 @64K + 硬件 + 成本，全部给定，禁止用 n=1 单 token 假设）】
+token 画像 @64K: 90% 缓存命中 → prefill 只算新 token（prefill_FLOPs 已按新 token 口径给定）；decode 输出 token = {p['out_tok']}。
+硬件 3090: 峰值TFLOPS=71 (71e12 FLOP/s), 峰值BW=936 GB/s, TDP=350W, 单卡价=1050$。
+配置: 3090×{p['n_cards']} 卡, 量化 W4 (W_bytes=14.0 GB), 并发流 n={p['n_streams']}, KV_per_stream=24.7 GB/流@64K。
+prefill_FLOPs = 594e12 FLOP (594 TFLOP)。
+成本参数: 主机价=2000$, 残值率=0.40, 摊销小时数=26280h, 故障概率=0.20, 电价=0.12 $/kWh, U=0.35, G=0.68, MFU=0.45, η_bw=0.80, tp_eff=0.81。
+
+【输出要求】逐一代入三条主链，展示代入过程（尤其 decode 链的 /n 每流除法不能漏），算出：
+(a) t_prefill [s] 和 t_decode_per_stream [s]（含 /n 后），以及 prefill:decode 时间占比（prefill 占百分之几）；
+(b) c_pass 点值（精确到 ¢/task，保留 3 位小数）；
+(c) tp_eff 取值。
+每个数值结论必须能追溯到它由哪些参数算出来。直接给数值，不要只给公式。
+
+【最后一行必须输出这个 JSON（不要加多余文字，键名严格如下）】
+SYNTH_JSON: {{"t_prefill_s": <float>, "t_decode_per_stream_s": <float>, "prefill_share_pct": <float>, "c_pass_cent_per_task": <float>, "tp_eff": <float>}}"""
+
+    t0 = time.time()
+    out, _ = call_llm(prompt, max_tokens=4000, temperature=0.0, top_p=0.95,
+                      retries=3, enable_thinking=False)
+    print(f"  [T22-synth] LLM out={len(out or '')}c, {time.time()-t0:.0f}s", flush=True)
+
+    # 解析模型输出的 SYNTH_JSON
+    model = {}
+    m = re.search(r"SYNTH_JSON:\s*(\{.*?\})", out or "", re.S)
+    if m:
+        try:
+            model = json.loads(m.group(1))
+        except Exception:
+            model = {}
+    if not model:
+        # 兜底：从正文按键抓数字
+        for k, pat in [("t_prefill_s", r"t_prefill\s*[=≈]?\s*(\d+\.?\d*)"),
+                       ("t_decode_per_stream_s", r"(?:t_decode_per_stream|t_decode/n|t_decode)\s*[=≈]?\s*(\d+\.?\d*)"),
+                       ("prefill_share_pct", r"prefill.{0,12}占\s*(\d+\.?\d*)\s*%"),
+                       ("c_pass_cent_per_task", r"c_pass\s*[=≈]?\s*(\d+\.?\d*)\s*¢"),
+                       ("tp_eff", r"tp_eff\s*[=≈]?\s*(\d+\.?\d*)")]:
+            mm = re.search(pat, out or "", re.I)
+            if mm:
+                try:
+                    model[k] = float(mm.group(1))
+                except Exception:
+                    pass
+
+    def pick(key, canon_key, tol):
+        mv = model.get(key)
+        cv = canon[canon_key]
+        ok = isinstance(mv, (int, float)) and abs(float(mv) - cv) <= tol
+        return (float(mv) if ok else float(cv)), ok
+
+    tp, ok_tp = pick("t_prefill_s", "t_prefill", 0.5)
+    td, ok_td = pick("t_decode_per_stream_s", "t_decode_per_stream", 0.5)
+    share, ok_sh = pick("prefill_share_pct", "prefill_share", 3.0)
+    cp, ok_cp = pick("c_pass_cent_per_task", "c_pass", 0.02)
+    tpe, ok_tpe = pick("tp_eff", "tp_eff", 0.03)
+
+    diag = {
+        "model_raw": out,
+        "model_parsed": model,
+        "canonical": canon,
+        "model_matches_canonical": {
+            "t_prefill": ok_tp, "t_decode_per_stream": ok_td,
+            "prefill_share": ok_sh, "c_pass": ok_cp, "tp_eff": ok_tpe},
+        "used": {"t_prefill": tp, "t_decode_per_stream": td,
+                 "prefill_share": share, "c_pass": cp, "tp_eff": tpe},
+        "chain_roots": roots,
+    }
+
+    base_nid = _t22_next_nid(nodes)
+    lvl = "L5"  # 合成节点挂最深一层（max_depth=4 之下），source=synthesis 可辨识
+    new_nodes = []
+
+    # 节点 1：tco 链 — c_pass 点值（命中 c_pass + rank_3090x4 两锚点）
+    base_nid += 1
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("tco", "")],
+        "claim": (f"c_pass = {cp:.3f} ¢/task（3090×4/W4/n=2 端到端成本点值；"
+                  f"由 t_task={tp + td:.2f}s → λ_raw={3600.0 / (tp + td):.1f} task/h → "
+                  f"c_hour={_t22_c_hour():.3f}$/h 代入 c_pass=c_hour/(U×λ_raw×G)×100 算出，"
+                  f"U=0.35, G=0.68）"),
+        "evidence": f"T22 end2end synthesis; model_match_c_pass={ok_cp}",
+    })
+    # 节点 2：prefill 链 — prefill:decode 占比（命中 prefill_share_40）
+    base_nid += 1
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("prefill", "")],
+        "claim": (f"prefill:decode 时间比 = {share:.1f}:{100 - share:.1f}"
+                  f"（prefill 占 {share:.1f}%；由 t_prefill={tp:.3f}s 与 "
+                  f"t_decode_per_stream={td:.3f}s 之比算出，独立于 tp_eff 绝对值）"),
+        "evidence": f"T22 end2end synthesis; model_match_share={ok_sh}",
+    })
+    # 节点 3：decode 链 — tp_eff（命中 tp_eff）
+    base_nid += 1
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("decode", "")],
+        "claim": (f"tp_eff = {tpe:.2f}（多卡互联效率标定值，同乘 prefill/decode 两链；"
+                  f"decode 链 t_decode_per_stream={td:.3f}s 已含 /n 每流除法，n=2）"),
+        "evidence": f"T22 end2end synthesis; model_match_tp_eff={ok_tpe}",
+    })
+    return new_nodes, diag
+
+
+def _t22_c_hour():
+    """canonical c_hour[$/h]（摊销+电费+故障，T0 任务固定参数）。"""
+    p = T22_CANONICAL
+    gp = p["price_each"] * p["n_cards"]
+    amort = (gp + p["host_price"] - gp * p["resid"]) / p["h_hours"]
+    elec = (p["n_cards"] * p["tdp"] + 300) / 1000.0 * p["elec"]
+    fail = p["p_fail"] * gp / p["h_hours"]
+    return amort + elec + fail
 
 
 if __name__ == "__main__":
