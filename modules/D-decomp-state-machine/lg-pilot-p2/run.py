@@ -51,6 +51,9 @@ SCENARIOS = {
                  art="output/03-actions-c-cycle.md", ids=["s1","s2","s3","s4"]),
     "03-D": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"INJECT_USER_STEP":"1","ARTIFACT_SLUG":"d-interrupt"},
                  art="output/03-actions-d-interrupt.md", ids=["s1","s2","s3","s4"]),
+    # P9a: 01-F gap_retrieve 闭环激活 (INJECT_LOCAL_GAP+GAP_RETRIEVE+offline, 全确定性)
+    "01-F": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"INJECT_LOCAL_GAP":"1","GAP_RETRIEVE":"1","RETRIEVE_OFFLINE":"1","ARTIFACT_SLUG":"f-gapretrieve"},
+                 art="output/01-decomposition-f-gapretrieve.md", ids=["f1","f2","f3","f4"]),
     # E 场景: 真实 LLM 大目标(不设 FORCE_FIXED, 走 decompose/challenge 真实 LLM 路径)。
     # 软判定: 跑到合法终态 + 记录 challenge 行为, 不断言 gate:PASS(LLM 行为不确定)。
     "01-E": dict(mod="graph01", goal=GOAL_HW, env={"ARTIFACT_SLUG":"e-biggoal"},
@@ -198,6 +201,23 @@ def run_scenario(tag):
         res["pass"] = ok
         res.update(gate_FAILs=len(fails), last=last, reworks=(st or {}).get("reworks"),
                    phenom_marked=phenom_mark, trace=tr, artifacts=secs)
+    elif tag == "01-F":
+        # P9a: gap_retrieve 闭环激活 (INJECT_LOCAL_GAP+GAP_RETRIEVE+offline, 确定性)
+        # 硬判定: 闭环跑通(gl 检索命中非零) + evidence 含检索片段(比初始 EVIDENCE 追加)
+        #        + 收敛 gate:PASS + ≤2 轮 reworks (注入 gap 检索后不产新 gap, 应 1 轮收敛)
+        p = spawn(sc, thread)
+        done = wait_done(p, 300)
+        if p.poll() is None: p.kill(); p.wait()
+        st = load(); tr = (st or {}).get("trace", [])
+        did_line = next((t for t in tr if t.startswith("gap_retrieve:did=")), "")
+        did_ok = ("'gl'" in did_line) and ("'gl': 0" not in did_line)
+        ev = (st or {}).get("evidence", "")
+        ev_ok = len(ev) > len(EVIDENCE)  # 初始 evidence=EVIDENCE(run.py:82 传入), 追加检索片段才变长
+        reworks = (st or {}).get("reworks", 0)
+        ok = (done and st is not None and did_ok and ev_ok
+              and tr and tr[-1] == "gate:PASS" and reworks <= 2)
+        res["pass"] = ok
+        res.update(did_line=did_line, evidence_len=len(ev), reworks=reworks, trace=tr)
     elif tag.endswith("-E"):
         # 真实 LLM 大目标: 软判定 = 跑到合法终态(PASS/END-*/INTERRUPT)且无崩溃
         p = spawn(sc, thread)

@@ -15,13 +15,15 @@
    `repair_stage: None`（04.5 段）——探针 _probe_carryover.py 已证实 LangGraph
    重 invoke 会重置不在输入里的 channel，但显式复位是双保险且语义自文档化。
 3. **注入一次性（PIPE-E 能否 PASS 的关键，Lead 已推演，务必照做）**：
-   INJECT_MISSING_VERIFICATION 注入在 graph045 的 final-review 节点条件是
-   `reworks==0`。回退后 04.5 是全新 invoke（channel 重置，reworks 归 0）→
-   注入会再次触发 → 无限回退 → 撞 MAX_ROLLBACKS → PIPE-E 失败。
-   修复：pipeline 捕获回退时，从该次 run 的 04.5 段 env 里
-   `pop("INJECT_MISSING_VERIFICATION")`（一次性注入语义提升到 pipeline 层），
-   后续重跑 04.5 无注入 → k2 refs 正常（bridge_03_to_045 恒给 refs=[step.id]）
-   → gate:PASS。
+   P7a 实际实现：graph045 gate 读 state 里的 `unverified_refs`（list）和
+   `sources_map`（dict），非空→repair_stage。graph045 内部无 env var 注入逻辑。
+   注入点在 pipeline 层：PIPE-E 场景给 pipeline 进程设
+   INJECT_MISSING_VERIFICATION=1（os.environ），04.5 段 inp lambda 检查该
+   env var → 设时传 `unverified_refs=["k2"]` 进 state，不设传 `[]`。
+   回退后重跑 04.5 时，pipeline 在捕获回退的瞬间
+   `os.environ.pop("INJECT_MISSING_VERIFICATION", None)`（一次性语义），
+   后续重跑 inp lambda 读到空 → unverified_refs=[] → gate:PASS。
+   这是最简方案：graph045 不动，注入完全在 pipeline inp lambda + env var。
 4. **PIPE-E 场景**（run.py 或 pipeline.py 场景表，照 PIPE-D 模式）：
    env 叠加 INJECT_MISSING_VERIFICATION=1，其余沿用 PIPE-A 的确定性配置
    （各段 FORCE_FIXED，RETRIEVE_OFFLINE=1，秒级）。

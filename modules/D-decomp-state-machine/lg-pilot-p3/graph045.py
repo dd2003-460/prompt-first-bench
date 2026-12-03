@@ -4,7 +4,7 @@ gate: regime 突变 -> interrupt(等 D); 悬空引用/无引用 -> 环转; 全�
 """
 import json, os, re, time, urllib.request
 from langgraph.graph import StateGraph, END
-from typing import TypedDict, List
+from typing import TypedDict, List, Optional
 from langgraph.types import interrupt
 
 MAX_REWORKS = 6
@@ -22,6 +22,9 @@ class S(TypedDict, total=False):
     llm_stop: bool
     fail_items: List[str]
     trace: List[str]
+    sources_map: dict          # P7: claim->02 来源谱系 (pipeline 桥接透传)
+    unverified_refs: List[str] # P7: 缺执行验证工件的 03 step id
+    repair_stage: Optional[str]# P7: 回退边信号; None=无断点; "02"/"03"=目标阶段
 
 def llm(prompt, tag):
     body = json.dumps({"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}],
@@ -154,6 +157,14 @@ def _sw():
     return StatusWriter(os.environ.get("GOAL", ""), os.path.join(os.path.dirname(os.path.abspath(__file__)),
         "output", "lg-status-%s.json" % (os.environ.get("ARTIFACT_SLUG") or "main")))
 
+def _repair_stage(state):
+    """P7: 04.5 证据链断判定(确定性): missing_source->02 / missing_verification->03。"""
+    miss = sorted(c for c, s in (state.get("sources_map") or {}).items() if not s)
+    if miss: return "02", "missing_source=%s" % miss
+    unv = sorted(state.get("unverified_refs") or [])
+    if unv: return "03", "missing_verification=%s" % unv
+    return None, None
+
 def gate(state):
     trace = list(state.get("trace", []))
     reworks, fail = state.get("reworks", 0), state.get("fail_items", [])
@@ -164,6 +175,13 @@ def gate(state):
         _sw().event("interrupt", "regime 突变/换基判断(不可逆, 等 D)")
         interrupt("regime 突变/换基判断(不可逆, 等 D)")
         return {"trace": trace}
+    # P7: 证据链断判定(确定性第四分支, 在 fail 检查前): missing_source->02 / missing_verification->03
+    rs, det = _repair_stage(state)
+    if rs:
+        trace.append("gate:REPAIR %s -> %s" % (det, rs))
+        _sw().update("04.5", "gate", trace_line="gate:REPAIR %s->%s" % (det, rs))
+        _sw().event("gate_fail_rework", "repair_stage=%s %s" % (rs, det))
+        return {"repair_stage": rs, "trace": trace}
     if fail:
         if llm_stop:
             trace.append("gate:END-STOP reason=llm-stop"); return {"trace": trace}

@@ -23,7 +23,7 @@ with SqliteSaver.from_conn_string(DB) as ck:
         n = 0
     con.close()
     if os.environ["GRAPH_MODULE"] == "graph01":
-        inp = None if n > 0 else {"goal": GOAL, "trace": [], "reworks": 0, "factors": [], "gaps": []}
+        inp = None if n > 0 else {"goal": GOAL, "evidence": os.environ.get("EVIDENCE", ""), "retrieved_gaps": [], "ext_zero_gaps": [], "trace": [], "reworks": 0, "factors": [], "gaps": []}
     else:
         inp = None if n > 0 else {"goal": GOAL, "evidence": os.environ.get("EVIDENCE", "(无)"), "trace": [], "reworks": 0, "steps": []}
     app.invoke(inp, cfg)
