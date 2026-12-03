@@ -93,6 +93,8 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T8 幂等键（派发前查重 Hash(run_id,task_id,action_id)，防重复派发事故复发） | 无 | 派发台账 | 查重脚本 | [待] | sub-27b |
 | T11 事件溯源对账（**RSI 修正**：schema 必含三要素——版本依赖图(修改A依赖B)+执行回放入口+独立审计点(军师可审计)；朴素事件日志只有 provenance，缺依赖和回放无法跨代排查） | 无 | 派发台账+commit 历史 | 对账 schema+脚本 | [候选] | sub-27b |
 | T12 经验固化前门控（**RSI 新增维度**：记忆/skill/rules 入库前过机械检查——来源可追溯+无红线内容+与现有规则不矛盾。论文证据：污染固化成技能后删原始经验也清不掉，本系统持久载体目前无门控） | 无 | 待入库的 memory/skill/rules 变更 | 门控检查脚本 | [候选·中优] | sub-27b |
+| T13 G08 cheap_probe：miss 分层分析（3 run × 37 gold，每 miss 标深度阶梯位置+最近节点深度差；判决=miss 是否按阶梯分层→若是则"每层覆盖"计数可替代 per-node，免范式重设计） | G08 | 3 run json(sm-t0-bare-r1/sm-t0-r5e-r1/sm-t0-r5e-prod-seeded-r1) + gold-tree.md(37) + 3 goldcov 判定 | g08-miss-stratification.md(表+统计+判决) | [待] | sub-27b |
+| T14 gate 判决覆盖记录（R5E gate pass=false 经 delta 盲审判定=同族 judge 措辞方差伪影，生产臂过主判据 5/5；判决覆盖落盘，gate 脚本不改） | delta 审计 | r5e-gate-delta-audit.md + r5e-gate-step3-score.json | gate-verdict-override.md | [待] | 判断-Lead |
 
 **外部交叉验证（2026-12-02 ChatGPT，conf 0.85 本地操作史印证）**：五平面架构（Goal Integrity/Execution Control/Verification&Drift/Durable State/Resource&Safety）；候选 T9 压缩审计、T10 分层预算熔断、T11 事件溯源对账（高收益高成本，先观察）。全文 `external-crossval-agent-reliability-20261202.md`。
 
