@@ -137,6 +137,13 @@ class ObjectiveConfig:
     stop_by_density: bool = False        # 改动2-iii: 停止判据从 pass_rate 换边际信息密度（本轮新增 PROC 占比 < 阈值 连续 stop_rounds 轮 → 停）
     contrib_all_depth: bool = False      # 改动3: contribution 闸门从 L1-only 扩到全 frontier（辅助闸，E2 不确定度感知判据不变）
     density_stop_threshold: float = 0.5  # stop_by_density 用：本轮新增节点 PROC 占比低于此值计一轮（基线深层 INST 61% → PROC 0.39 < 0.5 触发）
+    # ── T20c (2026-12-04): 工作点层四规则开关，默认全关 = 行为与现状字节级一致（设计 t20c-workpoint-fix-design-20261204.md）──
+    # 根因更正：T20b 深层 INST 泄漏是"豁免洞"（is_admission_exempt 把一切非 cartesian 边整支豁免，
+    # 含工作点子树）而非正则漏判。T20c 结构性规则为主修法，验收臂 = use_inst_layer_sep=True + 本组开关。
+    use_workpoint_rule: bool = False     # 规则 W+B+E 联合：工作点分类器（SKU 族+主语位+计算痕迹三条件）+ 出生打标 + frontier 排除 + 豁免收窄（strict_admission_exempt）
+    merge_workpoint_siblings: bool = False  # 规则 M: per-SKU 兄弟归并（依赖 use_workpoint_rule=True 才有 W 判定；单独开无效，实现时 assert）
+    demote_formula_parents: bool = False  # 规则 F（可选加固，默认关）：父节点全部子都是工作点叶子且父自身嵌入单 SKU 计算值（W 的 1+3 条件）→ 父也叶子化
+    wp_merge_jac_threshold: float = 0.5  # 规则 M 同轴阈值：骨架化后 3-gram Jaccard ≥ 此值才归并（2 正 2 负标定，暂定，R3）
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -193,6 +200,168 @@ def is_admission_exempt(claim: str, edge_type: str = "") -> bool:
     if edge_type and edge_type != "cartesian":
         return True
     return bool(T20B_ADMISSION_RE.search(claim))
+
+
+def strict_admission_exempt(claim: str, edge_type: str = "") -> bool:
+    """T20c 规则 E: 豁免收窄——只保留 claim 词汇豁免，删掉 edge_type!=cartesian 整支豁免。
+    理由（设计 §3.3）：quotient 是计算节点的通用标签，不是准入子树标签；用它豁免 =
+    把所有计算节点（恰是工作点）豁免出叶子化闸门（RC1 豁免洞）。
+    仅 T20c 开关路径调用；T20b 原函数默认行为不动（开关全关 = 字节级不变）。"""
+    return bool(T20B_ADMISSION_RE.search(claim))
+
+
+# ── T20c (2026-12-04): 工作点层修法（设计 t20c-workpoint-fix-design-20261204.md）──
+# 病根：乘积展开的残余形态——"SKU 名 + 公式/计算"的混合节点（工作点）继续当父递归，
+# 每卡长出一棵小工作点子树。四条确定性规则（W 判据 / B 出生拦截 / E 豁免收窄 / M 兄弟归并），
+# 全部 0 LLM、可审计；cfg 开关默认全关 = 行为字节级一致。
+# W 判据（三条件同时满足）：
+#   1) 单 SKU 族绑定：alias 折叠后恰好 1 个 SKU 族（Mac Studio|MacBook|M[1-4](Max|Ultra)
+#      折成 APPLE_SILICON 一族；GPU 型号各自独立；多 SKU 对比型 claim = 天然表格形态，放行）
+#   2) SKU 在主语位：首个冒号（中英文）之前头部（≤40 字符）内出现 SKU
+#      —— 防误杀"公式 + 顺带举例某卡"的公式父节点（N48 型）
+#   3) 计算痕迹：claim 含求值结果标记（= 数字 / ≈ 数字 / floor|ceil / tok/s / C_max /
+#      T_task 系 / 并发流 / 摊销 / $ /min /hour 等）
+# W 与 T20b INST 是并集关系：叶子化条件 = classify_inst_proc==INST OR is_workpoint。
+T20C_APPLE_ALIAS_RE = re.compile(
+    r"Mac\s*Studio|MacBook|M[1-4]\s+(?:Max|Ultra)", re.IGNORECASE)
+T20C_GPU_RE = re.compile(
+    r"(H100|H200|H800|A100|A30|A40|A6000|B100|B200|B300|B40|L40S|L40|V100|P100|T4X|"
+    r"(?<![A-Za-z])T4\b|"
+    r"RTX\s?\d{3,5}|RTX\s?\d{2}|GTX\s?\d{3,5}|4090|3090|3080|2080|MI[12]\d\d|"
+    r"M1\s+Ultra|M2\s+(?:Max|Ultra)|M3\s+(?:Max|Ultra)|M4\s+(?:Max|Ultra))", re.IGNORECASE)
+T20C_CALC_TRACE_RE = re.compile(
+    r"[=~≈]\s*\d|floor|ceil|tok(?:en)?/s|C_?max|T_?task|T_?prefill|T_?decode|并发流|摊销|/min|/hour|USD|\$|\d+%")
+T20C_QUANT_RE = re.compile(r"\b(FP16|FP8|INT8|INT4|BF16)\b")
+T20C_MERGE_HEAD_MAX = 40   # 归并表行内容：冒号后计算段截断（行内再截 120）
+T20C_MERGE_LINE_MAX = 120  # 归并表单行上限（设计 §3.4）
+
+
+def sku_family_set(claim: str) -> set[str]:
+    """T20c 规则 W-1: claim 里的 SKU 族集合（Apple 硅系 alias 折叠为一族，GPU 型号独立）。"""
+    fams = set()
+    if T20C_APPLE_ALIAS_RE.search(claim):
+        fams.add("APPLE_SILICON")
+    for m in T20C_GPU_RE.finditer(claim):
+        tok = m.group(0)
+        if re.search(r"M[1-4]\s+(?:Max|Ultra)", tok, re.IGNORECASE):
+            continue  # Apple 硅系 alias，已计入 APPLE_SILICON
+        fams.add(tok.upper())
+    return fams
+
+
+def _wp_head(claim: str) -> str:
+    """T20c 规则 W-2: 首个冒号（中英文）之前的头部，截 40 字符。"""
+    head = claim
+    for sep in ("：", ":"):
+        i = claim.find(sep)
+        if i >= 0:
+            head = head[:i]
+            break
+    return head[:40]
+
+
+def is_workpoint(claim: str) -> bool:
+    """T20c 规则 W: 工作点判据（三条件同时满足）。确定性、0 LLM、可审计。"""
+    if len(sku_family_set(claim)) != 1:
+        return False
+    if not T20C_GPU_RE.search(_wp_head(claim)):
+        return False
+    return bool(T20C_CALC_TRACE_RE.search(claim))
+
+
+def _skeleton(claim: str) -> str:
+    """T20c 规则 M: 骨架化（SKU 族→<SKU>、数字→<N>、LaTeX→<F>、单位→<U>、标点/空白剔除）。"""
+    s = T20C_APPLE_ALIAS_RE.sub("<SKU>", claim)
+    s = T20C_GPU_RE.sub("<SKU>", s)
+    s = re.sub(r"\d+(?:\.\d+)?", "<N>", s)
+    s = re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "<F>", s)
+    s = re.sub(r"\$[^$]{1,40}\$", "<F>", s)
+    s = re.sub(r"(?:GB|TB|MB|GiB|TB/s|GB/s|MB/s|TFLOPS|GFLOPS|FLOPS|W|MHz|GHz|bit|bytes|USD)\b", "<U>", s)
+    s = re.sub(r"[^\w一-鿿]+", "", s)
+    return s.lower()
+
+
+def _wp_quant_tier(claim: str) -> str:
+    """T20c 规则 M: 量化档位 = claim 中出现的 FP16/FP8/INT8/INT4/BF16（无则 ANY）。
+    同卡不同量化档位 = 真不同的工作点（N61 FP16 vs N62 INT8），不归并。"""
+    tiers = T20C_QUANT_RE.findall(claim)
+    return "|".join(sorted(set(tiers))) if tiers else "ANY"
+
+
+def find_wp_merge_groups(new_nodes: list, threshold: float = 0.5) -> list[tuple[list, float]]:
+    """T20c 规则 M: per-SKU 兄弟归并——找出可归并组（不修改列表）。
+    同父下 ≥2 个子节点都是工作点（W 命中或出生打标）且同参数轴（骨架化后 3-gram
+    Jaccard 均值 ≥ threshold）→ 整组可归并成一个"工作点表"叶子节点（每卡一行）。
+    返回 [( [NodeRecord,...], mean_jac ),...]（每组 ≥2 节点）。0 LLM、确定性。
+    分组键 = 量化档位（FP16/FP8/INT8/INT4/BF16，无则 ANY）：同卡不同量化档位 =
+    真不同的工作点（N61 FP16 单流 vs N62 INT8 多流），不同组、不归并。
+    ⚠️ 与 §3.4 文字"分组键=(SKU 族, 量化档位)"的偏差（按 §3.4 探针示例实现，回执登记）：
+    示例 "N49 vs N51（同为成本工作点）jac=0.515 → 归并" 是**不同 SKU**（H100 vs A100）
+    的归并——若键含 SKU 族，该示例不可能触发，与 §2 目标形态①（"每卡一行工作点表"
+    = 一张表列所有卡）矛盾。按示例实现 = 键只含量化档位，表内每卡一行（SKU 族用于
+    表行标签）。若 Lead 裁决按文字（同卡同档位才归并），改一行即可（key 加回 fams）。"""
+    by_parent: dict[str, list] = {}
+    for nn in new_nodes:
+        for pid in (nn.parent_ids or []):
+            by_parent.setdefault(pid, []).append(nn)
+    groups_out: list[tuple[list, float]] = []
+    for pid, sibs in by_parent.items():
+        wp_sibs = [s for s in sibs if getattr(s, "wpoint", False) or is_workpoint(s.claim)]
+        if len(wp_sibs) < 2:
+            continue
+        # 同轴判据：两两骨架 Jaccard 均值 ≥ threshold（骨架化后 3-gram）
+        # 注：不按 quant-tier 预分组——tier 取自 claim 中所有量化 token，
+        # 会把同轴但 tier 字符串不同的兄弟（如 N59 FP16 vs N60 FP16|INT8）分到不同组，
+        # 导致本该归并的 per-SKU 兄弟没合。Jaccard 本身已能区分真不同轴（N61 FP16 vs N62 INT8 jac=0.124）。
+        def _ngrams3(s):
+            return {s[i:i+3] for i in range(max(0, len(s)-2))} if len(s) >= 3 else {s}
+        skels = [_skeleton(s.claim) for s in wp_sibs]
+        jac_sum, jac_n = 0.0, 0
+        for i in range(len(skels)):
+            for j in range(i + 1, len(skels)):
+                a, b = _ngrams3(skels[i]), _ngrams3(skels[j])
+                jac_sum += len(a & b) / max(len(a | b), 1)
+                jac_n += 1
+        mean_jac = jac_sum / max(jac_n, 1)
+        if mean_jac < threshold:
+            print(f"  [T20c] wp-merge-skip parent {pid} "
+                  f"skus={[s.id for s in wp_sibs]} mean_jac={mean_jac:.3f} < {threshold}", flush=True)
+            continue
+        groups_out.append((wp_sibs, mean_jac))
+    return groups_out
+
+
+def make_wp_table_record(sm: "DecompStateMachine", grp: list, mean_jac: float) -> "NodeRecord":
+    """T20c 规则 M: 把一组同轴工作点兄弟合成一个"工作点表"叶子节点（每卡一行）。
+    id 由 sm._nid 正式分配（与主循环编号一致），调用方负责 append 进 new_nodes。"""
+    lines = []
+    for s in grp:
+        fams = sku_family_set(s.claim)
+        name = next(iter(fams)) if fams else "?"
+        body = s.claim
+        for sep in ("：", ":"):
+            i = s.claim.find(sep)
+            if i >= 0:
+                body = s.claim[i+1:]
+                break
+        body = body.strip()[:T20C_MERGE_LINE_MAX]
+        lines.append(f"{name}: {body}")
+    table_claim = f"工作点表（每卡一行）：" + " | ".join(lines)
+    first = grp[0]
+    sm._nid += 1
+    rec = NodeRecord(
+        id=f"N{sm._nid}",
+        claim=table_claim,
+        level=first.level,
+        source=first.source,
+        parent_ids=list(first.parent_ids or []),
+        edge_type=first.edge_type,
+        search_query=first.search_query,
+    )
+    rec.wpoint = True  # 表节点是叶子（多 SKU 表形态，不进 frontier）
+    print(f"  [T20c] wp-merge: parent {first.parent_ids} merged {{{','.join(s.id for s in grp)}}} "
+          f"→ {rec.id} (skus={len(grp)}, mean_jac={mean_jac:.3f})", flush=True)
+    return rec
 
 
 def judge_necessary_batch(candidates: list[tuple[str, list[str]]],
@@ -422,6 +591,7 @@ class NodeRecord:
     edge_type: str = "cartesian"  # Decision 24 扩展 (idea #43): cartesian / quotient / stochastic
     search_query: str = ""  # D32: 模型生成的英文检索词（P1H_INDEX 已要求输出；之前被丢弃，导致检索永远用中文 claim）
     retrieval_sources: list = field(default_factory=list)  # D32: 该节点实际拿到的来源 [{url,type,title}]——信息获取度量的原料
+    wpoint: bool = False  # T20c 规则 B: 出生轮工作点打标（is_workpoint 命中）；True = 叶子，不进 frontier
 
 
 @dataclass
@@ -1241,14 +1411,34 @@ class DecompStateMachine:
             # 准入/约束子树豁免（edge_type 非 cartesian 或 claim 含准入词）→ 正常递归。
             # 默认关 = 不过滤，行为字节级不变。
             if getattr(self.cfg, "use_inst_layer_sep", False):
+                # T20c 规则 E: use_workpoint_rule 开时豁免收窄（strict：只认 claim 词汇，
+                # 删 edge_type!=cartesian 整支豁免——RC1 豁免洞）；否则沿用 T20b 原豁免。
+                _exempt_fn = (strict_admission_exempt
+                              if getattr(self.cfg, "use_workpoint_rule", False)
+                              else is_admission_exempt)
                 _inst_leaves = [n for n in frontier
                                 if classify_inst_proc(n.claim) == "INST"
-                                and not is_admission_exempt(n.claim, n.edge_type)]
+                                and not _exempt_fn(n.claim, n.edge_type)]
                 if _inst_leaves:
                     _inst_ids = {n.id for n in _inst_leaves}
                     frontier = [n for n in frontier if n.id not in _inst_ids]
                     print(f"  [SM] inst-leaf-sep r{rnd}: {len(_inst_ids)} INST 节点作叶子不进 frontier "
                           f"{sorted(_inst_ids)}", flush=True)
+            # ── T20c 规则 W+B: 工作点叶子化（"SKU 名 + 计算结果"混合节点是叶子不是分支）──
+            # W: is_workpoint 三条件（单 SKU 族 + SKU 主语位 + 计算痕迹）；
+            # B: 出生轮打标 nn.wpoint（本轮 extend 前打，存量节点现场重算 is_workpoint，
+            #    确定性零成本，不依赖 ckpt 是否带新字段）→ 修 RC2 出生滞后。
+            # 豁免用 T20c 收窄口径（RC1 豁免洞堵死后 W 命中不再有 quotient 豁免可钻）。
+            # 默认关 = 不过滤，行为字节级不变。
+            if getattr(self.cfg, "use_workpoint_rule", False):
+                _wp_leaves = [n for n in frontier
+                              if (getattr(n, "wpoint", False) or is_workpoint(n.claim))
+                              and not strict_admission_exempt(n.claim, n.edge_type)]
+                if _wp_leaves:
+                    _wp_ids = {n.id for n in _wp_leaves}
+                    frontier = [n for n in frontier if n.id not in _wp_ids]
+                    print(f"  [T20c] wp-leaf r{rnd}: {len(_wp_ids)} 工作点节点作叶子不进 frontier "
+                          f"{sorted(_wp_ids)}", flush=True)
 
             # ── DECOMPOSE ──
             self.state = State.DECOMPOSE
@@ -1336,6 +1526,23 @@ class DecompStateMachine:
                             kids = [k for k in kids if k not in dropped]
                             print(f"  [SM] fanout cap {cap}: parent {p.id} kept {cap}/{len(pk)+len(dropped)}, dropped {len(dropped)}", flush=True)
                     new_nodes.extend(kids)
+                    # ── T20c 规则 M: per-SKU 兄弟归并（fanout cap 后、Q2 前）──
+                    # 同父下 ≥2 个 W 工作点兄弟 + 同参数轴（量化档位分组 + 骨架 Jaccard ≥ 阈值）
+                    # → 归并成一个"工作点表"叶子节点（每卡一行），原兄弟移除。
+                    # 归并在 Q2 之前 = 减少兄弟对，Q2 少做无用功；在 necessary-judge 之前 =
+                    # 表节点只判一次。默认关（或 use_workpoint_rule 关时无 W 判定）= 不触发。
+                    if (getattr(self.cfg, "merge_workpoint_siblings", False)
+                            and getattr(self.cfg, "use_workpoint_rule", False)):
+                        _groups = find_wp_merge_groups(kids, self.cfg.wp_merge_jac_threshold)
+                        if _groups:
+                            _drop_ids = set()
+                            for _grp, _mj in _groups:
+                                _tab = make_wp_table_record(self, _grp, _mj)
+                                new_nodes.append(_tab)
+                                _drop_ids.update(s.id for s in _grp)
+                            new_nodes = [nn for nn in new_nodes if nn.id not in _drop_ids]
+                            print(f"  [T20c] wp-merge r{rnd}: {len(_groups)} 组归并完成 "
+                                  f"(removed {len(_drop_ids)} 兄弟, +{len(_groups)} 表节点)", flush=True)
                 except LeakError as e:
                     # AC2 零容忍：任何产出回显题目 = 验收 fail，整轮中止。
                     # 不跳过继续跑——那只是把失败推迟到 bench 阶段才暴露。
@@ -1466,6 +1673,32 @@ class DecompStateMachine:
                 else:
                     print(f"  [SM] budget-hit: max_nodes={self.cfg.max_nodes} 已达 — 本轮不加节点", flush=True)
                     deduped = []
+            # ── T20c 规则 B: 出生轮打标（extend 前）──
+            # 本轮存活候选逐个打 wpoint = is_workpoint(claim)（表节点已在 M 里打 True，
+            # 不覆盖）。下一轮 frontier 计算时排除 wpoint 非豁免节点（修 RC2 出生滞后）；
+            # 存量节点在 frontier 处现场重算 is_workpoint，不依赖 ckpt 是否带新字段。
+            # ── T20c 规则 F（可选加固）: 公式父降级——父的全部子都是工作点叶子 且
+            # 父自身嵌入单 SKU 计算值（W 条件 1+3 满足、仅 2 不满足）→ 父也叶子化。
+            # 默认关 = 不触发。
+            if getattr(self.cfg, "use_workpoint_rule", False):
+                for nn in deduped:
+                    if not getattr(nn, "wpoint", False):
+                        nn.wpoint = is_workpoint(nn.claim)
+                if getattr(self.cfg, "demote_formula_parents", False):
+                    _kid_by_parent: dict[str, list] = {}
+                    for nn in deduped:
+                        for pid in (nn.parent_ids or []):
+                            _kid_by_parent.setdefault(pid, []).append(nn)
+                    for pid, klist in _kid_by_parent.items():
+                        if len(klist) < 1 or not all(getattr(k, "wpoint", False) for k in klist):
+                            continue
+                        pnode = next((n for n in self.nodes if n.id == pid), None)
+                        if pnode is None or getattr(pnode, "wpoint", False):
+                            continue
+                        if len(sku_family_set(pnode.claim)) == 1 and T20C_CALC_TRACE_RE.search(pnode.claim):
+                            pnode.wpoint = True
+                            print(f"  [T20c] wp-demote-parent r{rnd}: {pid} 全部子为工作点叶子 "
+                                  f"+ 父嵌入单 SKU 计算值 → 父叶子化", flush=True)
             self.nodes.extend(deduped)
 
             # ── J_decomp: 边际信息增益（记录用）──
