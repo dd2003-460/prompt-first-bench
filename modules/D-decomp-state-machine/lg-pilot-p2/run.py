@@ -8,6 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, "ckpt.sqlite")
 RESULT = os.path.join(HERE, "result.json")
 GOAL01 = "设计一个本地文献调研流程"
+GOAL02 = "调研 GPU kernel 性能与成本的关键指标"
 GOAL03 = "基于已核验证据制定行动计划"
 EVIDENCE = "§1 本地 repo 有 IDEA-INDEX 33 条; §2 8787 是本地 proxy; §3 phase2 四场景全 PASS"
 GOAL_HW = "调研性价比最高的本地部署qwen3.8-27b的硬件系统(预算维度: 整机价格/功耗/噪音, 并发>=6, 24h稳定)"
@@ -31,6 +32,15 @@ SCENARIOS = {
                  art="output/01-decomposition-c-cycle.md", ids=["f1","f2","f3","f4"]),
     "01-D": dict(mod="graph01", goal=GOAL01, env={"FORCE_FIXED":"1","FIXED_FACTORS":FF,"INJECT_BASIS_GAP":"1","ARTIFACT_SLUG":"d-interrupt"},
                  art="output/01-decomposition-d-interrupt.md", ids=["f1","f2","f3","f4"]),
+    # P6a: 02 搜索子图 (plan→search→verify→gate 带环, 真 rg 检索 fixtures/)
+    "02-A": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","ARTIFACT_SLUG":"a-normal"},
+                 art="output/02-search-a-normal.md", ids=["g1","g2","g3"]),
+    "02-B": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","ARTIFACT_SLUG":"b-crash","NODE_SLEEP":"2.0"},
+                 art="output/02-search-b-crash.md", ids=["g1","g2","g3"]),
+    "02-C": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","INJECT_PENDING":"1","ARTIFACT_SLUG":"c-cycle"},
+                 art="output/02-search-c-cycle.md", ids=["g1","g2","g3"]),
+    "02-D": dict(mod="graph02", goal=GOAL02, env={"FORCE_FIXED":"1","INJECT_EXTERNAL":"1","ARTIFACT_SLUG":"d-interrupt"},
+                 art="output/02-search-d-interrupt.md", ids=["g1","g2","g3"]),
     "03-A": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"a-normal"},
                  art="output/03-actions-a-normal.md", ids=["s1","s2","s3","s4"]),
     "03-B": dict(mod="graph03", goal=GOAL03, env={"FORCE_FIXED":"1","FIXED_STEPS":FS,"ARTIFACT_SLUG":"b-crash","NODE_SLEEP":"2.0"},
