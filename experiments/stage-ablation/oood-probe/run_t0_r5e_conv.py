@@ -21,7 +21,7 @@ q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
 assert "【前提审计】" not in q
 cfg = ObjectiveConfig(max_nodes=40, max_depth=4, contradiction_rework=True)
 assert cfg.contradiction_rework is True, "flag must be ON"
-qid = "oood-s4-t0-r5e-conv-sm-r1"
+qid = "oood-s4-t0-r5e-conv-sm-r2"
 print(f"[r5e-conv] start {time.strftime('%H:%M:%S')} qid={qid} flag={cfg.contradiction_rework}", flush=True)
 sm = DecompStateMachine(q, qid=qid, cfg=cfg)
 t0 = time.time()
@@ -37,7 +37,7 @@ out = {"qid": qid, "arm": "sm_t0_r5e_conv", "audit_source": None,
                   "evidence": n.evidence}
                  for n in res.nodes],
        "rounds_log": res.rounds_log[-20:]}
-out_fp = f"{AB}/oood-probe/sm-t0-r5e-conv-r1.json"
+out_fp = f"{AB}/oood-probe/sm-t0-r5e-conv-r2.json"
 json.dump(out, open(out_fp, "w"), ensure_ascii=False, indent=1)
 print(f"[r5e-conv] done: {out['n_nodes']} nodes (r5e +{n_r5e}), {out['wall_sec']}s, state={out['final_state']} → {out_fp} {time.strftime('%H:%M:%S')}", flush=True)
 print("[r5e-conv-all-done]", flush=True)

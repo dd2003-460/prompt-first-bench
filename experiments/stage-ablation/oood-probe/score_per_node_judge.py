@@ -131,6 +131,10 @@ def parse_verdict(text):
 def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
+    # 2026-12-03 测量效度修复: r1/r2 跨轮判分 gold 集合 37→44 漂移且无迹可查
+    # (判分输出不记录所用尺子)。落盘 gold 路径+sha256+节点数, 跨 run 比较前先对指纹。
+    import hashlib
+    _gh = hashlib.sha256(open(gold_md, "rb").read()).hexdigest()[:16]
     model = render_model_nodes(d)
     n_model = d.get('n_nodes', len(d.get('nodes', [])) or 1)
     print(f"[pernode] run={os.path.basename(run_fp)} n_gold={len(gold_nodes)} "
@@ -162,6 +166,7 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
         "judge": MODEL, "mode": "per-node-independent", "temperature": 0,
         "n_gold": len(gold_nodes), "n_hit": n_hit,
         "coverage": round(n_hit / len(gold_nodes), 4),
+        "gold_fingerprint": {"path": gold_md, "sha256_16": _gh, "n_parsed": len(gold_nodes)},
         "verdicts": results,
         "judge_wall_sec": round(time.time() - t0, 1),
         "judged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),

@@ -916,6 +916,12 @@ class DecompStateMachine:
                 claim = str(s.get("claim", "")).strip()
                 if not claim:
                     continue
+                role = str(s.get("role", "")).strip()
+                # T19 (2026-12-03): role 是新增字段（prompts.py schema 加字段非改字段）。
+                # 此处白名单解析原本会丢 role；judge 只渲染 claim/evidence，
+                # 故把机制角色并入 claim（无 role 时保持原样, 向后兼容）。
+                if role:
+                    claim = f"{claim} — 机制角色: {role}"
                 seq += 1
                 while f"{p.id}.{seq}" in existing_ids:
                     seq += 1
