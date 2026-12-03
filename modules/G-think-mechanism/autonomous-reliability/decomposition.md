@@ -95,7 +95,7 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T12 经验固化前门控（**RSI 新增维度**：记忆/skill/rules 入库前过机械检查——来源可追溯+无红线内容+与现有规则不矛盾。论文证据：污染固化成技能后删原始经验也清不掉，本系统持久载体目前无门控） | 无 | 待入库的 memory/skill/rules 变更 | 门控检查脚本 | [候选·中优] | sub-27b |
 | T13 G08 cheap_probe：miss 分层分析（3 run × 37 gold，每 miss 标深度阶梯位置+最近节点深度差；判决=miss 是否按阶梯分层→若是则"每层覆盖"计数可替代 per-node，免范式重设计） | G08 | 3 run json(sm-t0-bare-r1/sm-t0-r5e-r1/sm-t0-r5e-prod-seeded-r1) + gold-tree.md(37) + 3 goldcov 判定 | g08-miss-stratification.md(表+统计+判决) | ✅ 12-03（判决=(iii)混合方案：L1/L2 per-node + L3/L4 阶梯计数筛查+高分复核；Lead 已 spot-check 两承重数字：三臂共同缺口 0 命中✓、prod L1 miss=N-2/N-3✓） | sub-27b |
 | T14 gate 判决覆盖记录（R5E gate pass=false 经 delta 盲审判定=同族 judge 措辞方差伪影，生产臂过主判据 5/5；判决覆盖落盘，gate 脚本不改） | delta 审计 | r5e-gate-delta-audit.md + r5e-gate-step3-score.json | gate-verdict-override.md | ✅ 12-03（gate-verdict-override.md 落盘，已 commit） | 判断-Lead |
-| T15 OOD 题目级归档（D 12-03 指令：留 T0 主线，其余题+数据移 archive/<题>/，INDEX 写硬约束防再乱） | 无 | oood-probe/ 全目录 | archive/ + INDEX.md(规则节) | [进行中·sub] | sub-27b |
+| T15 OOD 题目级归档（D 12-03 指令：留 T0 主线，其余题+数据移 archive/<题>/，INDEX 写硬约束防再乱） | 无 | oood-probe/ 全目录 | archive/ + INDEX.md(规则节) | ✅ 12-03（279 文件 git mv 入 archive/{q2,d4,audit,q17,cyclone,misc}；Lead 核验: R 条目 0 条涉 t0 + 全树 sm-t0 55=55 守恒 + INDEX 规则节含只读/禁新题/新 run 仅 T0 线；未分类 1 文件 S0-Q1-r1-pernode-v2.json 留原地待核） | sub-27b |
 
 **外部交叉验证（2026-12-02 ChatGPT，conf 0.85 本地操作史印证）**：五平面架构（Goal Integrity/Execution Control/Verification&Drift/Durable State/Resource&Safety）；候选 T9 压缩审计、T10 分层预算熔断、T11 事件溯源对账（高收益高成本，先观察）。全文 `external-crossval-agent-reliability-20261202.md`。
 
