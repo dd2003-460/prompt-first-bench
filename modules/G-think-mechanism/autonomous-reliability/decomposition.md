@@ -93,7 +93,7 @@ v1 误诊（D 指出）：①"可靠性回路建模"是框架不是子项，与�
 | T8 幂等键（派发前查重 Hash(run_id,task_id,action_id)，防重复派发事故复发） | 无 | 派发台账 | 查重脚本+回执 | 4de726ac6 ✅（12-03: dispatch_dedupe.py selftest 三断言过，Lead 独立重跑核验 PASS；台账迁移=后续步骤） | sub-27b |
 | P5a LG 状态视图（lg-status.json 确定性写入：当前阶段/节点/缺口计数/rework 计数/最近5条 trace/summary 人话行模板拼+stage-gate bridge 降级为事件日志不真调 stage_advance） | 无 | lg-migration-roadmap.md §3 + lg-pilot-p3/{run,graph025,graph045}.py | lg_status.py + 接线 + 回执 | [待] 12-03 D 指令"把基础设施搞好再说"后排入 | sub-27b |
 | P5b LG 全管线串联（01→02→02.5→03→04→04.5 六阶段子图接链，02 搜索子图接入；四场景回归：正常/崩溃续跑/环转/中断） | P5a | lg-pilot-p2/p3 既有子图 + roadmap §2 | 串联 runner + 回执 | [待] | sub-27b |
-| P5c arena 交叉接线（04.5 关键判决 interrupt 停点 → arena 半手动 SOP，不自动化） | P5b | graph045 interrupt 场景 + arena-outsource skill | SOP 文档+回执 | [待·降级] | 判断-Lead |
+| P5c arena 交叉接线（04.5 关键判决 interrupt 停点 → arena 半手动 SOP，不自动化） | P5b | graph045 interrupt 场景 + arena-outsource skill | SOP 文档+回执 | 542dfb0e9 ✅（12-03: arena-cross-sop-20261203.md 落盘；触发条件表=Lead 判断待 D 知悉；SOP 本体不依赖 P5b，提前交付） | 判断-Lead |
 | T11 事件溯源对账（**RSI 修正**：schema 必含三要素——版本依赖图(修改A依赖B)+执行回放入口+独立审计点(军师可审计)；朴素事件日志只有 provenance，缺依赖和回放无法跨代排查） | 无 | 派发台账+commit 历史 | 对账 schema+脚本 | [候选] | sub-27b |
 | T12 经验固化前门控（**RSI 新增维度**：记忆/skill/rules 入库前过机械检查——来源可追溯+无红线内容+与现有规则不矛盾。论文证据：污染固化成技能后删原始经验也清不掉，本系统持久载体目前无门控） | 无 | 待入库的 memory/skill/rules 变更 | 门控检查脚本 | [候选·中优] | sub-27b |
 | T13 G08 cheap_probe：miss 分层分析（3 run × 37 gold，每 miss 标深度阶梯位置+最近节点深度差；判决=miss 是否按阶梯分层→若是则"每层覆盖"计数可替代 per-node，免范式重设计） | G08 | 3 run json(sm-t0-bare-r1/sm-t0-r5e-r1/sm-t0-r5e-prod-seeded-r1) + gold-tree.md(37) + 3 goldcov 判定 | g08-miss-stratification.md(表+统计+判决) | ✅ 12-03（判决=(iii)混合方案：L1/L2 per-node + L3/L4 阶梯计数筛查+高分复核；Lead 已 spot-check 两承重数字：三臂共同缺口 0 命中✓、prod L1 miss=N-2/N-3✓） | sub-27b |
