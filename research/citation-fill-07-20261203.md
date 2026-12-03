@@ -33,3 +33,21 @@
 - 6 篇按上表标题去 arXiv 搜 → 落 arXiv ID + 全作者 + 确切年份 → 回填 refs.bib（把 TODO key 换成正式 key，去掉 07 节对应行内注释）。
 - 顺带补 panickssery2024 全名 + autoresearch2026 作者。
 - 注意：lit-survey/ 全局目录本机不存在（仅 pfb/modules/B-pipeline-ablation/archive/legacy-lit-survey），本次未从中取到元数据。
+
+## 收口（2026-12-03 下午 · Lead 直查 arXiv API，免登录态）
+**12/12 全部解析并回填 refs.bib**（commit 81127c93b）——arXiv export API 是公开端点，不需要 ego-browser 登录态，sub 当时被 local-only 任务书限制才没外查。
+| key | arXiv ID | 标题核验 |
+|---|---|---|
+| mitigatingbias2024 | 2409.16788v1 (2024-09-25) | 标题逐字匹配 |
+| twoways2026 | 2605.09227v1 (2026-05-09) | 标题逐字匹配（全标题更长：+Hierarchical Bayesian Calibration and Neural-ODE Score Transport） |
+| virdire2026 | 2611.00491v1 (2026-10-31) | 标题逐字匹配（全标题：+Reliable ... Aggregation） |
+| playfavorites2025 | 2508.06709v1 (2025-08-08) | 标题逐字匹配（全标题：+A Statistical Method to Measure Self-Bias in LLM-as-a-Judge） |
+| breakingmirror2025 | 2509.03647v3 (2025-09-03) | 标题逐字匹配（全标题：+Activation-Based Mitigation of Self-Preference in LLM Evaluators） |
+| minipsych2026 | 2611.30365v2 (2026-11-23) | 标题逐字匹配（全标题：+Evaluating Human-Like Behavior ... Psychological Environments） |
+| panickssery2024 | 2404.13076v1 | 全名补齐：Arjun Panickssery, Samuel R. Bowman, Shi Feng |
+| autoresearch2026 | 2603.24647v5 | 作者补齐：Ferreira/Wobbe/Krishnakumar/Hutter/Zela；全标题 +Hyperparameter Optimization Algorithms? A Study on autoresearch |
+| stackelberg2026 | 2606.23026v1 | 作者补齐：Baoxun Wang（单作者） |
+| lengthbias2024 | 2407.01085v5 | 10 作者全补齐 |
+| odin2024 | 2402.07319v1 | 9 作者全补齐 |
+| lcapcalpeval2024 | 2404.04475v2 | Dubois/Galambosi/Liang/Hashimoto |
+07 节 6 个 TODO key 已换正式 key、UNRESOLVED 注释已删；编译 0 error 无 undefined citation，13 页（references 补全后 +1 页）。**遗留清零**：refs.bib 无 verify 未核验条目。
