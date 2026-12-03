@@ -74,4 +74,4 @@ lg-infra-complete
 ## [待核验]
 
 - [待核验] P6a sub 回来后：graph02.py 的 search 节点是否真 rg（非 mock）？4 场景是否全 PASS？——Lead 复跑验证。
-- [待核验] P7 回退边的 LangGraph 实现方式：pipeline.py 层加条件边 vs 04.5 图内 interrupt→重入 03？——P6b 收口后设计时定（roadmap §2 给了方向但未实现）。
+- ~~[待核验] P7 回退边的 LangGraph 实现方式~~ → 已定案（12-03 地基复核一手事实）：pipeline.py 单遍 for 循环（126 行）需转 while 手动管 index；回退目标按断点类型映射（missing_source→02 / missing_verification→03），不硬编码；MAX_ROLLBACKS=2 计数随 ps 落盘。设计已写入 p7-task-spec-20261203.md。
