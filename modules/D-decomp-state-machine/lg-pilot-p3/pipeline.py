@@ -1,8 +1,9 @@
-"""P5b: 全管线串联 01 -> 02.5 -> 03 -> 04.5 (02/04 留在图外, 按 roadmap 不进链)。
+"""P6b: 全管线串联 01 -> 02 -> 02.5 -> 03 -> 04.5 (P6a 02 搜索子图接入, 04 留图外)。
 用法: python3 pipeline.py PIPE-A|PIPE-D [--resume]
 - 单一状态文件: GOAL=pipeline-test, ARTIFACT_SLUG=pipe -> output/lg-status-pipe.json
-  (02.5/04.5 图内 _sw() 自动写; 01/03 由本文件在每阶段前后补写)
-- 阶段桥接: 3 个确定性映射函数(顶部), 不经 LLM
+  (02/02.5/04.5 图内 _sw() 自动写; 01/03 由本文件在每阶段前后补写)
+- 阶段桥接: 4 个确定性映射函数(顶部), 不经 LLM; 02 检索产物(gaps+sources)
+  经 bridge_02_to_025 成为 02.5 的证据输入(替换原图外固定桥接 bridge_01_to_025)
 - FORCE_FIXED: 4 组固定 payload 在下方常量, 全链不调 LLM
 - resume 语义: output/pipeline-state-pipe.json 记 {stage_index, completed, ctx}
   (ctx = 已完成阶段的桥接中间产物, 跨进程恢复时不重跑 01/02.5 图)。
@@ -16,7 +17,7 @@
 import json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lg-pilot-p2"))
-import graph01, graph025, graph03, graph045
+import graph01, graph02, graph025, graph03, graph045
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.types import Command
 from lg_status import StatusWriter
@@ -35,10 +36,16 @@ FF = ("f1\t目标分析\t\t理解问题域与成功标准;"
       "f2\t信息来源\t本地repo,文献索引\t;"
       "f3\t检索流程\t\t查询设计与去重;"
       "f4\t质量核验\t\t来源独立性与引用有效性")
-FC = ("c1\tok\t三臂覆盖率来源独立且一致;"
-      "c2\tok\t长度伪影两来源交叉确认;"
-      "c3\tok\t可发表 claim 由两报告共同支撑;"
-      "c4\tok\t引用有效性核验通过")
+FC_BASE = ("c1\tok\t三臂覆盖率来源独立且一致;"
+           "c2\tok\t长度伪影两来源交叉确认;"
+           "c3\tok\t可发表 claim 由两报告共同支撑;"
+           "c4\tok\t引用有效性核验通过")
+# P6b: 02 入链后 02.5 证据标记来自 02 检索产物(g1..g3), FIXED_CLAIMS 必须由
+# 02 桥接 claims 确定性派生(id 与证据标记一致, 状态沿用 02.5 解析器契约
+# ok/single-source/phenomenological), 不再用图外固定 c1..c4。
+def _fc_from_claims(claims):
+    return ";".join("%s\t%s\t%s" % (c["id"], c["status"], c.get("explanation", "") or "02 检索产物桥接")
+                    for c in claims) or FC_BASE
 FS = ("s1\t收集本地素材\t\t素材清单\t数量与来源标注\tagent;"
       "s2\t整理证据\ts1\t证据表\t每条证据有来源\tagent;"
       "s3\t撰写结论\ts2\t结论稿\t结论全部有引用\tagent;"
@@ -48,19 +55,46 @@ FK = ("k1\t预算买体量不买质量\ts1,s2\tcoverage 轴不可测需声明;"
       "k3\t三臂规格密度高\ts1,s2\t同族判官注记")
 
 # ---- 阶段桥接 (确定性, 不经 LLM; 映射依据各图实际 schema) ----
-def bridge_01_to_025(factors):
-    """01 factors -> 02.5 (evidence 文本 + claims)。
-    factor 无 evidence/claim 字段(实际 schema: id/name/status/sub/note):
-    name -> claim.text, sub -> sources(单源/双源), note 并入 text;
-    evidence 拼 ## [cid] 段, 供 02.5 _claim_markers 正则提取合法 id。"""
-    lines, claims = [], []
-    for f in factors:
-        cid = "c" + f["id"][1:]
-        src = ", ".join(f.get("sub", [])) or "(未标注来源)"
-        claims.append({"id": cid, "text": "%s: %s" % (f["name"], f.get("note", "")),
-                       "sources": [src], "status": "ok"})
-        lines.append("## [%s]\n- claim: %s\n- sources: %s\n" % (cid, claims[-1]["text"], src))
-    return "\n".join(lines), claims
+def bridge_01_to_02(factors):
+    """01 factors -> 02 gaps (graph02 plan 输入; FORCE_FIXED 下 plan 用内部
+    FIXED_GAPS, 此产物作上下文留痕)。factor 实际 schema: id/name/status/sub/note:
+    name -> gap.text, sub(证据来源线索) -> gap.query, kind=local。"""
+    return [{"id": "g%d" % (i + 1), "text": f.get("name", ""),
+             "query": ", ".join(f.get("sub", [])) or f.get("name", ""),
+             "kind": "local", "status": "pending", "sources": []}
+            for i, f in enumerate(factors)]
+
+def bridge_02_to_025(gaps, inject_single_source=False):
+    """02 gaps+sources -> 02.5 (evidence 文本 + claims)。
+    每 gap 一节 ## [gid](与 02 工件同 id, 供 02.5 _claim_markers 提取);
+    sources 数定 status: >=2 源=ok, 1 源=single-source, 0 源=不进 claims 记 gap;
+    0 源且 status==phenomenological(P6a-2 搜索穷尽标记) -> 进 claims 带
+    status=phenomenological(下游契约: 不得当 missing-source 错误处理)。
+    源计数: fixture 命中 + 检索 query 本身(检索产物的一部分, 查询证据链)。
+    inject_single_source: PIPE-D 首轮注入单源 claim 触发 02.5 gate interrupt。"""
+    lines, claims, dropped = [], [], []
+    for g in gaps:
+        srcs = list(g.get("sources", []))
+        q = g.get("query", "")
+        if q and q not in srcs:
+            srcs = ["query: %s" % q] + srcs
+        lines.append("## [%s] %s\n- query: %s\n- sources: %s\n"
+                     % (g["id"], g.get("text", ""), q,
+                        ", ".join(srcs) or "(零命中)"))
+        if len(srcs) >= 2:
+            st = "ok"
+        elif len(srcs) == 1:
+            st = "single-source"
+        elif g.get("status") == "phenomenological":
+            st = "phenomenological"
+        else:
+            dropped.append(g["id"]); continue
+        claims.append({"id": g["id"], "text": g.get("text", ""),
+                       "sources": list(srcs), "status": st})
+    if inject_single_source and claims:
+        # PIPE-D: 注入单源 claim 触发 02.5 gate interrupt(确定性, 首个 claim)
+        claims[0]["status"] = "single-source"
+    return "\n".join(lines), claims, dropped
 
 def bridge_025_to_03(claims):
     """02.5 通过核验的 claims -> 03 evidence 文本 (graph03 入口要求 str)。"""
@@ -80,9 +114,14 @@ STAGES = [
     dict(key="01", mod=graph01, thread="pipe-01", stage="01",
          env={"FIXED_FACTORS": FF},
          inp=lambda ctx: {"goal": GOAL, "trace": [], "reworks": 0, "factors": [], "gaps": []}),
+    dict(key="02", mod=graph02, thread="pipe-02", stage="02",
+         env={"RETRIEVE_OFFLINE": "1"},  # 回归 harness 锁 offline(L0 fixtures)保确定性;
+         # 生产路径(worker 非 FORCE_FIXED)走 retriever 全级别真网络
+         inp=lambda ctx: {"goal": GOAL, "gaps": ctx.get("gaps02", []),
+                          "reworks": 0, "trace": []}),
     dict(key="02.5", mod=graph025, thread="pipe-025", stage="02.5",
-         env={"FIXED_CLAIMS": FC},
-         inp=lambda ctx: {"goal": GOAL, "evidence": ctx["ev025"], "claims": [],
+         env={"FIXED_CLAIMS": None},  # run() 内由 _fc_from_claims(ctx claims) 运行时派生
+         inp=lambda ctx: {"goal": GOAL, "evidence": ctx["ev025"], "claims": ctx.get("claims025", []),
                           "reworks": 0, "trace": []}),
     dict(key="03", mod=graph03, thread="pipe-03", stage="03",
          env={"FIXED_STEPS": FS},
@@ -93,7 +132,8 @@ STAGES = [
          inp=lambda ctx: {"goal": GOAL, "chain": ctx["chain045"], "conclusions": [],
                           "reworks": 0, "trace": []}),
 ]
-BASE_ENV = {"GOAL": GOAL, "ARTIFACT_SLUG": "pipe", "FORCE_FIXED": "1"}
+BASE_ENV = {"GOAL": GOAL, "ARTIFACT_SLUG": "pipe", "FORCE_FIXED": "1",
+            "RETRIEVE_OFFLINE": "1"}  # 02 检索固定 L0 本地 fixtures: 管线确定性, 不依赖网络
 
 def sw():
     return StatusWriter(GOAL, STATUS_PATH)
@@ -126,10 +166,10 @@ def run(scenario, resume):
         for i in range(start_i, len(STAGES)):
             st = STAGES[i]
             env = dict(BASE_ENV); env.update(st["env"])
-            if st["key"] == "02.5" and scenario == "PIPE-D" and not resume:
-                env["INJECT_SINGLE_SOURCE"] = "1"  # arena 外查未完成
+            if st["key"] == "02.5":
+                env["FIXED_CLAIMS"] = _fc_from_claims(ctx.get("claims025", []))
             if st["key"] == "02.5" and scenario == "PIPE-D" and resume and i == start_i:
-                env["RESUME_FIX_SINGLE_SOURCE"] = "1"  # 外查已完成: c2 补第二来源
+                env["RESUME_FIX_SINGLE_SOURCE"] = "1"  # 外查已完成: 首个单源 claim 补第二来源
             os.environ.update(env)
             sw().update(st["stage"], "entry", trace_line="stage_start:%s" % st["key"])
             app = st["mod"].build_graph(ck)
@@ -153,10 +193,15 @@ def run(scenario, resume):
                 print(json.dumps(out, ensure_ascii=False, indent=1))
                 return 0
             if st["key"] == "01":
-                ev025, claims = bridge_01_to_025(vals["factors"])
-                ctx.update(ev025=ev025, claims025=claims)
+                ctx["gaps02"] = bridge_01_to_02(vals["factors"])
                 out["stages"]["01"] = {"n_factors": len(vals["factors"]), "trace": vals["trace"]}
                 n = len(vals["factors"])
+            elif st["key"] == "02":
+                ev025, claims, dropped = bridge_02_to_025(
+                    vals["gaps"], inject_single_source=(scenario == "PIPE-D" and not resume))
+                ctx.update(ev025=ev025, claims025=claims, dropped025=dropped)
+                out["stages"]["02"] = {"n_gaps": len(vals["gaps"]), "trace": vals["trace"]}
+                n = len(vals["gaps"])
             elif st["key"] == "02.5":
                 ctx["ev03"] = bridge_025_to_03(vals["claims"])
                 out["stages"]["02.5"] = {"n_claims": len(vals["claims"]), "trace": vals["trace"]}
@@ -180,7 +225,7 @@ def run(scenario, resume):
             ps["stage_index"], ps["completed"] = i + 1, [s["key"] for s in STAGES[:i + 1]]
             ps["ctx"] = ctx
             save_state(ps)
-    sw().event("done", "PIPE-A|PIPE-D 全链 01->02.5->03->04.5")
+    sw().event("done", "PIPE-A|PIPE-D 全链 01->02->02.5->03->04.5")
     out["state_file"] = {"stage_index": ps["stage_index"], "completed": ps["completed"]}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
