@@ -505,8 +505,22 @@ def main():
         ap.print_help()
         sys.exit(2)
     res = judge_arm(args.tree, args.goldcov)
-    out = args.out or os.path.join(
-        HERE, "mech-judge-" + ("T20d" if "T20d" in args.tree else "OFF") + ".json")
+    # T25 (2026-12-04): 输出文件名从输入树文件名派生（旧逻辑写死 mech-judge-OFF.json，
+    # 跑任意树都覆盖它——T23 重放时真覆盖过 T21 的 OFF 臂结果）。
+    # 派生规则：取树文件名去掉 sm-t0-r5e-conv-nobudget- 前缀与 .json 后缀的 stem；
+    # 无该前缀则退回完整 basename stem。若派生名与既有文件冲突（stem 相同的不同树，
+    # 如 T20d 与 T20d-goldcov），追加 -2/-3 序号，绝不覆盖既有文件。
+    if args.out:
+        out = args.out
+    else:
+        stem = os.path.splitext(os.path.basename(args.tree))[0]
+        prefix = "sm-t0-r5e-conv-nobudget-"
+        derived = stem[len(prefix):] if stem.startswith(prefix) else stem
+        out = os.path.join(HERE, "mech-judge-" + derived + ".json")
+        k = 2
+        while os.path.exists(out):
+            out = os.path.join(HERE, f"mech-judge-{derived}-{k}.json")
+            k += 1
     with open(out, "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=2)
     s = res["summary"]
