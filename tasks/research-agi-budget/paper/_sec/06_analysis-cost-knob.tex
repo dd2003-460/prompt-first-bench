@@ -1,19 +1,165 @@
-% Section 6: Analysis — cost knob meta-claim + recommended operating point (C4)
-% TODO (next task): cross-domain marginal analysis, budget=300 recommendation.
-% Key numbers (e-synth-pareto-synthesis-20261126.md):
-%   per-node marginal gain collapse 300->719 vs 150->300:
+% Section 6: Analysis — budget as a cost knob (claim C4)
+% Numbers transcribed 2026-12-03 from
+% modules/B-pipeline-ablation/reports/t53b/e-synth-pareto-synthesis-20261126.md
+% (three-domain Pareto synthesis; upstream S1 json
+% e-synth-curves-20261126.json; all offline, zero new LLM calls):
+%   per-node marginal total gain, 150->300 segment vs 300->719 segment:
 %     GPU 0.00052 -> 0.000153 (3.4x); Q6 0.000145 -> 0.000043 (3.4x);
 %     Q7 0.000479 -> 0.000236 (2.0x)
-%   GPU cov saturates at 300 (0.358 vs 0.352 at 719)
-%   Q7 300->719 cov Delta +0.0641, CI [-0.0681, +0.1963] includes 0 (n=3)
-%   recommended operating point: budget=300 (conf 0.6 in source doc)
-%   budget param is a LOWER bound on realized nodes (soft cap), not a cap
-%   OOD corollary (oood-column-status.md K4b): domain-flavored config net
-%     negative (S0_hw 0/37, S1_hw 2/37, Delta +5.4pp); kernel general
-%   granularity probe: numunit density 13.2/11.2/5.2 per 1k chars (S0/S1/B);
-%     source attribution near-zero (0.74/0.38/0.43 per 1k) = real systematic gap
+%   GPU cov 0.358 (300, pooled n=8) vs 0.352 (719, n=3), Delta = -0.006
+%   Q7 cov 300->719 Delta = +0.0641, CI [-0.0681, +0.1963] (includes 0);
+%   Q7 total 300->719 CI [-0.103, +0.300] (includes 0)
+%   recommended operating point budget = 300 (conf 0.6 in source doc)
+%   instrument: judge_v1, node-level bge-m3 cosine >= 0.70 against domain
+%   gold (GPU 36 units, Q6 46 units); total = 0.5*struct + 0.5*cov
+%   soft cap: GPU 300 tier realized 271-462 nodes; Q7 719 rep3 = 604
+%   postscript (11-29, after 4f62e35dc): budget=300 demoted from quality
+%   inflection to cost-efficiency inflection; length-immune cond_depth
+%   zero trend (Spearman 0.271); K7 final-answer-level cov shape
+%   non-monotonic (instrument-dependent)
+%   OOD corollary (K4b verdict): S0_hw 0/37, S1_hw 2/37, Delta +5.4pp
+%   (single domain, n=1 replicate; see sec:limitations)
 
-\section{Analysis: Budget as a Cost Knob}
+\section{Analysis: Budget Is a Cost Knob}
 \label{sec:analysis}
 
-\todo{marginal analysis, operating point, OOD corollary}
+Sections \ref{sec:exp1}--\ref{sec:exp3} establish the finding on one
+question with one instrument family.
+This section asks whether the same structure appears when the instrument
+and the question change, and converts the finding into a design
+recommendation.
+
+\subsection{Cross-domain marginal collapse}
+
+We repeat the budget sweep across three problem domains---the primary
+question Q9 (GPU hardware cost) plus two further questions (Q6, Q7)---
+under the same model and harness but with a
+different scoring instrument: a node-level semantic matcher
+(\texttt{judge\_v1}) that scores each decomposition node against the
+domain gold units (bge-m3 cosine $\geq 0.70$; 36 gold units for GPU, 46
+for Q6), with a composite score
+$\text{total} = 0.5\cdot\text{struct} + 0.5\cdot\text{cov}$.
+Node-level scoring is structurally less exposed to the whole-report
+length confound of \S\ref{sec:exp2} (each node is matched in isolation),
+though it still measures \emph{mention}, not derivation.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Per-node marginal gain of the composite score, by domain and
+budget segment (source:
+\texttt{e-synth-pareto-synthesis-20261126.md}).
+Replicates per tier: GPU pooled $n=3/8/8/8/3$, Q6 $n=3$, Q7 $n=3$.
+The 300$\to$719 segment spans 419 budget nodes.}
+\label{tab:marginal}
+\begin{tabular}{lccc}
+\toprule
+domain & per-node gain & per-node gain & collapse \\
+       & (150$\to$300) & (300$\to$719) & (300$\to$719 vs 150$\to$300) \\
+\midrule
+GPU & 0.00052 & 0.000153 & 3.4$\times$ \\
+Q6  & 0.000145 & 0.000043 & 3.4$\times$ \\
+Q7  & 0.000479 & 0.000236 & 2.0$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:marginal} reports the per-node marginal gain of the
+composite score on the two budget segments bracketing the 300-node
+tier.
+All three domains show the same shape: the marginal gain per node
+collapses by a factor of 2.0--3.4 once the budget passes 300 nodes.
+On the coverage component specifically, the GPU domain saturates at the
+300-node tier (cov 0.358 at 300, $n=8$, versus 0.352 at 719, $n=3$;
+$\Delta = -0.006$), while in Q7---the only domain with computable
+intervals---the 300$\to$719 coverage increment ($+0.0641$, CI
+$[-0.0681, +0.1963]$) and the composite increment (CI $[-0.103, +0.300]$)
+both include zero at $n=3$.
+Two caveats temper the reading.
+First, the budget is a soft lower bound on realized nodes: the GPU
+300-node tier realized 271--462 nodes and the Q7 719-node replicate 3
+realized only 604, so cross-domain comparisons align on the budget
+parameter, not on exact compute.
+Second, the GPU 719-node composite is partly driven by a mechanical
+depth step (the structure term hitting its maximum-depth cap), which if
+anything understates the cost of the extra nodes.
+The collapse is therefore a mechanical fact about diminishing returns,
+independent of any \emph{quality} interpretation of the coverage term.
+
+\subsection{Operating point: budget $= 300$ as a cost-efficiency knee}
+
+The cross-domain pattern supports a single operating-point
+recommendation: \textbf{budget $= 300$} (confidence 0.6, as recorded in
+the source analysis).
+The 300-node tier is the common knee of all three domains---GPU
+coverage saturates there, and Q6/Q7 per-node marginal gains collapse by
+2.0--3.4$\times$ beyond it---and it is the only tier with independent
+reproduction evidence in the cross-domain data (a cache-isolated rerun
+of Q6 at 300 reproduces the score to $\Delta = +0.0036$; the GPU
+300-node tier carries the largest sample, pooled $n=8$).
+Importantly, after the truncation control of \S\ref{sec:exp2}, this
+point is a \emph{cost-efficiency} knee, not a quality knee: past 300
+nodes the extra compute buys non-significant increments of coverage
+(saturating in the GPU domain, CI including zero in Q7) and no
+measurable increment of verifiable concreteness.
+The budget saved by stopping at 300 is better spent on breadth (more
+questions, more independent verification passes) than on the depth of a
+single run.
+
+\subsection{The coverage axis is entangled with length: the honest core}
+
+The most consequential finding of this paper is not that the quality
+axis is flat---it is that the apparently supportive coverage axis is
+itself not clean evidence.
+Recall the budget scan (\S\ref{sec:exp1}): mean coverage moves
+0.381 / 0.381 / 0.540 / 0.667 across 50/100/150/300 nodes---upward but
+non-monotonic---while mean report length moves 6.6k / 17.9k / 22.7k /
+49.7k characters in lockstep.
+The truncation control (\S\ref{sec:exp2}) then shows that removing only
+text from the 300-node report cuts the same-family judge's coverage by
+0.19 points (0.6667 $\to$ 0.4762)---more than the entire
+50$\to$150-node budget effect (0.159) and roughly two-thirds of the
+whole 50$\to$300-node mean rise (0.286)---and the truncated 300-node
+text scores \emph{exactly} at the 50-node replicate-1 value (0.4762).
+Length-adjusted, a 300-node run's coverage is indistinguishable from a
+50-node run's.
+
+The implication is uncomfortable, and we state it plainly:
+\emph{``budget buys coverage'' is itself not a clean, independent piece
+of evidence in this harness.}
+Part or all of the coverage trend may be length-mediated through the
+same-family judge, in which case the budget's true volume effect is
+smaller than the coverage column of
+Table~\ref{tab:budget-scan} suggests.
+The coverage axis is best read as an \emph{upper bound} on what budget
+buys in breadth.
+Two further observations reinforce the point.
+First, the quality-axis null is instrument-independent: the
+length-immune conditional depth shows no budget trend (Spearman
+$\rho = 0.271$ across the budget scan), and the leaf-by-leaf $n_2$ axis
+shows no upward trend across tiers (\S\ref{sec:exp1}).
+Second, coverage measurements in this domain are instrument-dependent:
+a final-answer-level judge applied to the same GPU runs produces a
+non-monotonic coverage curve (peaking at 150 nodes and declining
+thereafter, 0.222 at 150, 0.111 at 300, 0.089 at 719), the opposite
+shape of the node-level curve that rises to saturation at 300.
+Within a fixed instrument, relative coverage trends are defensible;
+across instruments they are not.
+The robust, instrument-surviving claims of this paper are therefore:
+(i) the quality axis (verifiable concreteness) does not rise with
+budget in any measurable way, and (ii) the budget's volume effect is
+bounded above by the length-confounded coverage trend---not that the
+coverage trend is a clean measurement of volume.
+
+\subsection{Corollary: other intervention axes do not buy quality either}
+
+The cost-knob logic is not specific to the budget dial.
+In an out-of-domain probe battery (37 probes, single domain,
+$n=1$ replicate---see \S\ref{sec:limitations}), a domain-flavored
+prompt configuration scored 0/37 while a stripped kernel scored 2/37
+($+5.4$ percentage points): the net value of the configuration layer
+is negative, and the kernel itself generalizes.
+Neither more budget nor a fancier configuration buys verifiable quality
+in this harness; the lever that does buy verifiable quality is external
+verification of node-specific claims, which is exactly what the frozen
+benchmark is designed to support.
