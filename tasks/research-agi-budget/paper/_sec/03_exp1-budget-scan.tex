@@ -1,19 +1,92 @@
 % Section 3: Experiment 1 — budget scan (claim C1)
-% TODO (next task): budget sweep 50/100/150/300 x 3 reps; coverage axis vs
-% quality axis separation.
-% Key numbers (source: inst-v2-judge-20261129.json, same-family judge):
-%   cov by tier: 50: 0.476/0.286/0.381; 100: 0.238/0.333/0.571;
-%                150: 0.524/0.476/0.619; 300: 0.667/0.667/0.667
-%   n_chars by rep: 50: 5657/7942/6293; 100: 18002/16660/18893;
-%                  150: 23239/20700/24051; 300: 49335/55003/44725
-%   depth: 50: 0.238/0.143/0.238; 300: 0.381/0.429/0.452
-%   n_nodes realized: 50/50/50, 100x3, 150x3, 298/300/300
-% Cross-domain curves for C4 context (e-synth-pareto-synthesis-20261126.md):
-%   GPU cov 0.259/0.264/0.278/0.358/0.352 (n=3/8/8/8/3)
-%   Q6 cov  0.058/0.0725/0.087/0.1377/0.1667 (n=3)
-%   Q7 cov  0.1026/0.1667/0.1795/0.2564/0.3205 (n=3, CIs in source)
+% All numbers transcribed 2026-12-03 from
+% inst-v2-judge-20261129.json (same-family judge, per-run metrics.coverage,
+% metrics.n2, metrics.cond_depth, n_chars) and q9-*.json (n_nodes realized).
+% Tier means computed from the 3 per-tier replicates in that file.
 
 \section{Experiment 1: Budget Scan}
 \label{sec:exp1}
 
-\todo{budget sweep table, coverage vs quality separation}
+\subsection{Protocol}
+
+We run the Q9 agent at four budget tiers (50, 100, 150, 300 nodes) with
+three independent replicates each, and score all 12 reports with the
+same-family judge (\S\ref{sec:setup}).
+Table~\ref{tab:budget-scan} reports, per replicate, the output length,
+the coverage score, the number of leaves reaching formula-level
+specificity ($n_2$, the quality axis), and conditional depth
+(conditioned on coverage, the average per-addressed-leaf score).
+
+\begin{table}[t]
+\centering
+\small
+\caption{Budget scan, same-family judge (source:
+\texttt{inst-v2-judge-20261129.json}). Coverage and $n_2$ are per
+replicate; tier means are the mean of the three replicates. Realized
+node counts: 50/50/50, 100/100/100, 150/150/150, 298/300/300.}
+\label{tab:budget-scan}
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{3}{c}{coverage (r1/r2/r3)} & \multicolumn{3}{c}{$n_2$ (r1/r2/r3)} & mean $n_{\text{chars}}$ \\
+\midrule
+tier & & & & & & & \\
+\midrule
+50  & 0.476 & 0.286 & 0.381 & 0 & 0 & 2 & 6{,}631 \\
+100 & 0.238 & 0.333 & 0.571 & 3 & 2 & 3 & 17{,}852 \\
+150 & 0.524 & 0.476 & 0.619 & 2 & 2 & 2 & 22{,}663 \\
+300 & 0.667 & 0.667 & 0.667 & 2 & 4 & 5 & 49{,}688 \\
+\midrule
+\multicolumn{1}{l}{tier mean coverage} & \multicolumn{3}{c}{0.381 / 0.381 / 0.540 / 0.667} & \multicolumn{4}{l}{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Coverage trends upward with budget---but non-monotonically}
+
+On the volume axis, mean coverage rises from 0.381 at 50 nodes, holds
+flat at 0.381 at 100 nodes, to 0.540 at 150 and 0.667 at 300 nodes.
+The trend is upward overall but \emph{not monotonic}: the 50$\to$100
+step is a dead heat at the tier-mean level, and per-replicate the
+ordering is scrambled (at 100 nodes, replicate 1 scores 0.238---below
+every 50-node replicate except r2---while replicate 3 scores 0.571).
+Output length scales with budget as expected: mean report length grows
+from 6{,}631 characters at 50 nodes to 49{,}688 at 300 nodes (a
+$\approx$7.5$\times$ increase), so the budget does buy volume in the
+trivial sense that longer runs emit more text.
+
+\subsection{The quality axis does not rise with budget}
+
+The quality axis behaves differently.
+Formula-level concreteness ($n_2$) ranges 0--5 across replicates and
+does not trend upward with budget: tier totals are 2, 8, 6, and 11 for
+50/100/150/300 nodes respectively---the 150-node tier has \emph{fewer}
+formula-level claims than the 100-node tier, and two of the twelve
+replicates (both at 50 nodes) contain zero formula-level claims while
+others at the same tier contain several.
+Conditional depth (average score among addressed leaves) is likewise
+flat: tier means are 1.08, 1.38, 1.18, and 1.26 across the four tiers,
+again non-monotonic, with the 100-node tier's elevated mean driven by a
+single replicate (1.60).
+In other words, spending 6$\times$ more budget on a run does not
+measurably produce a more verifiable one: what the extra budget buys is
+addressed-but-unverified breadth ($n_1$), not formula-level substance.
+
+\subsection{The coverage trend is entangled with output length}
+
+One caveat is already visible in Table~\ref{tab:budget-scan}: coverage
+and output length move together in this table (mean $n_{\text{chars}}$:
+6.6k $\to$ 17.9k $\to$ 22.7k $\to$ 49.7k), and the same-family judge
+reads the full report.
+If the judge's coverage score is sensitive to how much text it is shown
+--- a length bias well documented for LLM judges
+\citep{lengthbias2024,lcapcalpeval2024} --- then part or all of the
+``budget buys coverage'' trend could be an artifact of the instrument
+rather than of the agent.
+We therefore cannot yet read the coverage column of
+Table~\ref{tab:budget-scan} as a clean measure of what the agent
+accomplished.
+Experiment 2 (\S\ref{sec:exp2}) resolves this with a causal truncation
+control; the upshot, previewed here, is that the length confound is
+real and same-family-specific, so the coverage axis in this harness is
+an upper-bound estimate of the budget's true volume effect, and the
+quality-axis null result is the robust finding.

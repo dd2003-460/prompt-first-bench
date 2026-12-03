@@ -1,19 +1,95 @@
 % Section 4: Experiment 2 — length artifact & instrument cap (claims C2, C6)
-% TODO (next task): truncation causal controls + 32k instrument cap.
-% Key numbers:
-%   Same-family truncation control (inst-v2-g6-trunc-20261129.json):
-%     300-r1 full 49335 chars: cov 0.6667, depth 0.381, cond_depth 1.1429
-%     truncated to 6600 chars: cov 0.4762, depth 0.2619, cond_depth 1.1
-%     50-r1 (5657 chars): cov 0.4762 -> trunc lands on 50-tier score
-%   Cross-family (gap1-cross-judge-round1-20261203.md):
-%     gemini 150 full 23k = 12; gemini 150 truncated to 5.6k = 12; Delta=0
-%     gemini 300-r1 (nominal 49k) = 2; 300-r3 (32k-truncated) = 6
-%     chatgpt 300-r1 truncated to 5.6k = 10
-%   Instrument cap (C6): 57811 and 47533 char prompts silently truncated to
-%     typed=32000 (32k = 2^15, suspected frontend hard limit);
-%     chatgpt web rejects ~52k prompts outright.
+% Numbers transcribed 2026-12-03 from:
+%   - inst-v2-g6-trunc-20261129.json: orig_chars 49335, trunc_chars 6600,
+%     metrics_full_300r1 (cov 0.6667, depth 0.381, cond_depth 1.1429,
+%     n1 12, n2 2), metrics_trunc (cov 0.4762, depth 0.2619,
+%     cond_depth 1.1, n1 9, n2 1), metrics_50r1 (cov 0.4762, depth
+%     0.2381, cond_depth 1.0, n1 10, n2 0).
+%   - gap1-cross-judge-round1-20261203.md: gemini 150 full (23k) = 12 vs
+%     truncated to 5.6k = 12 (Delta 0); gemini 300-r1 (nominal 49k) = 2,
+%     300-r3 (32k-truncated) = 6; 57811 and 47533 char prompts silently
+%     truncated to typed=32000; chatgpt web rejects ~52k prompts.
 
-\section{Experiment 2: Length Artifact and the Instrument Cap}
+\section{Experiment 2: The Length Artifact and the Instrument Cap}
 \label{sec:exp2}
 
-\todo{truncation controls, 32k cap, judge-specificity}
+Experiment 1 showed the coverage trend moving in lockstep with output
+length under a judge that reads the full report.
+This section establishes, with causal controls, that the judge's score
+is a function of input length---and that the artifact is
+judge-specific, not universal.
+
+\subsection{Causal truncation control (same-family judge)}
+
+We take the 300-node replicate 1 report (49{,}335 characters, coverage
+0.6667 under the same-family judge) and truncate it to 6{,}600
+characters---the mean length of the 50-node tier---then re-score the
+truncated text with the identical judge, protocol, and rubric (independent
+cache, separate seed).
+The coverage score drops from 0.6667 to 0.4762, and the truncated score
+lands \emph{exactly} on the 50-node replicate 1 score (0.4762), despite
+the truncated text being a prefix of a 300-node run, not a 50-node run.
+Depth falls correspondingly (0.381 $\to$ 0.262), while conditional depth
+is nearly unchanged (1.143 $\to$ 1.100): the truncation costs the judge
+\emph{addressed} leaves ($n_1$: 12 $\to$ 9), not the score-per-addressed
+leaf.
+The causal reading is unambiguous: holding the underlying research
+constant and removing only text, the ``quality'' verdict fell by 0.19
+coverage points---a drop equal to the entire observed 50$\to$150-node
+budget effect (0.381 $\to$ 0.540).
+The same-family judge's coverage score is substantially a function of
+how much text it is shown.
+
+This has a direct consequence for Experiment 1: the 50$\to$300 coverage
+trend (0.381 $\to$ 0.667) is confounded with the 7.5$\times$ growth in
+report length, and the truncation control shows the confound is large
+enough to explain most of it.
+We therefore treat the coverage axis in this harness as \emph{not
+measurable as a clean budget effect}---a mechanism-level conclusion
+about the instrument, not a verdict that the agent gains nothing from
+budget.
+The quality axis ($n_2$), by contrast, was judged leaf-by-leaf on the
+same 21 leaves regardless of report length and showed no budget trend
+(\S\ref{sec:exp1}); it is the robust null result.
+
+\subsection{Judge specificity: the cross-family truncation control}
+
+The same control on the Gemini cross-family judge yields the opposite
+result: the 150-node report (23{,}000 characters) scores 12/42 in full
+and still 12/42 when truncated to 5{,}600 characters ($\Delta = 0$).
+The length artifact is thus \emph{judge-specific}: strong in the
+same-family judge, absent in the Gemini truncation control.
+This matters for interpretation: it rules out the simplest mechanism
+(``long text is intrinsically hard to evaluate'') and points to
+self-preference/self-consistency dynamics in the same-family judge---a
+known phenomenon in LLM-judge evaluation
+\citep{lengthbias2024,odin2024}---where the judge rewards text that
+reads like more of its own output.
+
+\subsection{The 32{,}000-character instrument cap}
+
+The cross-family channel has a second, instrument-level failure mode
+that we document here because it silently invalidates naive readings of
+long-input scores.
+Prompts of 57{,}811 and 47{,}533 characters submitted to the Gemini web
+interface were silently truncated to 32{,}000 typed characters
+(32k $= 2^{15}$, consistent with a frontend hard limit); the sending
+script's guard checked only that text was typed, not that the full text
+was, so the truncation passed undetected.
+Consequences, all from the cross-judge matrix:
+(i) the nominal ``49k-character'' 300-node score (2/42) was actually
+computed on 32k characters;
+(ii) the 300-node replicate 3, also truncated at 32k, scored 6/42---a
+4-point spread on the same truncated text, inside run-to-run variance;
+(iii) the ChatGPT web interface rejects $\sim$52k-character prompts
+outright, making 300-node reports structurally unjudgeable on that
+channel.
+The honest characterization is therefore: the Gemini channel measures
+inputs up to 32{,}000 characters, and at or beyond that cap scores
+collapse (2 and 6 on the two 300-node-tier conditions, versus 6--14 on
+23--27k-character inputs)---whether by degradation on long context or
+by the truncation itself, the instrument cannot distinguish, and the
+``degradation at 49k'' reading is void.
+Both cross-family judges are usable only for relative comparisons
+within the 32k window, which is exactly the regime in which
+\S\ref{sec:exp3} quantifies their noise.

@@ -1,14 +1,97 @@
 % Section 2: Setup
-% TODO (next task): harness description (decomp research loop, node budget
-% semantics: budget = lower bound on nodes, soft cap), Q9 question text,
-% gold standard (21-leaf rubric, 0/1/2 scoring), judge protocol
-% (same-family qwen3.8-27b via local 8787 temp=0; cross-family ChatGPT web
-% + Gemini via ego-browser), hardware (4xV100-16GB, vLLM, TP=4, NVFP4,
-% MTPx4, fp8 KV, max_model_len=262144).
-% Data: q9-*.json run files (n_nodes per rep), inst-v2-judge-20261129.json,
-% g5-prompt-q9-*.txt, gap1-cross-judge-round1-20261203.md.
+% Data provenance (all local, transcribed 2026-12-03):
+%   - q9-{50,100,150,300}-r{1,2,3}-*.json (q9-budget-scan/): question text,
+%     n_nodes realized (50/50/50, 100/100/100, 150/150/150, 298/300/300).
+%   - inst-v2-judge-20261129.json: instrument string
+%     ("LLM judge qwen3.8-27b via 8787, temp=0 (同族, 绝对值仅相对有效)"),
+%     batch_size 5, batch_seed 20261129, per-run n_judged/n1/n2.
+%   - gap1-cross-judge-round1-20261203.md: cross-family judge channels
+%     (ChatGPT web, Gemini web via logged-in browser session), 21-leaf
+%     0/1/2 rubric totals, 32k instrument cap observations.
+%   - agi-budget-paper-spec-20261203.md: structural spec.
 
 \section{Setup}
 \label{sec:setup}
 
-\todo{harness, gold standard, judge protocol, hardware}
+\paragraph{Harness.}
+The agent under study is a budget-controlled decomposition research loop:
+given a research question and a node budget, it expands a claim graph by
+retrieving evidence, proposing and rewriting claims, until the budget is
+exhausted; the final output is a single consolidated research report.
+The \emph{budget} is a count of decomposition nodes and acts as a lower
+bound on realized nodes (a soft cap, not a hard ceiling): across our runs
+the realized node counts were 50/50/50, 100/100/100, 150/150/150, and
+298/300/300 for the 50/100/150/300 tiers respectively.
+Everything except the budget is held fixed: model, weights, prompt
+template, retrieval stack, and hardware.
+
+\paragraph{Hardware and model.}
+The agent and the same-family judge both run on a single fixed server:
+four Tesla V100-SXM2-16GB GPUs (compute capability 7.0) serving a
+27-billion-parameter model (\texttt{qwen3.8-27b-mtp}) locally through
+vLLM (NVFP4 quantization, tensor parallelism 4, MTP$\times$4 speculative
+decoding, fp8 KV cache, max model length 262{,}144 tokens), exposed on a
+local proxy port (8787).
+Orchestration, retrieval, and analysis run on a separate developer
+machine (Apple M1 Max); no weights are modified---the agent is steered
+only through prompts, hooks, and external memory/tools.
+
+\paragraph{Research question (Q9).}
+We use a single concrete research question throughout the main
+experiments: \emph{Q9}, which asks the agent to decompose the
+cost-optimal, fastest, and most reliable path to a publishable-grade
+autonomous research capability (\emph{research-AGI}: an agent that
+independently completes the hypothesize $\rightarrow$ design $\rightarrow$
+execute $\rightarrow$ analyze $\rightarrow$ conclude $\rightarrow$
+update-knowledge loop, with conclusions passing human spot-checks at
+top-venue standard) under exactly the hardware constraint above.
+The question deliberately does \emph{not} pre-list the contributing
+factors the answer must cover: the agent must identify them itself, so
+that the gold standard's structure is not leaked into the prompt.
+
+\paragraph{Gold standard.}
+For Q9 we constructed a frozen gold standard: a 21-leaf rubric of
+verifiable claims, each leaf scored on a 0/1/2 scale---0: not addressed;
+1: addressed with adequate justification; 2: addressed at
+\emph{formula-level specificity} (a checkable quantitative claim, e.g.\
+an instantiated equation with numeric values, rather than a qualitative
+statement).
+From a run's leaf scores we derive the two axes measured in
+\S\ref{sec:exp1}:
+\emph{coverage} $= (n_1 + n_2)/21$, the fraction of gold units the output
+addresses (a volume measure, where $n_1$ counts leaves scored
+$\geq 1$ and $n_2$ counts leaves scored 2), and \emph{verifiable
+concreteness}, operationalized as $n_2$, the number of leaves reaching
+formula-level specificity (a quality measure).
+The gold tree was written by an AI system and frozen before the budget
+sweep; its known risks (self-referential construction, formula-layer
+granularity mismatch) are discussed in \S\ref{sec:limitations}.
+
+\paragraph{Judge protocol.}
+Each run's report is scored against the 21-leaf rubric by two
+independent judge families.
+\emph{Same-family judge}: the same local 27B model that generated the
+reports, queried at temperature 0 with a fixed batch protocol (batch size
+5, fixed seed 20261129), judging all 21 leaves per run.
+Because the judge shares weights with the generator, its scores carry
+unremovable systematic bias; we therefore treat same-family scores as
+valid only for \emph{relative} comparison (same judge, same protocol,
+varying budget), never as absolute quality estimates.
+\emph{Cross-family judges}: two externally hosted frontier models
+(ChatGPT web and Gemini web), accessed through logged-in browser
+sessions, each scoring the same 21 leaves on the same 0/1/2 rubric,
+yielding per-run totals on a 0--42 point scale.
+The cross-family channel has a documented input-length instrument limit
+(\S\ref{sec:exp2}) that constrains which conditions it can score.
+
+\paragraph{Design.}
+We sweep the node budget across four tiers---50, 100, 150, and 300
+nodes---with three independent replicates per tier (12 agent runs in
+total), and score every run with the same-family judge.
+A subset of runs is additionally scored by the two cross-family judges
+(7 of 12 conditions, some cells $n=1$; see
+\S\ref{sec:exp3}).
+Two further causal controls isolate measurement artifacts: a
+truncation control in which a 300-node output is cut to 50-node length
+and re-judged (\S\ref{sec:exp2}), and a cross-judge consistency
+analysis with replicate-level statistics (\S\ref{sec:exp3}).
