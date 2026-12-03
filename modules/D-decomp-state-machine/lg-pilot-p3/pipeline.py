@@ -134,14 +134,18 @@ STAGES = [
 ]
 BASE_ENV = {"GOAL": GOAL, "ARTIFACT_SLUG": "pipe", "FORCE_FIXED": "1",
             "RETRIEVE_OFFLINE": "1"}  # 02 检索固定 L0 本地 fixtures: 管线确定性, 不依赖网络
+MAX_ROLLBACKS = 2  # P7: 跨阶段回退硬顶(防无限回退); 回退计数随 ps 落盘
 
 def sw():
     return StatusWriter(GOAL, STATUS_PATH)
 
 def load_state():
     if os.path.exists(STATE_PATH):
-        with open(STATE_PATH) as f: return json.load(f)
-    return {"stage_index": 0, "completed": [], "ctx": {}}
+        with open(STATE_PATH) as f: ps = json.load(f)
+    else:
+        ps = {"stage_index": 0, "completed": [], "ctx": {}}
+    ps.setdefault("rollbacks", 0)  # P7: 回退计数(跨进程 resume 安全)
+    return ps
 
 def save_state(ps):
     import tempfile
@@ -163,13 +167,16 @@ def run(scenario, resume):
     start_i = ps["stage_index"]  # 恢复起点(循环内 ps 会变, 比较须用起点)
     out = {"scenario": scenario, "resumed": resume, "stages": {}}
     with SqliteSaver.from_conn_string(CKPT_DB) as ck:  # 落盘断点, 跨进程 resume (同 run.py 模式)
-        for i in range(start_i, len(STAGES)):
+        i = start_i
+        while i < len(STAGES):
             st = STAGES[i]
             env = dict(BASE_ENV); env.update(st["env"])
             if st["key"] == "02.5":
                 env["FIXED_CLAIMS"] = _fc_from_claims(ctx.get("claims025", []))
             if st["key"] == "02.5" and scenario == "PIPE-D" and resume and i == start_i:
                 env["RESUME_FIX_SINGLE_SOURCE"] = "1"  # 外查已完成: 首个单源 claim 补第二来源
+            if scenario == "PIPE-E":
+                env["INJECT_MISSING_VERIFICATION"] = "1"  # P7: 注入 04.5 证据链断(回退 03)
             os.environ.update(env)
             sw().update(st["stage"], "entry", trace_line="stage_start:%s" % st["key"])
             app = st["mod"].build_graph(ck)
@@ -177,7 +184,18 @@ def run(scenario, resume):
             if resume and i == start_i:
                 app.invoke(Command(resume="arena 外查完成: 单源 claim 已补第二来源"), cfg)
             else:
-                app.invoke(st["inp"](ctx), cfg)
+                inp = st["inp"](ctx)
+                if st["key"] == "04.5":
+                    # P7: 04.5 证据链断信号输入(显式复位 repair_stage/unverified_refs, v2 硬约束防 carry over)
+                    # 注入一次性: rollbacks==0 守卫, 回退重跑 04.5 时 unverified_refs=[](工件已补齐)
+                    unverified = (["s2"] if os.environ.get("INJECT_MISSING_VERIFICATION") == "1"
+                                  and ps.get("rollbacks", 0) == 0 else [])
+                    inp["sources_map"] = {c["id"]: c.get("sources", [])
+                                          for c in ctx.get("claims025", [])
+                                          if c.get("status") != "phenomenological"}
+                    inp["unverified_refs"] = unverified
+                    inp["repair_stage"] = None
+                app.invoke(inp, cfg)
             state = app.get_state(cfg)
             vals = dict(state.values)
             intr = [x.value for x in (state.interrupts or [])]
@@ -192,6 +210,8 @@ def run(scenario, resume):
                 out["state_file"] = {"stage_index": ps["stage_index"], "completed": ps["completed"]}
                 print(json.dumps(out, ensure_ascii=False, indent=1))
                 return 0
+            # P7: 回退重跑时保留前次 trace(回退转换 04.5->03 在输出 trace 中可见)
+            _prev_tr = out["stages"].get(st["key"], {}).get("trace", [])
             if st["key"] == "01":
                 ctx["gaps02"] = bridge_01_to_02(vals["factors"])
                 out["stages"]["01"] = {"n_factors": len(vals["factors"]), "trace": vals["trace"]}
@@ -216,6 +236,24 @@ def run(scenario, resume):
                                          "conclusions": vals["conclusions"], "trace": vals["trace"]}
                 n = len(vals["conclusions"])
             last = vals["trace"][-1] if vals.get("trace") else "?"
+            if _prev_tr:
+                out["stages"][st["key"]]["trace"] = _prev_tr + out["stages"][st["key"]]["trace"]
+            # P7: 回退捕获(在 gate:PASS 检查前拦截 repair 信号; 目标由信号决定)
+            rs = vals.get("repair_stage")
+            if rs and rs in [s["key"] for s in STAGES]:
+                rb = ps.get("rollbacks", 0)
+                if rb < MAX_ROLLBACKS:
+                    ps["rollbacks"] = rb + 1
+                    os.environ.pop("INJECT_MISSING_VERIFICATION", None)  # 注入一次性(PIPE-E 回退后解除)
+                    tgt = [s["key"] for s in STAGES].index(rs)
+                    sw().event("gate_fail_rework",
+                               "rollback %s -> %s (%d/%d)" % (st["key"], rs, rb + 1, MAX_ROLLBACKS))
+                    ps["ctx"] = ctx
+                    save_state(ps)
+                    i = tgt
+                    continue
+                print("PIPE-ROLLBACK-CAP: stage %s rollback cap reached (%s)" % (st["key"], rs))
+                return 1
             if last != "gate:PASS":
                 print("PIPE-FAIL: stage %s ended %s" % (st["key"], last)); return 1
             sw().update(st["stage"], "gate", gap_count=0, rework_count=vals.get("reworks", 0),
@@ -225,14 +263,16 @@ def run(scenario, resume):
             ps["stage_index"], ps["completed"] = i + 1, [s["key"] for s in STAGES[:i + 1]]
             ps["ctx"] = ctx
             save_state(ps)
-    sw().event("done", "PIPE-A|PIPE-D 全链 01->02->02.5->03->04.5")
+            i += 1
+    sw().event("done", "PIPE-A|PIPE-D|PIPE-E 全链 01->02->02.5->03->04.5")
+    out["rollbacks"] = ps.get("rollbacks", 0)  # P7: 回退计数(断言用)
     out["state_file"] = {"stage_index": ps["stage_index"], "completed": ps["completed"]}
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
 
 def main():
     args = [a for a in sys.argv[1:]]
-    scenario = next((a for a in args if a in ("PIPE-A", "PIPE-D")), None)
+    scenario = next((a for a in args if a in ("PIPE-A", "PIPE-D", "PIPE-E")), None)
     if not scenario:
         print(__doc__); return 2
     return run(scenario, "--resume" in args)

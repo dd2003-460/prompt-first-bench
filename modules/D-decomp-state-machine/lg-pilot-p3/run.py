@@ -136,8 +136,17 @@ def run_scenario(tag):
         res.update(interrupt=(st or {}).get("__interrupt__"), nxt=(st or {}).get("__next__"), trace=tr)
     return res
 
+# P7: PIPE-* 管线场景(非 worker 场景), 转发 pipeline.py; PIPE-E env 叠加注入
+# INJECT_MISSING_VERIFICATION=1(04.5 证据链断->回退 03), 其余沿用 PIPE-A 确定性配置
+PIPE_SCEN = {"PIPE-A": {}, "PIPE-D": {}, "PIPE-E": {"INJECT_MISSING_VERIFICATION": "1"}}
+
 def main():
     tags = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if tags in PIPE_SCEN:
+        extra = ["--resume"] if "--resume" in sys.argv else []
+        env = os.environ.copy(); env.update(PIPE_SCEN[tags])
+        sys.exit(subprocess.run([sys.executable, os.path.join(HERE, "pipeline.py"), tags] + extra,
+                                env=env).returncode)
     todo = list(SCENARIOS) if tags == "all" else [tags]
     out = {}
     for t in todo:
