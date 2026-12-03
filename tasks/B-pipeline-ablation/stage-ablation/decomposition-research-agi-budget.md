@@ -324,11 +324,11 @@ research-agi-budget（D 硬件条件下，预算控制 AI 在 Pareto 边界上�
 
 **⚠️ thesis 重定位（2026-12-03 下午, collision check 驱动, 取代上午版本）**：collision check（arXiv 5 query 组）发现 **L1"LLM judge 长度/冗长偏倚"= 🔴 collision（conf 0.9）**——2024-2026 多篇直接碰撞（Explaining Length Bias 2024 / ODIN 2024 / VoirDire 2026 等），"发现长度偏倚"不能作为 novelty 主张。**上午版本的 novelty 基础（"发现伪影"）被证伪**。重定位：novelty 落在 **L2"budget-controlled research agent 中 compute budget=成本旋钮非质量旋钮 + 截断对照因果 + 长度免疫测量"（🟡 combination gap, conf 0.65）**；"长度偏倚"降为机制解释**引用**已有文献（诚实，不 over-claim）。condition-specific finding（审稿人熟悉 verbosity bias，接受度高）。**待 L2 全文 concept-level 深读确认**（conf 0.65→高/中）。详见 `research/collision-check-thesis-20261203.md`（commit 938f13105）。
 
-**缺口优先级（collision check 后重排, 性价比排序）**：
-1. **L2 全文 concept-level 深读（命脉, conf 0.65→高/中）**——L2 是新 thesis 的 novelty 命脉，若 L2 也是 collision 则整个 thesis 要再重定位。最便宜：Lead 拉 2 篇最接近论文 HTML 落盘本地（sub 无网络）→ sub grep distinctive terms 判"adjacent theme, different mechanism"（非 collision）vs"same mechanism"（collision）。**先确认地基再加固，否则异族判官校准可能白费。**
-2. **异族判官校准核心 claim（#7/#13/#14）**——L2 确认是 gap 后，破"同族判官封顶中"天花板，防御 L2 claim。最低算力（复用 run json 重判 + ego-browser 异族）。
+**缺口优先级（2026-12-03 晚重排, 取代下午版）**：
+1. ~~L2 全文 concept-level 深读~~ ✅ 完成（commit 273d69690）+ **⚠️ 结论被修正**（commit b6a31658d）：概念级重读发现 Stackelberg (2606.23026) 是 L2 的**镜像命题**（"减 token 不掉质量" vs 我的"加 budget 不提质量"，同指 token 预算-质量解耦，是其主实验结论非副作用）。L2 conf 0.8→0.6。差异化收窄为：gold 标准 + 截断因果 + 机制解释 vs 无 gold 被动信号。related work 必须明确区分并引用。
+2. **异族判官校准核心 claim（#7/#13/#14）** 🔄 首轮完成（commit a7e5f2f97, `research/gap1-cross-judge-round1-20261203.md`）：run 方差 7 > 判官噪声 4 ≥ 预算差 5/10，跨判官方向相反 → #14 获异族支撑（conf 0.7）。**机制修正**：长度伪影是同族判官（qwen）特异偏差（Gemini 截断对照 Δ=0），异族判官的问题是超长文本退化（49k 时 12→2）。**剩余**：n=1/格需扩 ≥3 rep（~12-16 次 ego-browser 判官调用）；150 档双判官 QWK=0.263（fair, 远低于 0.6 门禁线）已算。
 3. **质量替代测量正面闭环**——cond_depth 是否足够作长度免疫质量指标？需设计。论文闭环关键（最值钱但需新实验）。
 4-6. 单模型泛化/无外部 GT/缺正面能力 claim——future work。
 
-**下一步**：缺口 1 优先（Lead 拉 Stackelberg + autoresearch 两篇 HTML 落盘 → 派 sub 做 L2 concept-level 深读）。directive_source=③Lead 推导层（collision 结果是检索事实，thesis 重定位+缺口重排是推导，D 可随时纠正）。
+**下一步**：缺口 2 续推——n 扩大（每格 1→3 rep，ego-browser 跑 chatgpt 50/150 + gemini 150/300 各 2 个新 rep）+ 150 档双判官 QWK。directive_source=③Lead 推导层。
 
