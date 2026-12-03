@@ -33,13 +33,25 @@ gate 层（164 行 `ss=[...status=="single-source"]`）不需要改——phenom 
 - 不动：graph01/02/03/045、bridge 其他函数、gate 逻辑
 
 ## 验收
-1. **PIPE-P 新场景**（确定性，锁 RETRIEVE_OFFLINE=1）：构造一个 02 阶段产出
-   phenom gap 的管线跑法——参考 02-E 的 BOGUS_QUERY 注入机制（graph02 已有，
-   读 run.py 02-E 场景 env 照搬到 pipeline 场景表），断言：
-   - bridge 后 claims 含该 gap 且 status=="phenomenological"（探针级断言，
-     可在 pipeline 02 阶段完成后 dump ctx claims 检查）
-   - 02.5 gate **不**触发 single_source interrupt（trace 无 gate:INTERRUPT single_source）
-   - 全链跑到 04.5 结束（exit 0）
+1. **PIPE-P 新场景**（全链确定性，秒级，Lead 已核机制）：
+   场景 env 覆盖（仿 PIPE-D 的场景条件 env 处理，pipeline run() 内）：
+   - 01 阶段：FORCE_FIXED=1（固定 factors，跳过 LLM；02 用 FORCE_FIXED 时不消费 01 产物，01 输出无关紧要）
+   - 02 阶段：FORCE_FIXED=1 + INJECT_PERSISTENT_PENDING=1（复用 02-E 机制：g2 query→BOGUS_QUERY，
+     RETRIEVE_OFFLINE=1 锁 L0 必零命中，3 轮轨迹 FAIL zpc=0→FAIL zpc=1→PHENOM-PASS，
+     产出 g1(ok 多源)/g2(phenomenological, sources=[])/g3(ok 多源)——g1/g3 与 PIPE-A 同 fixture 同状态）
+   - 02.5 阶段：FORCE_FIXED=1（cross-check 走 FIXED_CLAIMS 直接解析路径，跳过 LLM；
+     claims 由 _fc_from_claims 从 bridge 产物派生）
+   - 03/04.5：沿用现有 FIXED_STEPS/FK
+   断言（pipeline 输出 JSON 或状态文件可查）：
+   - bridge 后 claims 含 g2 且 status=="phenomenological"（L1 修复的直接证据；
+     修复前此断言失败=变 single-source，探针已实证）
+   - 02.5 trace 无 gate:INTERRUPT single_source（phenom 不被误判单源）
+   - 全链 exit 0（phenom 因子合法流到 03/04.5）
+   **L2 修复的验证边界（Lead 已核，勿误解）**：02.5 的 FORCE_FIXED 路径直接解析
+   FIXED_CLAIMS 字符串，**不经过 _parse_claims**，故 PIPE-P 只验证 L1+FIXED 路径。
+   L2（_parse_claims 白名单+prompt 枚举）作用于生产 LLM 路径（LLM 输出 phenomenological
+   状态时不被洗成 ok），无确定性场景可验——回执里如实标注"L2 已改、生产路径生效、
+   无确定性验收场景（同 P6b-2 性质：概率性路径）"，不硬造场景。
 2. 回归：PIPE-A + PIPE-D + PIPE-P 三场景 exit 0；p3 run.py 全场景 + p2 全量 15 场景
    （p2 全量前台 ≥600s，后台 harness 撕进程组假失败）。
    PIPE-A 行为预期不变（其 fixture 命中数决定 status，修复只改变 real==0 且 phenom 的路径）。
