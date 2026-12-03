@@ -1,0 +1,31 @@
+# origin: ai
+# P6b 任务书：02 接进管线（01→02→02.5→03→04.5 五段链）· 2026-12-03
+
+## 目标
+改 `lg-pilot-p3/pipeline.py`：链从 01→02.5→03→04.5 扩为 01→02→02.5→03→04.5，02 的检索产物（gaps+sources）成为 02.5 claims 的真实输入（替换原图外固定桥接）。验收 = PIPE-A/PIPE-D 仍 PASS + 状态文件全链 5 段 + 既有回归不破。
+
+## 地形（先读再动手，以文件实际为准）
+- `pipeline.py`（P5b 产物）：STAGES 表 + 3 个桥接函数（bridge_01_to_025 等）+ SqliteSaver 跨进程 resume + PIPE-A/PIPE-D 场景。graph025 gate 已有 RESUME_FIX_SINGLE_SOURCE 的 interrupt resume 值处理。
+- `../lg-pilot-p2/graph02.py`（P6a 产物）：plan→search→verify→gate，state S: goal/gaps(id,text,query,status,sources)/reworks/...。FORCE_FIXED env 约定照 graph01 风格。
+- 02 的 FORCE_FIXED payload：复用 graph02 场景 02-A 的固定 gaps（3 缺口全本地命中），不要新造。
+
+## 设计要求（定死）
+1. STAGES 表插 02 段（thread="pipe-02"），桥接加 2 个函数（各 ≤15 行，确定性不经 LLM）：
+   - `bridge_01_to_02`：01 factors → 02 gaps（factor 的 claim/证据缺口映射为 gap 的 text/query）
+   - `bridge_02_to_025`：02 gaps+sources → 02.5 claims（每 gap 的 sources 数映射 claim 的 sources 列表：≥2 源=ok，1 源=single-source，0 源=不进 claims 记 gap）
+   - 原 bridge_01_to_025 删除（被两段桥接替代），STAGES 的 02.5 输入改从 02 段产物取。
+2. 02 段 FORCE_FIXED：env 透传 graph02 的 FIXED payload 约定（以 graph02.py 实际 env 名为准）。
+3. PIPE-A：全链 5 段 PASS，状态文件 trace 含 01→02→02.5→03→04.5 五次 stage 转换。
+4. PIPE-D：02.5 的 interrupt/resume 语义不变（RESUME_FIX_SINGLE_SOURCE 机制不动）。
+5. 改动边界：只改 pipeline.py；graph02/graph025 等图文件不动（若确需 ≤5 行暴露改动，逐行列出）。
+6. 回归：PIPE-A + PIPE-D（两次调用）exit 0；p3 run.py 8 场景 + p2 run.py 14 场景（含 02-A/B/C/D）全过（B 组 False 负例预期）。
+
+## 产出
+- pipeline.py 改动 + 回执 `lg-pilot-p3/receipts/p6b-pipeline-02-20261203.md`（PIPE 输出 + 状态文件最终 summary + 回归结果 + 改动行清单）
+- **不要 git commit**（Lead 验收后提交）
+
+## 执行纪律
+- 改前先读 pipeline.py 全文 + graph02.py 的 state/env 约定，桥接字段以实际 schema 为准。
+- 分段改：先 STAGES 表+桥接函数，再场景 env，最后跑验收。
+- 卡住（同一错误 ≥2 次）→ 停，回执写卡点。
+- 最终回答只贴回执摘要。
