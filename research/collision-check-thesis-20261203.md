@@ -72,3 +72,30 @@ L2 是新 thesis 的 novelty 命脉，需 concept-level 深读确认（conf 0.65
 5. `all:"reward hacking" AND all:"length"` → 8 hits（L1 旁证）
 
 **限制**：arXiv 检索表面是快照；under-review 未上 arXiv 的论文不可见（blind spot）。投稿前需 rolling re-check + OpenReview/ACL Anthology 交叉。
+
+## 矛盾加深推理：thesis 撞墙的归因（2026-12-03 晚, D 追问"之前的矛盾加深推理呢"触发）
+
+**D 12-02 准则（objfunc-signal-log line 2008）**："全对/全错/无区分"不是换题再试的信号，是要被归因的矛盾——它告诉你测量装置或假设哪里错了；**rework 的驱动是矛盾的归因，不是难度的递增**。
+
+**违规自查**：今天 L1 collision（thesis novelty 基础被证伪）后，我的处理停在"重定位 thesis"——这正是准则禁止的换题再试（换 thesis = 难度递增），没做矛盾的归因。D 这一问戳中该违规。
+
+**支柱全审计（不止查 headline，查 thesis 每个承重支柱）**：
+| 支柱 | 查什么 | 结果 | 先例 |
+|---|---|---|---|
+| L1 judge 长度偏倚 | 是否已知 | 🔴 已知 | Explaining Length Bias 2024-07 |
+| #17 同族判官 visibility bias | 是否已知 | 🔴 已知 | Self-Preference Bias in LLM-as-a-Judge 2024-10 / Play Favorites 2025-08 / Breaking the Mirror 2025-09 |
+| cond_depth 长度免疫测量 | 是否已知 | 🔴 已知方法 | Length-Controlled AlpacaEval 2024-04（"Simple Way to Debias Automatic Evaluators"） |
+| L2 budget=成本旋钮 in research agent | 是否已知 | 🟡 gap | 两篇全文 distinctive terms 全 0 |
+
+**归因（矛盾根源）**：thesis 的测量故事三个支柱（长度偏倚/同族偏倚/长度免疫测量）**全是 LLM judge 文献的已知组件**。错误 = 把"在 LLM judge 文献里已知"当成"在 research-agent 文献里未知"——类别错误。headline collision 只是冰山一角，我不该只查 headline 就收手。
+
+**教训（登记）**：novelty check 必须审计 thesis 的**每个承重支柱**，不只 headline claim。headline 撞墙时，其余支柱大概率同型撞墙（本次 3/3 全撞）。
+
+**thesis 最终定位（归因驱动, 取代所有前版）**：
+- 贡献**不是**"发现测量伪影"（已知）也**不是**"提出长度免疫测量"（已知方法）。
+- 贡献 = ①**domain-specific finding**：budget-controlled research agent 中 budget=成本旋钮非质量旋钮（L2, 唯一 gap）②**冻结 benchmark**（AGI 题面+gold+交叉验证, 可复现资产）③**把标准去偏方法（引 LC-APC 2024）应用到新域，暴露该域朴素 coverage 轴失效**（应用贡献, 机制全引用先例不声称发现）。
+- 所有测量机制（长度偏倚/同族偏倚/长度控制）= **prior art 引用**，诚实不 over-claim。
+- 可防御性：审稿人问"长度偏倚不是老生常谈吗"→ 答"是，我们引用它；我们的贡献是它在 research-agent budget 控制下的具体 finding + 可复现 benchmark"。
+- 投稿定位：D&B track（finding + benchmark），不冲 method 贡献。
+
+**剩余风险（诚实标注）**：L2 finding 本身是否够强，是论文生死线。它是负向 finding（budget 不买质量）+ benchmark，需异族判官+n 扩大（缺口 2）支撑稳健性。conf 0.7（支柱审计后，比上午的"正面贡献"定位更稳，因为不再押注已知的 novelty）。
