@@ -53,7 +53,7 @@ def _parse_claims(raw, valid_ids):
             continue
         if len(p) >= 2 and p[0].strip() in valid_ids:
             st = p[1].strip()
-            if st not in ("ok", "contradiction", "single-source"): st = "ok"
+            if st not in ("ok", "contradiction", "single-source", "phenomenological"): st = "ok"
             claims.append({"id": p[0].strip(), "status": st,
                            "explanation": p[2].strip() if len(p) > 2 else ""})
     return claims, llm_stop
@@ -109,7 +109,8 @@ def cross_check(state):
         if reworks == 0:
             prompt = ("交叉核验以下证据工件的每条主张(来源是否独立/客观/准确, 矛盾是否解释)。\n"
                       "只输出证据中出现的每条主张, id沿用证据里的标记(如c1/c2/c3), 严格3列TAB分隔:\n"
-                      "c1\t<状态: ok/contradiction/single-source>\t<解释一句话>\n"
+                      "c1\t<状态: ok/contradiction/single-source/phenomenological>\t<解释一句话>\n"
+                      "(phenomenological=搜索穷尽保留的唯象因子, 非缺陷, 不得判 single-source)\n"
                       "示例: c1\tsingle-source\t<指出为何单源/矛盾未解释>\n\n"
                       "证据工件:\n" + ev)
         else:
@@ -117,7 +118,8 @@ def cross_check(state):
             fi = pf[-1] if pf else "?"
             prompt = ("交叉核验(返工轮, 上轮失败: %s)。对每条主张重新判断, 矛盾必须给出非空解释。\n"
                       "只输出证据中出现的每条主张, id沿用证据里的标记(如c1/c2/c3), 严格3列TAB分隔:\n"
-                      "c1\t<状态: ok/contradiction/single-source>\t<解释一句话>\n"
+                      "c1\t<状态: ok/contradiction/single-source/phenomenological>\t<解释一句话>\n"
+                      "(phenomenological=搜索穷尽保留的唯象因子, 非缺陷, 不得判 single-source)\n"
                       "示例: c1\tcontradiction\t<说明矛盾点与解释>\n"
                       "最后追加: continue\tyes/no\t理由\n\n"
                       "证据工件:\n" % fi + ev)
