@@ -124,3 +124,22 @@ formula-level concreteness or overall research quality remains inconclusive."
 - **Gemini 弱点 1/3 部分已被 §6 "honest core" 小节预答**：L109-152 已承认 coverage 轴与长度纠缠、长度调整后 300 节点与 50 节点不可区分、coverage 只应读作上限。→ 论文自我披露比红队以为的深。
 - **仍然成立的（未被正文预答）**：①标题/摘要的二元措辞仍比正文诚实核心强——正文说"质量轴零增益+覆盖轴是混淆上限"，标题却说"NOT a quality knob"，且摘要 coverage 0.38→0.67 的正面数字摆在"not a quality knob"旁边，自相矛盾观感真实存在（两源独立命中，不因信息偏差作废）；②n=3 功效/CI 问题正文未充分处理（§6 只说 CI including zero in Q7，未给档间 delta 的 CI 对比）；③map-reduce/分窗判官重判（化解 32K 上限）正文未做也未提。
 - **净结论**：红队共识中"标题必须改"= 成立且最高优先（零成本，改措辞）；"仪器加固（分窗判官重判已存输出）"= 成立且零新 rollout；"concreteness 补报"= 不成立（已报，红队信息偏差）。
+
+## T18 仪器效度发现（Lead 2026-12-03 核一手事实，supervisor 层）
+
+per-node 重判脚本（q9-pernode-rescan.py）把 run 全文（口径=节点 claim+evidence 拼接，非 JSON dump）截到 30K 再喂判官。各档真实保留率（checkpoint meta 一手）：
+- 50 档：full 12-16K，**retained=1.00，无截断**（3 run 全验证）
+- 100 档：full 37K，retained=0.81（截 19%，r1 已验证）
+- 150/300 档：[待测] 未跑到（脚本按 50→100→150→300 顺序）；claim+evidence 口径下预估截断率高于 100 档但远低于整 JSON dump 口径的估计
+
+**修正说明**：本节初版用整 JSON dump 长度估"300 档截 90%"，口径错误（dump 含元数据，claim+evidence 拼接短得多），已按 checkpoint meta 真实值更正。
+
+**判决解读（按已验证口径）**：
+- 50 档判分零截断=该档数据干净
+- 趋势仍在（50→300 升）→ 强证据（高预算档即使有截断仍升 = coverage 轴铁实）
+- 趋势消失 → 需谨慎：100 档已截 19%，150/300 截断更深，需先核各档 retained_frac 再判"伪影 vs 截断偏倚"
+
+**修复选项（若趋势消失且截断是主因，零新 rollout）**：
+(a) 提高 TEXT_LIMIT 或分窗（claim+evidence 口径下多数 run 单窗可容）；
+(b) 300 档 map-reduce：分窗判"claim 是否在任窗出现"再 OR 聚合。
+当前 T18 先跑完，跑完核全档 retained_frac 再裁决。
