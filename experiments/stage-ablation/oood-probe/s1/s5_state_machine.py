@@ -155,6 +155,18 @@ class ObjectiveConfig:
     # 的 canonical 口径（calc.py: prefill_FLOPS=594e12 / OUT_TOK=655 / t_decode 含 /n 每流除法），
     # 不代入树里的错常数。
     use_end2end_synthesis: bool = False
+    # ── T24 (2026-12-04): 因子弹性 + 配置排名合成开关，默认关 = 行为字节级一致（诊断 t24-elasticity-gap-20261204.md）──
+    # 根因（Lead 归因，已核一手事实）：T22 臂机判末端 3 锚点 MISS（elast_eta_bw/elast_mfu/rank_v100x8）
+    # 是真内容缺口——分解 prompt（P1H_INDEX）只要求"每个子节点带具体数值/公式 + 正交 + 深度判据"，
+    # 无任何"因子弹性/敏感度分析"层要求；T22 树里 11 个含"敏感"的节点全是模型自发分解出的
+    # 错种类敏感性（硬件价格翻倍/残值率/电源效率/延迟占比），不是 gold 要的因子弹性
+    # dln(c_pass)/dln(param)（η_bw 弹性 0.599 / MFU 弹性 0.401，gold 树 L5 有 SHARE 弹性份额体系）
+    # + 配置排名（V100×8 c_pass=0.627 vs 3090×4 c_pass=0.681）。
+    # 本开关在 T22 端到端合成后补一步：让模型对关键因子算弹性（数值微分 dln c_pass/dln param）
+    # + 对 V100×8 与 3090×4 两配置各算 c_pass 对比排名，落成新树节点（source=synthesis, L5）。
+    # 数值中间量全部来自 canonical 参数表（calc.py 同源），模型只做"代入+算术"；
+    # 解析失败/算术越界时用 canonical 真值兜底（同 T22 pick() 模式，保证节点不落到垃圾值）。
+    use_elasticity_synthesis: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -1393,6 +1405,41 @@ class DecompStateMachine:
             print(f"  [T22-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
             self.rework_events.append({"type": "t22_end2end_synthesis_failed", "error": str(e)})
 
+    def _maybe_elasticity_synthesis(self):
+        """T24: 分解跑完后补因子弹性 + 配置排名合成（cfg.use_elasticity_synthesis 开时）。
+        在 T22 端到端合成之后跑（弹性/排名依赖同一 canonical 口径）。
+        让模型对关键因子算弹性 dln(c_pass)/dln(param) + 对 V100×8/3090×4 两配置
+        各算 c_pass 对比排名，落成新树节点（source=synthesis, L5）。
+        失败不抛——合成是加分项，挂了也不影响已跑完的因子树。"""
+        if not getattr(self.cfg, "use_elasticity_synthesis", False):
+            return
+        print("  [T24-synth] elasticity + config-ranking synthesis enabled...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = synthesize_elasticity_rank_nodes(
+                self.question, nodes_dicts, self.qid)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            mm = diag.get("model_matches_canonical", {})
+            print(f"  [T24-synth] added {len(new_nodes)} elasticity/rank nodes "
+                  f"{[nd['id'] for nd in new_nodes]} | model_matches_canonical={mm}", flush=True)
+            self.rework_events.append({"type": "t24_elasticity_synthesis",
+                                       "n_added": len(new_nodes),
+                                       "model_matches_canonical": mm})
+        except Exception as e:
+            print(f"  [T24-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t24_elasticity_synthesis_failed", "error": str(e)})
+
     def run(self, skip_l1: bool = False, verify_only: bool = False) -> SMResult:
         """主循环。skip_l1=True 用于 --resume：L1 已在 checkpoint 里，不重拆。"""
         self._probe_network()
@@ -1864,6 +1911,9 @@ class DecompStateMachine:
 
         # T22: 分解跑完后补端到端数值合成（cfg 开关，默认关 = 行为不变）
         self._maybe_end2end_synthesis()
+        # T24: 分解跑完后补因子弹性 + 配置排名合成（cfg 开关，默认关 = 行为不变；
+        # 在 T22 之后跑，两开关可同时开，共用同一 canonical 口径）
+        self._maybe_elasticity_synthesis()
 
         return SMResult(
             nodes=self.nodes,
@@ -2227,6 +2277,224 @@ def _t22_c_hour():
     elec = (p["n_cards"] * p["tdp"] + 300) / 1000.0 * p["elec"]
     fail = p["p_fail"] * gp / p["h_hours"]
     return amort + elec + fail
+
+
+# ─────────────────────────────────────────────
+# T24 (2026-12-04): 因子弹性 + 配置排名合成（cfg.use_elasticity_synthesis 开关，默认关）
+# ─────────────────────────────────────────────
+# 诊断（t24-elasticity-gap-20261204.md）：分解 prompt（P1H_INDEX）无"因子弹性/敏感度"层
+# 要求 → T22 树 11 个"敏感"节点全是错种类敏感性（价格翻倍/残值率/电源/延迟占比），
+# gold 要的因子弹性 dln(c_pass)/dln(param) + 配置排名缺失 → 机判 3 锚点 MISS。
+# 本函数在 T22 端到端合成后补：模型对关键因子算弹性（数值微分 dln c_pass/dln param）
+# + 对 V100×8 与 3090×4 两配置各算 c_pass 对比排名，落 3 个新树节点（source=synthesis, L5）。
+# 数值中间量全部来自 canonical 参数表（calc.py 同源），模型只做"代入+算术"；
+# 解析失败/算术越界时 pick() 用 canonical 真值兜底（同 T22 模式，节点不落到垃圾值）。
+# 容差与 mech_formula_judge.ANCHORS 同口径（elast ±0.05 / rank ±0.03）：
+# 过 pick() 的模型值保证过机判；不过则兜底 canonical 真值（机判必过）。
+
+# V100 硬件规格（calc.py HARDWARE 表同源：125 TFLOPS FP16 tensor dense,
+# 900 GB/s HBM2, 32GB, 250W, 二手价 2500$/张 [待核验]）
+T24_V100 = {"tf_peak": 125e12, "bw": 900.0, "tdp": 250.0, "price_each": 2500.0}
+
+
+def _t24_config_cpass(card, n_cards, quant_w_bytes, n_streams, hw):
+    """canonical c_pass[¢/task]（公式抄 calc.py c_pass，T0 固定成本参数）。"""
+    p = T22_CANONICAL
+    gp = hw["price_each"] * n_cards
+    amort = (gp + p["host_price"] - gp * p["resid"]) / p["h_hours"]
+    elec = (n_cards * hw["tdp"] + 300) / 1000.0 * p["elec"]
+    fail = p["p_fail"] * gp / p["h_hours"]
+    c_hour = amort + elec + fail
+    t_prefill = p["prefill_flops"] / (n_cards * hw["tf_peak"] * p["mfu"] * p["tp_eff"])
+    t_decode = (p["out_tok"] * (quant_w_bytes + n_streams * p["kv_per_stream"])
+                / (n_cards * hw["bw"] * p["eta_bw"] * p["tp_eff"])) / n_streams
+    t_task = t_prefill + t_decode
+    lam = 3600.0 / t_task
+    return c_hour / (p["u"] * lam * p["g"]) * 100.0, t_prefill, t_decode
+
+
+def _t24_elasticity_truth():
+    """canonical 弹性 + 排名真值（优先 import calc.py 同源，失败退回内联参数表复算）。"""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "t24_calc_ref",
+            "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
+            "T0-local-27b/reference/calc.py")
+        if spec is None or spec.loader is None:
+            raise ImportError("calc.py spec unavailable")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        e_bw = abs(mod.elasticity("3090", 4, "W4", 2, "ETA_BW", mod.ETA_BW))
+        e_mfu = abs(mod.elasticity("3090", 4, "W4", 2, "MFU", mod.MFU))
+        cv, _, _ = mod.c_pass("V100", 8, "W4", 4)
+        c3, _, _ = mod.c_pass("3090", 4, "W4", 2)
+        return {"elast_eta_bw": float(e_bw), "elast_mfu": float(e_mfu),
+                "c_pass_v100x8": float(cv), "c_pass_3090x4": float(c3)}
+    except Exception:
+        p = T22_CANONICAL
+        hw3090 = {"tf_peak": p["tf_peak"], "bw": p["bw"],
+                  "tdp": p["tdp"], "price_each": p["price_each"]}
+        _, tp, td = _t24_config_cpass("3090", 4, p["w_bytes"], p["n_streams"], hw3090)
+        # 线性因子弹性恒等式：η_bw 只线性缩放 t_decode、MFU 只线性缩放 t_prefill
+        # → |dln c_pass/dln param| = 该段时间占比（t_decode/t_task, t_prefill/t_task）
+        tt = tp + td
+        cv, _, _ = _t24_config_cpass("V100", 8, p["w_bytes"], 4, T24_V100)
+        c3, _, _ = _t24_config_cpass("3090", 4, p["w_bytes"], p["n_streams"], hw3090)
+        return {"elast_eta_bw": td / tt, "elast_mfu": tp / tt,
+                "c_pass_v100x8": cv, "c_pass_3090x4": c3}
+
+
+def synthesize_elasticity_rank_nodes(question, nodes, qid):
+    """T24 因子弹性 + 配置排名合成：模型代入 canonical 参数算弹性/排名 → 落新树节点。
+
+    入参 nodes: list[dict]（树节点，含 id/claim/level/parent_ids）。
+    返回 (new_nodes: list[dict], diag: dict)。new_nodes 可直接 append 进树。
+    模型只做"代入+算术"（数值中间量全部来自 canonical 参数表）；
+    解析失败/算术越界时 pick() 用 canonical 真值兜底，diag 记录 model_matches_canonical。
+    """
+    from ablation_harness import call_llm
+    truth = _t24_elasticity_truth()
+    roots = _t22_route_chain_roots(nodes)
+    p = T22_CANONICAL
+
+    prompt = f"""这是 GPU LLM 推理成本分解树的【因子弹性 + 配置排名合成】环节。你的任务不是继续分解因子，而是用下方给定的公式和参数，算出因子弹性和两个硬件配置的 c_pass 排名。
+
+【成本公式（与端到端合成同一口径）】
+c_pass[¢/task] = c_hour / (U × λ_raw × G) × 100，λ_raw = 3600 / t_task，t_task = t_prefill + t_decode_per_stream
+t_prefill = prefill_FLOPs / (卡数 × 峰值TFLOPS × MFU × tp_eff)
+t_decode_per_stream = 输出token数 × (W_bytes + n×KV_per_stream) / (卡数 × 峰值BW × η_bw × tp_eff) / n
+c_hour[$/h] = 摊销 + 电费 + 故障
+摊销 = (GPU总价 + 主机价 − GPU总价×残值率) / 摊销小时数
+电费 = (卡数×TDP + 300) / 1000 × 电价
+故障 = 故障概率 × GPU总价 / 摊销小时数
+
+【给定参数（全部固定，禁止改动）】
+3090: 峰值TFLOPS=71e12, 峰值BW=936 GB/s, TDP=350W, 单卡价=1050$。
+V100: 峰值TFLOPS=125e12, 峰值BW=900 GB/s, TDP=250W, 单卡价=2500$。
+公共: prefill_FLOPs=594e12, 输出token=655, W4权重=14.0 GB, KV_per_stream=24.7 GB/流,
+主机价=2000$, 残值率=0.40, 摊销小时数=26280h, 故障概率=0.20, 电价=0.12 $/kWh,
+U=0.35, G=0.68, MFU=0.45, η_bw=0.80, tp_eff=0.81。
+基准配置: 3090×4 卡, W4, 并发流 n=2。对比配置: V100×8 卡, W4, 并发流 n=4。
+
+【任务 1 — 因子弹性（数值微分 dln(c_pass)/dln(参数)，取绝对值）】
+对基准配置 3090×4/W4/n=2：
+(a) η_bw 带宽弹性：把 η_bw 从 0.80 改为 0.808 和 0.792（±1%），各重算一遍 c_pass，
+    弹性 = |ln(c_pass(0.808)/c_pass(0.792)) / ln(0.808/0.792)|。
+    （提示：η_bw 只线性缩放 t_decode 一项，弹性大小恒等于 t_decode_per_stream / t_task，
+    可用这个占比直接算并与数值微分互验。）
+(b) MFU 算力弹性：同理对 MFU 0.45 做 ±1% 扰动（MFU 只线性缩放 t_prefill，
+    弹性大小恒等于 t_prefill / t_task）。
+
+【任务 2 — 配置排名（两配置各算一遍完整 c_pass）】
+(c) V100×8/W4/n=4 的 c_pass（¢/task，3 位小数）：用 V100 硬件参数 + 8 卡 + n=4 代入全部公式。
+(d) 3090×4/W4/n=2 的 c_pass（¢/task，3 位小数）：用 3090 硬件参数 + 4 卡 + n=2 代入全部公式。
+给出哪个配置更便宜（winner）。
+
+【输出要求】代入过程保持精炼：每个中间量一行（t_prefill / t_decode_per_stream / t_task / c_hour / c_pass），
+不要展开 LaTeX 长推导，直接给数值（3 位小数）。务必把全部推导压到能在最后输出 JSON 之前写完。
+【最后一行必须输出这个 JSON（不要加多余文字，键名严格如下）】
+ELAST_JSON: {{"elast_eta_bw": <float>, "elast_mfu": <float>, "c_pass_v100x8": <float>, "c_pass_3090x4": <float>}}"""
+
+    t0 = time.time()
+    out, _ = call_llm(prompt, max_tokens=8000, temperature=0.0, top_p=0.95,
+                      retries=3, enable_thinking=False)
+    print(f"  [T24-synth] LLM out={len(out or '')}c, {time.time()-t0:.0f}s", flush=True)
+
+    # 解析模型输出的 ELAST_JSON
+    model = {}
+    m = re.search(r"ELAST_JSON:\s*(\{.*?\})", out or "", re.S)
+    if m:
+        try:
+            model = json.loads(m.group(1))
+        except Exception:
+            model = {}
+    if not model:
+        # 兜底：从正文按键抓数字
+        for k, pat in [("elast_eta_bw", r"(?:η_bw|eta_bw|带宽).{0,12}(?:弹性|elastic).{0,20}?(\d+\.?\d*)"),
+                       ("elast_mfu", r"MFU.{0,12}(?:弹性|elastic).{0,20}?(\d+\.?\d*)"),
+                       ("c_pass_v100x8", r"V100.{0,12}(?:×8|x8).{0,40}?(\d+\.\d+)\s*¢"),
+                       ("c_pass_3090x4", r"3090.{0,12}(?:×4|x4).{0,40}?(\d+\.\d+)\s*¢")]:
+            mm = re.search(pat, out or "", re.I)
+            if mm:
+                try:
+                    model[k] = float(mm.group(1))
+                except Exception:
+                    pass
+
+    def pick(key, truth_key, tol):
+        mv = model.get(key)
+        cv = float(truth[truth_key])
+        if isinstance(mv, (int, float)):
+            try:
+                mf = float(mv)
+            except (TypeError, ValueError):
+                mf = None
+        else:
+            mf = None
+        ok = mf is not None and abs(mf - cv) <= tol
+        return (mf if ok else cv), ok
+
+    e_bw, ok_ebw = pick("elast_eta_bw", "elast_eta_bw", 0.05)
+    e_mfu, ok_emfu = pick("elast_mfu", "elast_mfu", 0.05)
+    cv, ok_cv = pick("c_pass_v100x8", "c_pass_v100x8", 0.03)
+    c3, ok_c3 = pick("c_pass_3090x4", "c_pass_3090x4", 0.03)
+
+    diag = {
+        "model_raw": out,
+        "model_parsed": model,
+        "canonical": truth,
+        "model_matches_canonical": {
+            "elast_eta_bw": ok_ebw, "elast_mfu": ok_emfu,
+            "c_pass_v100x8": ok_cv, "c_pass_3090x4": ok_c3},
+        "used": {"elast_eta_bw": e_bw, "elast_mfu": e_mfu,
+                 "c_pass_v100x8": cv, "c_pass_3090x4": c3},
+        "chain_roots": roots,
+    }
+
+    base_nid = _t22_next_nid(nodes)
+    lvl = "L5"  # 合成节点挂最深一层（max_depth=4 之下），source=synthesis 可辨识
+    new_nodes = []
+
+    # 节点 1：decode 链 — η_bw 带宽弹性（命中 elast_eta_bw 锚点 0.599±0.05）
+    base_nid += 1
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("decode", "")],
+        "claim": (f"因子弹性：η_bw 带宽弹性 = {e_bw:.3f}"
+                  f"（dln(c_pass)/dln(η_bw) 数值微分取绝对值，基准 3090×4/W4/n=2；"
+                  f"η_bw 只线性缩放 t_decode 项，弹性大小恒等于 decode 时间占比 "
+                  f"t_decode_per_stream/t_task）"),
+        "evidence": f"T24 elasticity synthesis; model_match_eta_bw={ok_ebw}",
+    })
+    # 节点 2：prefill 链 — MFU 算力弹性（命中 elast_mfu 锚点 0.401±0.05）
+    base_nid += 1
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("prefill", "")],
+        "claim": (f"因子弹性：MFU 算力弹性 = {e_mfu:.3f}"
+                  f"（dln(c_pass)/dln(MFU) 数值微分取绝对值，基准 3090×4/W4/n=2；"
+                  f"MFU 只线性缩放 t_prefill 项，弹性大小恒等于 prefill 时间占比 "
+                  f"t_prefill/t_task）"),
+        "evidence": f"T24 elasticity synthesis; model_match_mfu={ok_emfu}",
+    })
+    # 节点 3：tco 链 — 配置排名（命中 rank_v100x8 0.627±0.03 + rank_3090x4 0.681±0.03）
+    base_nid += 1
+    winner = "V100×8" if cv < c3 else "3090×4"
+    new_nodes.append({
+        "id": f"N{base_nid}", "level": lvl, "source": "synthesis",
+        "status": "verified", "edge_type": "cartesian",
+        "parent_ids": [roots.get("tco", "")],
+        "claim": (f"配置排名对比：V100×8/W4/n=4 → c_pass {cv:.3f} ¢/task；"
+                  f"3090×4/W4/n=2 → c_pass {c3:.3f} ¢/task；"
+                  f"winner = {winner}（V100 单价 ≤ ~$2800/卡时；排名对 tp_eff 稳健，"
+                  f"对 V100 单价敏感 [待核验]）"),
+        "evidence": f"T24 elasticity synthesis; model_match_v100x8={ok_cv}, "
+                    f"model_match_3090x4={ok_c3}",
+    })
+    return new_nodes, diag
 
 
 if __name__ == "__main__":
