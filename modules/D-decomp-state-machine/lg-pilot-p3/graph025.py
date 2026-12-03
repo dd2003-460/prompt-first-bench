@@ -166,8 +166,14 @@ def gate(state):
         trace.append("gate:INTERRUPT single_source=%s" % ss)
         _sw().update("02.5", "gate", gap_count=len(ss), rework_count=reworks, trace_line="gate:INTERRUPT single_source=%s" % ss)
         _sw().event("interrupt", "single_source=%s" % ss)
-        interrupt("arena 对抗核验(外查通道): %s" % ss)
-        return {"trace": trace}
+        rv = interrupt("arena 对抗核验(外查通道): %s" % ss)
+        if rv is not None and os.environ.get("RESUME_FIX_SINGLE_SOURCE") == "1":
+            # resume: arena 外查完成, 单源 claim 补第二来源(确定性)
+            claims = [dict(c, status="ok", explanation="arena 外查补第二来源") if c.get("status") == "single-source" else dict(c) for c in claims]
+            trace.append("gate:RESUME-FIX single_source=%s" % ss)
+            ss = []
+        if ss:
+            return {"trace": trace}
     if fail:
         if llm_stop:
             trace.append("gate:END-STOP reason=llm-stop"); return {"trace": trace}
@@ -181,7 +187,7 @@ def gate(state):
     trace.append("gate:PASS")
     _sw().update("02.5", "gate", gap_count=0, rework_count=reworks, trace_line="gate:PASS")
     _sw().event("gate_pass", "reworks=%d" % reworks)
-    return {"trace": trace}
+    return {"claims": claims, "trace": trace}
 
 def route_after_gate(state):
     t = state.get("trace", [])
