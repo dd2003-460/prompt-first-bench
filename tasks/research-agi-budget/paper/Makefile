@@ -4,6 +4,7 @@ PAPER := paper
 
 .PHONY: all clean
 all:
+	pdflatex -interaction=nonstopmode $(PAPER).tex
 	latexmk -pdf -interaction=nonstopmode $(PAPER).tex
 
 clean:
