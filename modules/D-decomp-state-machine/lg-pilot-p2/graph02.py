@@ -9,6 +9,7 @@ import json, os, subprocess, sys, time, urllib.request
 from typing import TypedDict, List
 from langgraph.graph import StateGraph, END
 from langgraph.types import interrupt
+import retriever  # 检索引擎: 五级回退 (L0本地/L1结构化/L2社区/L3网页/L4 LLM兜底)
 
 MAX_REWORKS = 6
 ZERO_PROGRESS_LIMIT = 2
@@ -30,6 +31,7 @@ class S(TypedDict, total=False):
     zero_progress_count: int
     fail_items: List[str]
     prev_covered: int
+    evidence: str   # 检索证据累积 (search 节点填充, pipeline 桥接 02.5 用)
     trace: List[str]
 
 def llm(prompt, tag, max_tokens=1000):
@@ -52,14 +54,23 @@ def _parse_gaps(text):
     return gaps
 
 def _rg(query):
-    if not query:
-        return []
-    try:
-        r = subprocess.run(["rg", "-i", "-l", "-F", query], cwd=FIXTURES_DIR,
-                           capture_output=True, text=True, timeout=RG_TIMEOUT)
-        return [l.strip() for l in r.stdout.splitlines() if l.strip()]
-    except Exception:
-        return []
+    """L0 本地缓存检索 (retriever 引擎, 默认 offline 只跑 fixtures/).
+    返回命中来源列表 (兼容旧 search 节点的 sources 字段语义)."""
+    frags = retriever.retrieve(query, "local")
+    return [f["source"] for f in frags if f.get("source")]
+
+def retrieve_for_gaps(gaps, levels=None):
+    """对一组缺口跑多级检索, 返回 {gap_id: [frags]} + 聚合 evidence 文本.
+    graph01 缺口闭环复用此函数: local 缺口第一级命中即止, external 缺口穷尽.
+    levels 可传 None (按 env RETRIEVE_LEVELS/RETRIEVE_OFFLINE 决定)."""
+    out, ev_parts = {}, []
+    for g in gaps:
+        q = g.get("query") or g.get("text", "")
+        frags = retriever.retrieve(q, g.get("kind", "local"), levels=levels)
+        out[g.get("id", "?")] = frags
+        if frags:
+            ev_parts.append(retriever.format_evidence(frags))
+    return out, "\n".join(ev_parts)
 
 def _append_phenom(ex, gid):
     marker = "## [%s]" % gid
@@ -141,14 +152,18 @@ def plan(state):
 def search(state):
     gaps = state.get("gaps", [])
     trace = list(state.get("trace", []))
+    ev_parts = []
     for g in gaps:
-        g["sources"] = _rg(g.get("query", ""))
+        frags = retriever.retrieve(g.get("query", ""), g.get("kind", "local"))
+        g["sources"] = [f["source"] for f in frags if f.get("source")]
+        if frags:
+            ev_parts.append(retriever.format_evidence(frags))
     _write_artifact(state.get("goal", ""), gaps)
     _sl = float(os.environ.get("NODE_SLEEP", "0"))
     if _sl:
         time.sleep(_sl)
     trace.append("search:hits=%s" % {g["id"]: len(g["sources"]) for g in gaps})
-    return {"gaps": gaps, "trace": trace}
+    return {"gaps": gaps, "evidence": "\n".join(ev_parts), "trace": trace}
 
 def verify(state):
     gaps = state.get("gaps", [])

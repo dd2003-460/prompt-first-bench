@@ -9,6 +9,7 @@ import json, os, re, time, urllib.request
 from typing import TypedDict, List
 from langgraph.graph import StateGraph, END
 from langgraph.types import interrupt
+import retriever  # 检索引擎: 五级回退 (L0本地/L1结构化/L2社区/L3网页/L4 LLM兜底)
 
 MAX_REWORKS = 6
 ZERO_PROGRESS_LIMIT = 2
@@ -26,6 +27,9 @@ class S(TypedDict, total=False):
     locked: List[dict]      # 未被质疑的一级因素, 定向rework时锁定原样保留
     rewrite_ids: List[str]  # 本轮需重写的一级因素id
     expected_ids: List[str] # 定向rework后被质疑id, ortho-check执法target-lost(消费后清)
+    evidence: str           # 缺口检索证据 (gap_retrieve 累积填充, 回喂 decompose 的 ev_block)
+    retrieved_gaps: List[str]  # 已检索过的 gap id (防死循环去重)
+    ext_zero_gaps: List[str]   # external 缺口穷尽检索后仍零命中 (gate 据此 interrupt 外查)
     trace: List[str]
 
 def llm(prompt, tag, max_tokens=2000, model=None):
@@ -206,7 +210,7 @@ g1\t缺口描述
 
 最后追加一行:
 continue\tyes/no\t理由
-
+{ev_block}
 目标: {goal}"""
                 raw = llm(prompt,"decompose")
                 trace.append(f"decompose:targeted reworks={reworks} targets={targets} len={len(raw)}")
@@ -239,7 +243,7 @@ g1\t缺口描述
 
 最后追加一行:
 continue\tyes/no\t理由
-
+{ev_block}
 目标: {goal}"""
                 raw = llm(prompt,"decompose")
                 trace.append(f"decompose:llm reworks={reworks} len={len(raw)}")
@@ -251,6 +255,15 @@ continue\tyes/no\t理由
     if os.environ.get("INJECT_BASIS_GAP")=="1":
         gaps.append({"id":"gb","text":"需要换基：引入贝叶斯压缩框架","kind":"basis"})
         trace.append("decompose:injected-basis-gap")
+    if os.environ.get("INJECT_LOCAL_GAP")=="1" and reworks==0:
+        # 闭环测试注入: 一个 local 缺口, query 指向 fixtures 已有词 (offline 必命中)
+        gaps.append({"id":"gl","text":"Roofline 拐点公式未在因子树覆盖","query":"roofline knee","kind":"local"})
+        trace.append("decompose:injected-local-gap")
+    if os.environ.get("INJECT_EXT_GAP")=="1" and reworks==0:
+        # 端到端验证注入: external 缺口, query 指向 fixtures 没有但真网络(L1+)有的词.
+        # external 穷尽模式: L0 不命中 -> L1 arXiv/wiki 命中 -> evidence 含真网络级别.
+        gaps.append({"id":"ge","text":"投机解码接受率定义未在因子树覆盖","query":"speculative decoding acceptance rate","kind":"external"})
+        trace.append("decompose:injected-ext-gap")
     # 生成节点不校验(校验归 ortho-check); 只记原始数量供 delta
     out = {"factors":factors,"gaps":gaps,"reworks":reworks,"llm_stop":llm_stop,"trace":trace}
     if expected_ids: out["expected_ids"] = expected_ids
@@ -438,6 +451,38 @@ def challenge(state):
     if _sl: time.sleep(_sl)
     return {"fail_items":fail,"challenges":chs,"rewrite_ids":targets,"locked":locked,"trace":trace}
 
+def gap_retrieve(state):
+    """缺口驱动检索节点: 对未检索的 local/external 缺口跑多级回退检索,
+    累积 evidence 回喂 decompose; external 穷尽零命中记入 ext_zero_gaps (gate 据此 interrupt).
+    GAP_RETRIEVE!=1 时防御性直通 (不应被路由到此)."""
+    trace = list(state.get("trace",[]))
+    if os.environ.get("GAP_RETRIEVE") != "1":
+        trace.append("gap_retrieve:disabled"); return {"trace":trace}
+    gaps = state.get("gaps",[])
+    retrieved = list(state.get("retrieved_gaps",[]))
+    todo = [g for g in gaps if g.get("kind") in ("local","external") and g.get("id") not in retrieved]
+    if not todo:
+        trace.append("gap_retrieve:none-todo"); return {"trace":trace}
+    frags_map, ev_parts = {}, []
+    for g in todo:
+        q = g.get("query") or g.get("text","")
+        frags = retriever.retrieve(q, g.get("kind","local"))
+        frags_map[g.get("id","?")] = frags
+        if frags:
+            ev_parts.append(retriever.format_evidence(frags))
+    ev = "\n".join(ev_parts)
+    prev_ev = state.get("evidence","")
+    new_ev = (prev_ev + "\n" + ev).strip() if (prev_ev and ev) else (ev or prev_ev)
+    new_retrieved = retrieved + [g.get("id") for g in todo]
+    ext_zero = list(state.get("ext_zero_gaps",[]))
+    for g in todo:
+        if g.get("kind")=="external" and not frags_map.get(g.get("id")):
+            ext_zero.append(g.get("id"))
+    hit_summary = {g.get("id"): len(frags_map.get(g.get("id"),[])) for g in todo}
+    trace.append(f"gap_retrieve:did={[g.get('id') for g in todo]} hits={hit_summary}")
+    return {"evidence":new_ev, "retrieved_gaps":new_retrieved, "ext_zero_gaps":ext_zero,
+            "reworks":state.get("reworks",0)+1, "trace":trace}
+
 def gate(state):
     trace = list(state.get("trace",[]))
     reworks, fail = state.get("reworks",0), state.get("fail_items",[])
@@ -447,6 +492,20 @@ def gate(state):
         trace.append(f"gate:INTERRUPT basis={[g['id'] for g in bg]}")
         interrupt(f"换基判断(不可逆,等D): {bg[0]['text']}")
         return {"trace":trace}
+    # 缺口检索闭环 (GAP_RETRIEVE=1 时激活; 关闭则既有行为逐字节不变)
+    if os.environ.get("GAP_RETRIEVE")=="1":
+        if reworks >= MAX_REWORKS:
+            trace.append("gate:END-CAP"); return {"trace":trace}
+        retrieved = state.get("retrieved_gaps",[])
+        todo = [g for g in gaps if g.get("kind") in ("local","external") and g.get("id") not in retrieved]
+        if todo:
+            trace.append(f"gate:RETRIEVE gaps={[g['id'] for g in todo]} reworks={reworks}")
+            return {"trace":trace}
+        ez = state.get("ext_zero_gaps",[])
+        if ez:
+            trace.append(f"gate:INTERRUPT external-exhausted={ez}")
+            interrupt(f"外查通道(穷尽检索零命中): external={ez}")
+            return {"trace":trace}
     if fail:
         if llm_stop: trace.append("gate:END-STOP reason=llm-stop"); return {"trace":trace}
         if zpc >= ZERO_PROGRESS_LIMIT: trace.append("gate:END-STOP reason=zero-progress"); return {"trace":trace}
@@ -458,6 +517,8 @@ def gate(state):
 
 def route_after_gate(state):
     t = state.get("trace",[])
+    if t and t[-1].startswith("gate:RETRIEVE"):
+        return "gap_retrieve"
     return "decompose" if (t and t[-1].startswith("gate:FAIL")) else END
 
 def build_graph(checkpointer=None):
@@ -466,11 +527,13 @@ def build_graph(checkpointer=None):
     g.add_node("ortho-check", ortho_check)
     g.add_node("challenge", challenge)
     g.add_node("gate", gate)
+    g.add_node("gap_retrieve", gap_retrieve)
     g.set_entry_point("decompose")
     g.add_edge("decompose","ortho-check")
     g.add_edge("ortho-check","challenge")
     g.add_edge("challenge","gate")
-    g.add_conditional_edges("gate", route_after_gate, {"decompose":"decompose",END:END})
+    g.add_conditional_edges("gate", route_after_gate, {"decompose":"decompose","gap_retrieve":"gap_retrieve",END:END})
+    g.add_edge("gap_retrieve","decompose")
     return g.compile(checkpointer=checkpointer)
 
 if __name__ == "__main__":
