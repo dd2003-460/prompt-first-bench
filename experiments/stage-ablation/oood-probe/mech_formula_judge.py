@@ -581,6 +581,10 @@ L4_UNIT_FAMILY = {u: i for i, us in enumerate([
 # 非字母数字/斜杠尾随）剥离, 变量名里的字母不受影响。
 L4_CHAIN_EXTRA_UNITS = ['kJ', 'MJ', 'KB', 'ns', 'us', 'GHz', 'MHz',
                         'J', 'W', 's', 'h', 'C', 'tok', 'token', '%']
+# T35-G: 'e' 移出扩展单位表——旧表把 e 记法 (27e9/1e9) 的 e 当单位剥掉
+# (GD 正则 [0-9.)] 前缀命中) → 残片 e9/e14 变 unresolved var → 10 个
+# 原 pass 检查点退化 unverifiable (2026-12-05 实证)。e 不是单位词, 移除
+# 后 e 记法在 decl-chain 内由 *10^ 展开兜底 (变量路径不变, 行为同基线)。
 L4_CHAIN_UNIT_WORDS = L4_UNIT_WORDS + L4_CHAIN_EXTRA_UNITS
 L4_CHAIN_UNIT_GD_RE = re.compile(
     r'([0-9.)])\s*(' + '|'.join(re.escape(w) for w in L4_CHAIN_UNIT_WORDS)
@@ -651,7 +655,12 @@ def _l4_clean(s, preserve_balanced=False):
     s = _l4_brace_div(s)
     s = s.replace('{', '').replace('}', '')
     s = s.replace('^{}', '')
-    s = re.sub(r'(\d)(?=[A-Za-z])', r'\g<1> * ', s)  # 10^9 → 10 ^ 9
+    s = re.sub(r'(\d)(?=[A-Za-z](?!\d))', r'\g<1> * ', s)  # 10^9 → 10 ^ 9
+    # T35-G 守卫 (?!\d): e 记法 (1e12/27e9) 的 e 后跟指数数字, 不插 *——
+    # 旧规则把 1e12 拆成 `1 * e12` → 解析器报 undefined var e → 变量路径
+    # 检查点 actual=None → 假 unverifiable (N43 实证)。守卫后 e 记法原样
+    # 交给 _L4_TOKEN_RE (原生识别)。仅影响"数字+字母+数字"序列 (e 记法),
+    # 普通数字-单位序列 (27e / 10K) 行为不变。
     s = s.replace('×', '*').replace('÷', '/')
     s = s.replace('[', '(').replace(']', ')')
     s = re.sub(r'\s+', ' ', s).strip()
@@ -939,6 +948,32 @@ def _l4_extract_eqs(claim_norm):
                 break
             j += 1
         raw = claim_norm[i + 1:j]
+        # T35-G: 尾部条件注解整组切除——`Retry_Factor = 1.0 (PassRate=100%)`
+        # 的括注是条件限定（内含 =/≈ 赋值），不是等式链的另一段值；不切则
+        # 被 split 成第二段与主值互比 → 假 fail（N73: 1.0 vs 100.0 实证）。
+        # 守卫: 仅当**括号前是纯字面量**（数字/小数, 无单位词）且括号组
+        # 平衡且含 =/≈ 才切——`1738 Ws (H100, P_success=0.8, ...)` (N131)
+        # 括号前有单位词 → 不切, 保持基线行为（其检查点维持 unverifiable,
+        # 不因本修失去覆盖）。
+        while True:
+            k = raw.rfind('(')
+            if k < 0:
+                break
+            depth, m2 = 0, k
+            while m2 < len(raw):
+                if raw[m2] == '(':
+                    depth += 1
+                elif raw[m2] == ')':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                m2 += 1
+            if m2 < len(raw) and depth == 0 and m2 == len(raw) - 1 and \
+                    ('=' in raw[k:m2 + 1] or '≈' in raw[k:m2 + 1]) and \
+                    re.fullmatch(r'\s*-?\d+\.?\d*\s*', raw[:k]):
+                raw = raw[:k].rstrip()
+                continue
+            break
         if not re.search(r'\d', raw):
             continue
         out.append((lhs, raw))
@@ -1008,7 +1043,8 @@ def _l4_infer_unit(unitless_val, unitful_val, unitful_unit, side):
 def _l4_chain_eval_seg(s, check_range=True):
     """decl-chain 单段字面量求值（T28 修: 逐段算术, 增强 decl-chain 解析）。
     只做 _l4_clean/_l4_eval_decl 之上的预处理, 不改共享管线:
-      ① 比较注解 `> X` 截掉（N137）; ② 科学计数法 27e9 → 27*10^9;
+      ① 比较注解 `> X` 截掉（N137）; ② e 记法原样保留（T35-G: 旧 *10^
+      展开破坏 / 绑定致假 fail, _L4_TOKEN_RE 原生识别）;
       ③ 每量后缀 /token /hour 剥掉（保留基单位）; ④ % 后缀 → *0.01;
       ⑤ 尾随注释切除: 首个 '(' 后含字母/中文 → 截到该 '(' 前;
       ⑥ 不平衡括号补齐（`a)/(b` → `(a)/(b`, N37/N59; `(...` 补右括号, N92）。
@@ -1022,7 +1058,13 @@ def _l4_chain_eval_seg(s, check_range=True):
     gm = re.search(r'>\s+[A-Za-z\u4e00-\u9fff]', s)
     if gm:
         s = s[:gm.start()]
-    s = re.sub(r'(\d)e(\d+)', r'\1*10^\2', s)
+    # T35-G: e 记法展开为**括号整体** `(\1*10^(\2))`——旧展开 `\1*10^\2`
+    # 破坏 / 的绑定 (`X / 1e9` → `X / 1 * 10^9` = X*1e9, N78/N114-116/
+    # N122-123/N142-143 假 fail 实证: actual 偏大 1e18~1e19 倍)。括号整体
+    # 保住除数绑定; 同时覆盖小数尾数 (3.11e14) 与带符号指数 (4e-7)。
+    # 变量路径 (_l4_eval_decl) 不经此处, 由 _l4_clean 的 (?\d) 守卫 +
+    # _L4_TOKEN_RE 原生 e 记法兜底。
+    s = re.sub(r'(\d+\.?\d*)[eE]([+-]?\d+)', r'(\1*10^(\2))', s)
     # 每量后缀 (/token /hour /h 等): 数量后缀, 非单位族 → 剥掉保留基单位
     # (N36 `8.75 J/token` → 基单位 J; N77 `1.62/hour` → 1.62)。
     # 不含 /s: 吞吐单位 GB/s、token/s 以 /s 结尾, 剥掉会破坏单位。
