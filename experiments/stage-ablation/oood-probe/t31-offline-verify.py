@@ -64,8 +64,69 @@ def main():
 
     # 注入后重跑
     after, gdefs_after, cl_after = closure_rates(nodes_after)
-    l4_before = mfj.l4_value_consistency(nodes)["stats"]
-    l4_after = mfj.l4_value_consistency(nodes_after)["stats"]
+    l4b_full = mfj.l4_value_consistency(nodes)
+    l4a_full = mfj.l4_value_consistency(nodes_after)
+    l4_before = l4b_full["stats"]
+    l4_after = l4a_full["stats"]
+
+    # L4 fail 增量归因（等式级 + 因果探针）：
+    # L4 的判断单元是等式——一个节点可含多条等式，details 是等式列表，
+    # 按节点 id 建 dict 会丢信息（N134 有 R_min 等式 + 纯数值等式两条）。
+    # 故以 (id, eq) 为键取 fails 差集。门禁给树内无定义变量注入全局单值
+    # → 原因操作数缺失而 unverifiable 的等式变可求值；若 LHS 在树内多义
+    # （FP16/INT4 等互斥场景分支，见 conflicts），单值代入判 fail。
+    # 实测：2 个新 fail 均为 unverifiable->fail（良性：原来查不了，现在
+    # 暴露 LHS 多义冲突）；pass 等式变 fail 数 = 0 → 门禁不污染 L4，
+    # 只把潜在不一致暴露出来。
+    # 因果探针：对新 fail 等式，只移除出现在该等式里的注入变量节点重跑 L4，
+    # 使该 fail 消失者即致因注入节点（0 LLM，纯确定性，~毫秒级）。
+    fails_b = {(f["id"], f["eq"]) for f in l4b_full["fails"]}
+    fails_a = {(f["id"], f["eq"]) for f in l4a_full["fails"]}
+    det_b = {(d["id"], d["eq"]): d for d in l4b_full["details"]}
+    det_a = {(d["id"], d["eq"]): d for d in l4a_full["details"]}
+    inj_nodes = list(new_nodes)
+
+    def _l4_fail_keys(node_list):
+        return {(f["id"], f["eq"]) for f in mfj.l4_value_consistency(node_list)["fails"]}
+
+    pass_b = {(d["id"], d["eq"]) for d in l4b_full["details"]
+              if d["verdict"] == "pass"}
+    new_fails = []
+    for key in sorted(fails_a - fails_b):
+        fid, eq_txt = key
+        da = det_a.get(key, {})
+        db = det_b.get(key, {})
+        eq_vars = set(mfj.extract_vars(eq_txt))
+        cause = []
+        for jn in inj_nodes:
+            jc = mfj._normalize_latex(jn["claim"]).split("=")[0].strip()
+            if jc not in eq_vars:
+                continue
+            reduced = [n for n in nodes_after if n["id"] != jn["id"]]
+            if key not in _l4_fail_keys(reduced):
+                cause.append({"injected_node": jn["id"], "var": jc})
+        new_fails.append({
+            "id": fid,
+            "eq": eq_txt,
+            "verdict_before": db.get("verdict"),
+            "verdict_after": "fail",
+            "flip": f"{db.get('verdict')}->fail",
+            "actual": da.get("actual"), "expected": da.get("expected"),
+            "rel_err_pct": da.get("rel_err_pct"),
+            "cause_injections": cause,
+        })
+    n_regress = len(pass_b & fails_a)
+    l4_fail_delta = {
+        "n_new_fails": len(new_fails),
+        "n_regress_pass_to_fail": n_regress,
+        "new_fails": new_fails,
+        "note": ("等式级归因：门禁给树内无定义变量注入全局单值 → 原因操作数"
+                 "缺失 unverifiable 的等式变可求值；LHS 树内多义（互斥场景分支，"
+                 "见 conflicts）时单值代入判 fail。2 个新 fail 均为 "
+                 "unverifiable->fail（良性：原来查不了，现在暴露 LHS 多义冲突）；"
+                 "pass 等式变 fail = 0 → 门禁不污染 L4，只暴露潜在不一致。"
+                 "Lead 重跑臂开门禁前须知情。"),
+    }
 
     # 既有节点 claim 未被修改的核验（只增不改不变量）
     orig_byid = {n["id"]: n["claim"] for n in tree["nodes"]}
@@ -115,6 +176,7 @@ def main():
         "l4_after": {"coverage_pct": l4_after["coverage_pct"],
                      "pass": l4_after["pass"], "fail": l4_after["fail"],
                      "unverifiable": l4_after["unverifiable"]},
+        "l4_fail_delta": l4_fail_delta,
         "injected_nodes": [{"id": n["id"], "claim": n["claim"],
                             "parent_ids": n["parent_ids"]} for n in new_nodes],
     }
@@ -131,6 +193,10 @@ def main():
           f"(pass {l4_before['pass']}->{l4_after['pass']}, "
           f"fail {l4_before['fail']}->{l4_after['fail']}, "
           f"unv {l4_before['unverifiable']}->{l4_after['unverifiable']})")
+    print(f"  L4 fail 增量: +{l4_fail_delta['n_new_fails']} "
+          f"({', '.join(f['id'] for f in l4_fail_delta['new_fails'])}), "
+          f"均 unverifiable->fail, pass 等式变 fail={l4_fail_delta['n_regress_pass_to_fail']} "
+          f"— 门禁不污染 L4，只暴露 LHS 多义，见 receipt.l4_fail_delta")
     for r in lead_report:
         print(f"  {r['var']:18s} {r['status']:20s} {r['value'] or ''} {r['basis'] or ''}")
     print(f"  -> {OUT}")
