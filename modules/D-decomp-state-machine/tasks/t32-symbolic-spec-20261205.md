@@ -58,4 +58,4 @@
 - 树结构零变化：53 节点/编号/父子/split/leaf/SHARE/BOUND 全保留，只动映射表列出的 11 处。
 - 树区外数字（SHARED 表 0.275/17%、头部 changelog 36→52）不动，回执里标「树区外，待 D 裁」。
 - calc.py / mech_formula_judge.py / tree-v0.md 不许改。
-- 每 patch 后立即 commit（decomp 仓库），回执 ≤300 字。
+- 每 4 处 patch commit 一次（共 4 次 commit：映射 1-4 / 5-8 / 9-11 / 变量表节），回执 ≤200 字。
