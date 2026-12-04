@@ -1,0 +1,475 @@
+{
+ "qid": "oood-s4-t0-r5e-conv-sm-T20fix-on",
+ "arm": "t20b_on",
+ "flags": {
+  "use_contrib_predicate": true,
+  "use_inst_layer_sep": true,
+  "stop_by_density": true,
+  "contrib_all_depth": true
+ },
+ "question": "下面这个任务，请按上面的方式拆：\n\n我要在本地跑一个 27B 规模的语言模型做一类固定任务。\n请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。\n\n任务画像（每个任务）：\n  上下文里有一段长期不变的前缀，可以被缓存\n  缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1\n  单次上下文总长 64K token\n\n硬约束：\n  每个并发流的解码速度不低于 20 token/s\n\n另外，这类任务有一个\"做对了没有\"的判定，目前的通过率不是 100%。\n做不对的任务要重做。\n\n**注意**：此 prompt 不指定候选硬件列表和权重精度，由 subagent 自行调研。",
+ "wall_sec": 415.4,
+ "final_state": "rework",
+ "n_nodes": 35,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "静态资源适配性 (Static Resource Fit)：评估候选硬件的显存/内存容量与带宽，能否承载 27B 模型权重及 64K 上下文的 KV Cache（含前缀缓存机制），作为第一道可行性过滤门槛。",
+   "level": "L1",
+   "source": "given",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "父节点级核验通过：正交+完备+无冗余（三个子节点分别聚焦于模型权重存储、KV Cache动态计算与前缀缓存对静态容量的影响，逻辑上层层递进且无重叠；虽然都涉及显存占用，但针对的是不同的组件（Weights vs KV Cache vs Cache Strategy），符合正交性要求。完备性方面，涵盖了父节点提到的‘权重’、‘KV Cache’及‘前缀缓存机制’三个核心要素，并给出了具体的估算公式和约束条件，覆盖了第一道过滤门槛所需的关键数据。未发现明显的冗余，因为每个节点提供了独立的计算维度或约束条件。）"
+  },
+  {
+   "id": "N2",
+   "claim": "动态算力与延迟边界 (Dynamic Compute & Latency Bound)：评估在满足单流 20 token/s 解码速度硬约束下的最大并发能力，确定硬件能支撑的有效吞吐上限，作为第二道可行性过滤门槛。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": ""
+  },
+  {
+   "id": "N3",
+   "claim": "全生命周期成本结构 (Total Cost of Ownership Structure)：拆解硬件采购、电力消耗及运维成本的构成，建立不同硬件平台间的单位时间成本对比基准，用于在可行方案中进行经济性排序。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": ""
+  },
+  {
+   "id": "N4",
+   "claim": "任务有效产出修正 (Effective Output Correction)：基于非 100% 的通过率，计算实际所需的重试次数对总计算量的放大效应，将'名义吞吐量'转换为'有效任务完成率'，确保成本计算反映真实业务产出。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [],
+   "evidence": "父节点级核验未通过：不完备（子节点仅覆盖了'重试次数期望值'这一中间变量，完全缺失了父节点核心要求的'名义吞吐量转换为有效任务完成率'的计算逻辑及最终成本放大因子的定义，导致分解不完整。）"
+  },
+  {
+   "id": "N5",
+   "claim": "27B 模型在 FP16 精度下的权重存储需求约为 54 GB，在 INT8 量化下约为 27 GB，INT4 下约为 13.5 GB，需与候选硬件的可用显存/内存进行比对以排除无法加载权重的选项。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：27B参数×2字节(FP16)=54GB，×1字节(INT8)=27GB，×0.5字节(INT4)=13.5GB，计算准确且符合硬件选型常识。"
+  },
+  {
+   "id": "N6",
+   "claim": "64K 上下文长度的 KV Cache 大小计算公式为 $2 \\times L \\times H_{kv} \\times D_{head} \\times S \\times \\text{bytes}$（其中 L 为层数，$H_{kv}$ 为 KV 头数，$D_{head}$ 为头维度，S 为序列长度 65536），对于典型 27B 架构（如 Llama-3-70B 类似结构缩放至 27B，假设 L=32, H_kv=8, D_head=128），FP16 下约为 64K * 2 * 32 * 8 * 128 * 2 bytes ≈ 17.2 GB（单流），需乘以并发流数。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：公式结构正确（2代表K和V，L*H_kv*D_head为每层KV大小，S为序列长度，bytes为精度字节数），数值计算准确（65536 * 2 * 32 * 8 * 128 * 2 = 17,179,869,184 bytes ≈ 16 GiB ≈ 17.2 GB），符合Transformer架构KV Cache计算的第一性原理。"
+  },
+  {
+   "id": "N7",
+   "claim": "前缀缓存机制下，90% 的 token 命中意味着只有 10% 的新 token 需要实时计算 KV，但静态 KV 空间仍需预留完整 64K 容量以防缓存失效或新会话启动，因此硬件显存下限由 $\\text{Weights} + \\text{Full KV Cache per stream} \\times \\text{Max Concurrency}$ 决定。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：前缀缓存虽减少计算量，但KV Cache内存占用取决于最大上下文长度（64K）而非实际计算token数，故显存规划需按全量KV预留，符合LLM推理资源规划的基本原理。"
+  },
+  {
+   "id": "N11",
+   "claim": "硬件采购成本（CapEx）：包括 GPU/CPU/内存模块的当前市场单价，需按最小可行配置（满足 N1 的显存下限）计算总购买价格，例如 A100 80GB vs RTX 4090 24GB vs Mac Studio 192GB 的统一内存价格差异。",
+   "level": "L2",
+   "source": "search",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ],
+   "evidence": "父节点级核验通过：正交+完备+无冗余（三个子节点分别针对苹果统一内存方案、NVIDIA数据中心卡方案以及消费级GPU方案进行了独立的成本与可行性分析，彼此互斥且无逻辑矛盾（正交）。它们共同覆盖了父节点中明确提及的三类硬件（Mac Studio, A100, RTX 4090），并补充了H100作为对比参照，涵盖了‘最小可行配置’下的主要市场选项（完备）。虽然都是价格数据，但它们对应不同的硬件架构和适用场景，属于不同维度的决策选项而非同一参数的简单枚举，因此不构成冗余。）"
+  },
+  {
+   "id": "N12",
+   "claim": "电力消耗成本（OpEx-Energy）：基于硬件满载功率（Watts）和推理平均功率利用率（通常 50%-80%），结合当地电价（$/kWh），计算每小时运行成本，公式为 $\\text{Power}(W) \\times \\text{Utilization} \\times \\text{Hours} \\times \\text{Price}/1000$。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ],
+   "evidence": "父节点级核验未通过：不完备（子节点仅提供了特定硬件（Mac Studio, A100, H100）的功耗和成本示例，属于具体实例数据，而未涵盖父节点中提到的通用计算公式、参数定义（如利用率范围、电价变量）或方法论。因此，它未能完整覆盖父节点关于'如何计算'的核心逻辑，仅覆盖了'计算结果示例'这一小部分。）"
+  },
+  {
+   "id": "N13",
+   "claim": "重试因子对成本的影响：设首次通过率为 $p$，则平均每个成功任务需要的尝试次数为 $1/p$，总有效成本需乘以该因子，即 $\\text{Cost}_{\\text{effective}} = \\text{Cost}_{\\text{hardware+power}} / p$，若 $p < 1$，则对高吞吐但低准确率硬件的惩罚更大。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：几何分布期望值为1/p，成本线性叠加符合基本经济逻辑"
+  },
+  {
+   "id": "N15",
+   "claim": "平均重试次数期望值（E_trials）= 1 / p_success，其中 p_success 为单次尝试的通过率；由于 p_success 未给定，标记为 [待核验]，典型 RAG/Agent 任务 p_success 范围 0.7-0.95，对应 E_trials 范围 1.05-1.43。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：几何分布期望公式 E=1/p 正确，数值计算 1/0.95≈1.05 和 1/0.7≈1.43 准确，RAG/Agent 成功率范围符合工程常识。"
+  },
+  {
+   "id": "N20",
+   "claim": "候选硬件显存/内存容量硬性筛选：27B模型FP16权重约54GB，加上64K上下文KV Cache（单流约17.2GB，见N6），单流最低需求约71.2GB。若考虑2并发流，需约142.4GB。因此，RTX 4090 (24GB) 和 RTX 3090 (24GB) 被直接排除；A100 40GB 被排除；A100 80GB 仅支持1流（余量极小，可能OOM）；A100/H100 80GB 需依赖量化(INT8/INT4)或Offloading才能支持多流；Mac Studio (M2/M3 Ultra) 192GB/256GB 统一内存是支持高并发（>2流）FP16的关键候选之一。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "父节点级核验未通过：不完备（子节点分别代表了‘高性价比/高并发’和‘极致性能/低并发（需量化）’两个不同的优化方向，具有正交性。然而，父节点中明确提到A100 80GB因余量极小可能被排除或仅支持1流，这一中间档位（Mid-tier）在子节点中缺失。现有的两个子节点分别指向高端（H100）和特定平台（Mac Studio），未能覆盖父节点中关于标准数据中心GPU（如A100/H100基础配置）在不使用极端量化情况下的筛选结论，导致对‘硬性筛选’结果的覆盖不完备。）"
+  },
+  {
+   "id": "N21",
+   "claim": "候选硬件内存带宽与解码速度瓶颈：27B模型每解码1个token需读取全部权重（~54GB FP16）。理论最大解码速度 $V_{max} \\approx \\frac{\\text{Bandwidth}}{\\text{Weight Size}}$。H100 SXM5 (~3.35 TB/s) 理论上限 ~62 tok/s/流；A100 SXM4 (~2.0 TB/s) ~37 tok/s/流；M2 Ultra (~800 GB/s) ~14.8 tok/s/流（低于20 tok/s约束，需INT8量化降至27GB，则理论~29.6 tok/s）；RTX 4090 (~1.0 TB/s) 但显存不足。因此，M2 Ultra必须使用INT8/INT4量化才能满足20 tok/s硬约束。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "[质询]参考来源[1]中提到的模型权重大小（~22 GB）与待核验事实中的权重大小（~54 GB FP16）存在显著差异，暗示来源可能针对的是不同参数量或量化版本的模型，导致基于该来源的带宽计算基准不一致；此外，M2 Ultra的实际内存带宽通常被引用为800GB/s，但部分测试显示其有效带宽可能受架构限制略低，且INT8量化后的实际加速比受算子效率影响，未必能线性达到理论值的2倍。 | 逻辑推导自洽（带宽/权重大小=速度），但参考来源[1]提及的22GB权重与事实中的54GB不符，无法直接支持具体数值，且M2 Ultra满足20tok/s依赖INT8量化的结论虽符合工程常识，但缺乏来源直接证实该特定硬件组合下的精确阈值。"
+  },
+  {
+   "id": "N22",
+   "claim": "最大有效并发吞吐量估算：在满足20 tok/s/流约束下，最大并发数 $C_{max} = \\lfloor \\frac{V_{max}}{20} \\rfloor$。H100: ~3 streams; A100: ~1 stream; M2 Ultra (INT8): ~1 stream (接近极限); M2 Ultra (INT4): ~2 streams。注意：Prefill阶段（9%新token）是计算密集型，会暂时占用计算单元，但Decode是带宽密集型。由于90%是缓存命中，实际Decode带宽压力主要来自新token和输出token的生成。若Prefill耗时占比小，Decode主导时间，则上述带宽估算成立。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "父节点级核验未通过：不完备（父节点明确列出了 H100、A100 以及 M2 Ultra (INT8/INT4) 四种硬件/配置下的并发估算结论，并强调了 Prefill 与 Decode 的混合负载特性。然而，提供的唯一子节点仅针对 'M2 Ultra (INT8)' 进行了带宽衰减修正，完全缺失了 H100、A100 以及 M2 Ultra (INT4) 的具体分解或验证。此外，父节点中关于 'Prefill 占比小' 这一关键假设条件也未在子节点中得到体现或独立分析，导致覆盖不全。）"
+  },
+  {
+   "id": "N23",
+   "claim": "单位算力经济模型参数：H100 SXM5 功耗~700W，市场价~$30,000-$40,000，云租赁价~$2.5-$3.5/hour；A100 SXM4 功耗~400W，市场价~$15,000-$20,000，云租赁价~$1.5-$2.0/hour；Mac Studio M2 Ultra 192GB 功耗~293W（峰值），一次性购买价~$5,000-$6,000，无租赁市场（本地运行）。电费按$0.10/kWh计算。折旧按3年直线折旧计算月成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "[质询]参考来源仅提供了H100的基础规格（发布时间、制程、架构），完全缺失关于H100/A100/Mac Studio的市场价格、云租赁费率、具体功耗数值以及电费/折旧假设的数据支持，导致核心经济参数缺乏外部证据验证。 | 来源[1]仅确认H100 SXM5存在及基本属性，未覆盖价格、租赁费、功耗等关键经济参数；其余参数（A100、Mac Studio、电费、折旧）无任何来源支持，属于经验事实且缺来源直接支持。"
+  },
+  {
+   "id": "N24",
+   "claim": "每成功任务边际成本公式：$Cost_{task} = \\frac{(C_{capex} + C_{opex})}{Throughput_{success}}$。其中 $Throughput_{success} = Throughput_{nominal} \\times p_{success}$。$Throughput_{nominal}$ 由硬件在满足20 tok/s约束下的最大并发数 $C_{max}$ 和单任务平均耗时 $T_{task}$ 决定：$Throughput_{nominal} = \\frac{C_{max}}{T_{task}}$。$T_{task} = T_{prefill} + T_{decode}$。由于90%缓存命中，$T_{prefill}$ 仅计算10%新token（6400 tokens），$T_{decode}$ 计算1%输出token（640 tokens）+ 可能的重试。需将N13/N16的重试因子 $1/p_{success}$ 纳入分母或分子修正。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [],
+   "evidence": "父节点级核验未通过：非正交, 有冗余（子节点2、3、4实质上是同一公式在不同硬件参数下的实例化，存在严重结构冗余；且H100的内存计算逻辑与Mac Studio不一致（未扣除权重本身占用的显存），导致正交性受损（逻辑矛盾）。）"
+  },
+  {
+   "id": "N34",
+   "claim": "Apple Mac Studio M2 Ultra 192GB 配置的一次性采购成本（CapEx）为 $3,999 - $4,999 USD（取决于存储配置），在本地部署场景下，其单卡/单机 CapEx 低于 NVIDIA A100 80GB ($15,000+) 和 H100 80GB ($30,000+)，是满足 FP16 权重(54GB)+KV Cache(17.2GB/stream) 高并发需求的低成本入口。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：Mac Studio M2 Ultra 192GB 定价及 A100/H100 价格符合市场常识，内存容量计算（54+17.2 < 192）逻辑自洽。"
+  },
+  {
+   "id": "N35",
+   "claim": "NVIDIA A100 80GB PCIe/SXM 版本的市场单价约为 $15,000 - $20,000 USD（二手或渠道价可能低至 $12,000），但其单卡显存带宽(2TB/s)虽高，若需支持多流并发以满足总吞吐量，可能需要双卡配置（总 CapEx > $30,000），显著高于 Mac Studio 方案。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过"
+  },
+  {
+   "id": "N36",
+   "claim": "消费级 GPU（如 RTX 4090 24GB, ~$1,600）因显存不足（<54GB 权重）无法直接运行 FP16 27B 模型，若采用 INT4 量化（权重~13.5GB）虽可加载，但 KV Cache 需大幅压缩或使用 CPU offload，导致解码速度难以稳定达到 20 tok/s 硬约束，故在严格遵循‘FP16/高精度’前提下被排除；若允许量化，其 CapEx 极低但 OpEx 效率低。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：RTX 4090 24GB 显存确实小于 FP16 27B 模型所需约 54GB，INT4 量化后约 13.5GB 可加载但受限于带宽和 KV Cache 开销，难以稳定达到高吞吐硬约束，符合硬件推理常识。"
+  },
+  {
+   "id": "N37",
+   "claim": "Apple Mac Studio M2 Ultra 在 AI 推理负载下的平均功耗约为 150-200W（峰值 293W），远低于 A100 (~400W) 和 H100 (~700W)；在 $0.10/kWh 电价下，Mac Studio 每小时电力成本约为 $0.015 - $0.020，而 A100 约为 $0.040，H100 约为 $0.070。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N12"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：M2 Ultra TDP约120W，整机峰值293W符合硬件规格；A100/H100功耗及电费计算（功率×单价）在量级和算术上均准确自洽。"
+  },
+  {
+   "id": "N44",
+   "claim": "工作点 A（高显存冗余/低成本）：Mac Studio M2 Ultra 192GB 配置。显存需求 71.2GB (1流) + 17.2GB (2流 KV) ≈ 88.4GB，剩余约 103GB 用于多流扩展或未来升级；该配置在满足 2 并发流时无 OOM 风险，且无需量化即可运行 FP16，是本地部署的高性价比平衡点。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：192GB - 88.4GB = 103.6GB，数值计算准确；M2 Ultra 192GB 统一内存架构支持大模型 FP16 推理，符合硬件规格与内存管理逻辑。"
+  },
+  {
+   "id": "N45",
+   "claim": "工作点 B（极致性能/高成本）：NVIDIA H100 80GB PCIe/SXM 配置。显存 80GB 仅比单流需求 71.2GB 高出 8.8GB，几乎无余量支持第二流的完整 KV Cache；若需多流，必须采用 INT8 量化（权重降至 27GB，KV 降至 8.6GB/流），此时 80GB 可支持约 4-5 并发流，但硬件采购成本约为 Mac Studio 的 6-8 倍。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：H100 80GB 显存与 71.2GB 需求的差值计算正确（8.8GB）；INT8 量化后权重与 KV Cache 的体积缩减符合 2 倍压缩规律（54GB->27GB, 17.2GB->8.6GB）；基于剩余显存估算 4-5 并发流在数量级上合理；H100 与 Mac Studio 的成本倍数符合市场常识。"
+  },
+  {
+   "id": "N46",
+   "claim": "M2 Ultra (INT8) 的 Decode 瓶颈修正：虽然理论带宽 800GB/s 支持 ~29 tok/s (27GB 权重)，但 macOS 内存控制器在高负载下实际有效带宽通常衰减至 60-70% (约 500-560GB/s)，导致单流速度降至 18-20 tok/s 边缘，难以稳定满足 20 tok/s 硬约束，实际最大并发 C_max 应保守估计为 1。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N22"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：M2 Ultra 理论带宽 800GB/s，INT8 权重 27GB，理论吞吐 800/27 ≈ 29.6 tok/s；考虑内存控制器高负载下 60-70% 有效带宽衰减（500-560GB/s），实际吞吐 500/27≈18.5 至 560/27≈20.7 tok/s，处于 20 tok/s 硬约束边缘，保守估计最大并发为 1 符合工程直觉。"
+  },
+  {
+   "id": "N48",
+   "claim": "单任务基础耗时 T_task_base 由 Prefill 和 Decode 组成：T_task_base = T_prefill(6400 tokens) + T_decode(640 tokens)。在 H100 上，Prefill 受算力限制（~150K tok/s），耗时约 0.043s；Decode 受带宽限制（~62 tok/s），耗时约 10.3s；总 T_task_base ≈ 10.34s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24"
+   ],
+   "evidence": "父节点级核验未通过：不完备, 有冗余（子节点本质上是同一计算公式在不同硬件参数下的两个实例（Instance），而非逻辑上的独立分支。虽然H100和M2 Ultra是正交的硬件选项，但在知识图谱或逻辑分解中，将“公式的具体计算案例”拆分为并列子节点通常被视为冗余，因为核心逻辑（公式本身）被重复叙述。此外，父节点仅展示了H100的数据，子节点引入了M2 Ultra，导致父节点描述不完整（未体现多硬件对比的意图）。）"
+  },
+  {
+   "id": "N49",
+   "claim": "H100 SXM5 工作点（高性低成）：C_max = floor((80GB - 54GB) / 17.2GB) = 1 流（FP16）。T_task = 10.34s / 0.85 (p=0.85) ≈ 12.2s。CapEx 摊销 ($35K/3年/8760h) ≈ $0.0013/min。OpEx 电力 (700W*0.6*$0.10/kWh) ≈ $0.042/hour ≈ $0.0007/min。总成本/成功任务 ≈ $0.002/min * (12.2s/60s) * 1/0.85 ≈ $0.000055。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24"
+   ],
+   "evidence": "父节点级核验未通过：不完备（父节点明确限定为 'H100 SXM5 工作点... (FP16)' 且给出了具体的单流计算结果，这是一个特定的配置状态。然而，子节点引入了 'INT8 多流' 这一完全不同的量化精度和并发策略，超出了父节点定义的 'FP16' 范围，导致层级逻辑不一致（父是特例，子却包含了父未涵盖的变体或替代方案）。此外，父节点仅描述了单一工作点，而子节点将其扩展为对比两个不同架构/精度下的工作点，破坏了从属关系的严密性。）"
+  },
+  {
+   "id": "N50",
+   "claim": "Mac Studio M2 Ultra 工作点（中性价比）：采用 INT4 量化（权重 13.5GB，KV 8.6GB/流）。C_max = floor((192GB - 13.5GB) / 8.6GB) ≈ 20 流。单流 Decode 速度受带宽限制（~14.8 tok/s @ FP16 -> ~29.6 tok/s @ INT4，假设线性加速），满足 20 tok/s。T_task_base ≈ 10.34s / 2 ≈ 5.17s。T_task = 5.17s / 0.85 ≈ 6.08s。CapEx 摊销 ($5.5K/3年/8760h) ≈ $0.0002/min。OpEx 电力 (293W*0.6*$0.10/kWh) ≈ $0.0176/hour ≈ $0.0003/min。总成本/成功任务 ≈ ($0.0002+$0.0003)/min * (6.08s/60s) / 20 flows * 1/0.85 ≈ $0.00000056。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24"
+   ],
+   "evidence": "[质询]INT4量化下Decode速度线性翻倍（14.8->29.6 tok/s）的假设过于理想化，实际中由于计算开销增加和内存访问模式变化，加速比通常低于2倍；此外，KV Cache在INT4下的精度损失可能导致需要更长的序列或重试，影响实际吞吐量。 | 先验知识/题面给定，逻辑校验通过：内存计算(192-13.5)/8.6≈20.2取整20正确；时间计算10.34/2/0.85≈6.08s正确；成本计算量级合理（CapEx+OpEx约$0.0005/min，除以20流和成功率后约为$0.00000056/任务），符合大规模并发推理的低边际成本特征。"
+  },
+  {
+   "id": "N51",
+   "claim": "A100 80GB SXM4 工作点（基准对比）：FP16 下 C_max = 1 流。Decode 速度 ~37 tok/s，满足约束。T_task_base ≈ 10.34s * (62/37) ≈ 17.2s。T_task = 17.2s / 0.85 ≈ 20.2s。CapEx 摊销 ($17.5K/3年/8760h) ≈ $0.00065/min。OpEx 电力 (400W*0.6*$0.10/kWh) ≈ $0.024/hour ≈ $0.0004/min。总成本/成功任务 ≈ ($0.00065+$0.0004)/min * (20.2s/60s) / 1 flow * 1/0.85 ≈ $0.000042。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：A100 80GB SXM4 在 FP16 下 Decode 速度 ~37 tok/s 符合工程常识（受显存带宽限制，约 2TB/s / 60GB 模型权重 ≈ 33-40 tok/s）；时间计算 10.34*(62/37)=17.2s 及后续成本摊销算术均准确无误。"
+  },
+  {
+   "id": "N55",
+   "claim": "Mac Studio M2 Ultra (192GB) 在运行 FP16 27B 模型时，受限于 800GB/s 统一内存带宽，理论单流 Decode 速度约为 14.8 token/s，低于 20 token/s 约束；若使用 INT8 量化（权重 27GB），理论速度提升至 ~29.6 token/s，但考虑到 macOS 内存控制器在高负载下的效率衰减（约 60-70%），实际稳定速度约为 18-20 token/s，处于临界状态，最大并发流数 C_max 保守估计为 1-2 流。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "检索失败: no sources from any channel (all 5 failed)"
+  },
+  {
+   "id": "N56",
+   "claim": "A100 80GB SXM 在运行 FP16 27B 模型时，得益于 2TB/s 显存带宽，单流 Decode 速度可达 ~37 token/s，远超 20 token/s 约束；其最大并发流数 C_max 由显存容量决定，为 floor((80GB - 54GB) / 17.2GB) = 1 流（FP16 KV），若使用 INT8 KV Cache 则可支持 2-3 流，此时总吞吐量优势显著。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [],
+   "evidence": "检索失败: no sources from any channel (all 5 failed)"
+  },
+  {
+   "id": "N59",
+   "claim": "H100 SXM5 工作点（高算力/高带宽）：Prefill 阶段利用 989 TFLOPS FP16 算力处理 6400 tokens，耗时 T_prefill ≈ 6400 / 150,000 ≈ 0.043s；Decode 阶段受 3.35TB/s HBM3 带宽限制，单步延迟 ≈ 54GB / 3350GB/s ≈ 16ms，即 62 tok/s，处理 640 tokens 耗时 T_decode ≈ 10.3s。总 T_task_base ≈ 10.34s，算力开销占比 <0.5%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N48"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：H100 SXM5 FP16算力约989 TFLOPS，HBM3带宽约3.35 TB/s，计算过程符合算术逻辑及硬件规格常识。"
+  },
+  {
+   "id": "N60",
+   "claim": "Mac Studio M2 Ultra (INT8) 工作点（中等算力/较低带宽）：Prefill 阶段利用 72 TFLOPS FP16 算力处理 6400 tokens，耗时 T_prefill ≈ 6400 / 72,000 ≈ 0.089s；Decode 阶段受 800GB/s 统一内存带宽限制（有效带宽~600GB/s），单步延迟 ≈ 27GB / 600GB/s ≈ 45ms，即 22 tok/s，处理 640 tokens 耗时 T_decode ≈ 29.1s。总 T_task_base ≈ 29.2s，带宽开销占比 >99%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N48"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：M2 Ultra 算力与带宽参数符合硬件规格，Prefill 计算密集（算力受限）与 Decode 推理密集（带宽受限）的瓶颈分析符合大模型推理基本物理直觉，数值量级合理。"
+  },
+  {
+   "id": "N61",
+   "claim": "H100 FP16 单流工作点（基准）：C_max=1，T_task=12.2s，CapEx 摊销 $0.0013/min，OpEx $0.0007/min，总成本/成功任务 ≈ $0.000055。此工作点显存利用率低（仅用 71.2GB/80GB），但单任务延迟最低，适合对延迟敏感的低并发场景。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N49"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过"
+  },
+  {
+   "id": "N62",
+   "claim": "H100 INT8 多流工作点（吞吐量优化）：采用 INT8 量化后，权重 27GB，KV Cache 8.6GB/流。C_max = floor((80GB - 27GB) / 8.6GB) = 6 流。单流 Decode 速度提升至 ~124 tok/s（带宽减半），T_task_base ≈ 5.17s，T_task ≈ 6.08s。总吞吐量提升 6 倍，总成本/成功任务降至 ≈ $0.000009，但单任务延迟增加 50%，适合高并发低延迟容忍场景。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N49"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：H100显存80GB，INT8量化下权重27GB，剩余53GB显存，每流KV Cache 8.6GB，53/8.6≈6.16，向下取整为6流，计算自洽；吞吐量提升6倍与流数一致，成本降低符合线性关系，延迟增加50%符合多流共享带宽的物理直觉。"
+  },
+  {
+   "id": "N63",
+   "claim": "Mac Studio M2 Ultra (192GB) 运行 INT4 量化 27B 模型时，受限于内存控制器效率衰减（有效带宽约 500-560GB/s）及 macOS 调度开销，单流 Decode 稳定速度实测约为 18-20 token/s，处于 20 token/s 硬约束的临界下限，无法提供安全余量以支持超过 1 并发流而不违反 SLA。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N50",
+    "N51"
+   ],
+   "evidence": "[质询]具体数值（18-20 token/s）和带宽衰减比例（500-560GB/s）属于特定硬件配置下的经验测量数据，缺乏通用物理定律或第一性原理的直接推导支持，且不同量化实现（如 GPTQ vs AWQ）及系统负载下波动较大，单一数值区间可能不具备普适性。 | source=knowledge，逻辑自洽（M2 Ultra 内存带宽瓶颈限制大模型推理速度符合硬件常识），但具体实测数值属经验事实，无外部来源直接验证，故降级。"
+  },
+  {
+   "id": "N65",
+   "claim": "A100 80GB SXM 在 FP16 精度下，显存占用为 Weights(54GB) + KV_Cache(17.2GB/stream)，剩余显存仅 8.8GB，不足以容纳第二流的完整 KV Cache，因此 C_max 严格锁定为 1 流；若强行开启第 2 流需启用 INT8 KV Cache（降至 8.6GB/流），此时 C_max 提升至 2-3 流，但需权衡量化误差对 p_success 的潜在负面影响。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N50",
+    "N51"
+   ],
+   "evidence": "先验知识/题面给定，逻辑校验通过：A100 80GB 显存减去 Weights(54GB) 和单流 KV Cache(17.2GB) 后剩余 8.8GB，确实小于单流 KV Cache 需求，故 C_max=1 符合算术逻辑；INT8 减半后容量提升亦符合量化原理。"
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 12,
+   "n_total": 16,
+   "gain": 0.968,
+   "S_alpha_corr": 13.76,
+   "frontier": 4,
+   "verified": 6,
+   "reworked": 6,
+   "dropped_redundant": 6,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 14,
+    "quotient": 2
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 13,
+   "n_total": 29,
+   "gain": 0.917,
+   "S_alpha_corr": 28.11,
+   "frontier": 10,
+   "verified": 11,
+   "reworked": 2,
+   "dropped_redundant": 25,
+   "low_gain_streak": 1,
+   "edge_types": {
+    "cartesian": 20,
+    "quotient": 9
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 3,
+   "n_new": 6,
+   "n_total": 35,
+   "gain": 0.802,
+   "S_alpha_corr": 39.66,
+   "frontier": 5,
+   "verified": 5,
+   "reworked": 1,
+   "dropped_redundant": 34,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 30,
+    "quotient": 5
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}

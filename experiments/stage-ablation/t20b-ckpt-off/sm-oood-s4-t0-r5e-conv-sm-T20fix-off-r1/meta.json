@@ -1,0 +1,77 @@
+{
+  "qid": "oood-s4-t0-r5e-conv-sm-T20fix-off",
+  "question": "下面这个任务，请按上面的方式拆：\n\n我要在本地跑一个 27B 规模的语言模型做一类固定任务。\n请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。\n\n任务画像（每个任务）：\n  上下文里有一段长期不变的前缀，可以被缓存\n  缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1\n  单次上下文总长 64K token\n\n硬约束：\n  每个并发流的解码速度不低于 20 token/s\n\n另外，这类任务有一个\"做对了没有\"的判定，目前的通过率不是 100%。\n做不对的任务要重做。\n\n**注意**：此 prompt 不指定候选硬件列表和权重精度，由 subagent 自行调研。",
+  "round": 1,
+  "state": "rework",
+  "dropped_redundant": 0,
+  "leak_hits_total": 0,
+  "network_degraded": false,
+  "objective": {
+    "factors": [
+      "P_feasibility: 布尔值，表示所选硬件配置是否满足单流解码速度 >= 20 token/s 且能容纳 64K 上下文及模型权重（含 KV Cache）",
+      "C_task_raw: 数值，表示在无重试情况下完成单个任务所需的原始计算成本（货币单位）",
+      "R_eff: 数值，表示考虑任务通过率后的有效成功率（0到1之间），用于将原始成本转化为期望成本"
+    ],
+    "composition": "Min( C_total ) where C_total = (C_task_raw / R_eff) * P_feasibility_inverse, 即仅在 P_feasibility=True 时计算 C_task_raw / R_eff，否则成本为无穷大",
+    "rationale": "因为硬约束是准入门槛，而‘每完成一个任务’的定义隐含了需对失败重试进行摊销，故最小化期望单位成功成本是唯一合理的优化目标。"
+  },
+  "objective_mode": "formula",
+  "challenge_log": [],
+  "rework_events": [
+    {
+      "parent_id": "N4",
+      "issues": [
+        "不完备"
+      ],
+      "suggestions": [
+        "增加一个子节点，明确定义‘重试带来的额外开销’（Overhead Cost），例如：E[Extra_Cost] = (E[N_attempts] - 1) * Base_Cost，以直接回应父节点中‘因失败重做导致的额外计算开销’这一关键点。",
+        "将第4个子节点（工作点A）泛化或补充其他典型工作点（如低通过率场景 p=0.8），或者将其降级为前三个公式的应用示例，而非独立的结构性子节点，以更好地体现通用性。"
+      ],
+      "round": 0
+    },
+    {
+      "node_id": "N10",
+      "claim": "常见候选硬件（如RTX 4090, A100, H100, MI300X）的内存容量与带宽参数表：例如RTX 4090为",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]参考来源摘要仅提及GPU选型背景，未提供具体的内存容量与带宽数值，无法直接验证具体参数（如RTX 4090的1008GB/s带宽、A100的2039GB"
+    },
+    {
+      "node_id": "N13",
+      "claim": "KV Cache命中率对Prefill计算量的削减：由于90% token来自缓存，实际Prefill计算的token数",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]陈述中关于Prefill计算量削减的具体数值推导（如“9:1比例”、“~6400 tokens”）依赖于特定的上下文长度假设（64K）和缓存策略细节，且"
+    },
+    {
+      "node_id": "N15",
+      "claim": "硬件电力功耗参数：常见GPU的TDP（Total Design Power），如RTX 4090为450W，A100为4",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]参考来源仅解释了TDP的定义，未提供具体GPU型号（RTX 4090, A100, H100）的TDP数值，也未提及服务器基础负载范围，缺乏直接数据支持"
+    },
+    {
+      "node_id": "N16",
+      "claim": "能源单价参数：数据中心或本地机房的电价（$/kWh），典型范围从0.05 $/kWh（绿电/自建）到0.20 $/kWh",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]具体数值范围（0.05-0.20 $/kWh）属于经验事实，不同地区、时段和合同类型差异巨大，单一来源摘要未提供具体数值分布，无法确认该特定区间是否准确"
+    },
+    {
+      "node_id": "N27",
+      "claim": "本地部署硬件的PCIe带宽限制：消费级显卡（如RTX 4090）通常通过PCIe 4.0 x16连接，理论带宽约32 G",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]数值量级错误：PCIe 4.0 x16 的理论双向带宽约为 64 GB/s（单向 32 GB/s），而非陈述中的“约 32 GB/s”（这通常是单向值，"
+    },
+    {
+      "node_id": "N28",
+      "claim": "消费级GPU的ECC与稳定性排除标准：本地稳定运行长任务（64K上下文，高并发）通常要求支持ECC（Error Corr",
+      "attempt": 1,
+      "mode": "angle",
+      "reason": "[质询]该陈述将“消费级GPU缺乏ECC”作为绝对前提，忽略了部分高端消费级/工作站级显卡（如RTX A系列、部分RTX 4090/3090）实际上支持ECC功"
+    }
+  ],
+  "contradiction_events": [],
+  "n_nodes": 28
+}
