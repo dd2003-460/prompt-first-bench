@@ -990,6 +990,72 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
     if perturb_var and perturb_var in gmap:
         gmap[perturb_var] = gmap[perturb_var] * perturb_factor
 
+    # ---- pass 1.5 (T28): 链式符号求值 ----
+    # 瓶颈: 大量节点是符号定义（<var> = <含其他变量的表达式>），pass 1 只收
+    # 纯数值定义 → 下游检查点缺操作数 → unverifiable。这里把符号定义也收集
+    # 进来，迭代定点求解: 表达式里所有变量都已入 gmap 时求出该 var 的值加入
+    # gmap，反复到不动点（≤50 轮, 超限停止并记日志）。
+    # 规则: 纯数值定义优先（已在 gmap 的变量不被符号定义覆盖）；符号定义对
+    # 同一变量解出多个值 → 记入 conflicts 且不进 gmap（下游检查点走现有
+    # missing 机制标 unverifiable, 不用错值强判）。
+    sym_defs = {}  # var -> [(node_id, raw)]
+    for nid in sorted(eqs_by_node):
+        for lhs, raw in eqs_by_node[nid]:
+            if lhs in pure:
+                continue
+            rhs_vars = extract_vars(_l4_strip_units(_l4_clean(raw))[0]) - {lhs}
+            if not rhs_vars:
+                continue
+            sym_defs.setdefault(lhs, []).append((nid, raw))
+    sym_conflicted = set()
+    sym_adopted = {}  # var -> (nid, v, u)（后轮出现异值时降级 conflict）
+    n_sym_rounds = 0
+    progress = False
+    for _rd in range(50):
+        n_sym_rounds = _rd + 1
+        progress = False
+        for var, lst in sorted(sym_defs.items()):
+            if var in gmap or var in sym_conflicted:
+                continue
+            vals = {}
+            for nid, raw in lst:
+                try:
+                    v, _sc, u = _l4_eval_decl(_l4_split_eqs(raw)[0], gmap)
+                except L4ParseError:
+                    continue
+                vals.setdefault((round(v, 9), u), (nid, v, u, raw))
+            if var in sym_adopted:
+                # 后轮新解出的值与已采纳值不一致 → 多源冲突: 撤出 gmap,
+                # 下游检查点走 missing 机制标 unverifiable（不用错值强判）
+                if any(k != (round(sym_adopted[var][1], 9), sym_adopted[var][2])
+                       for k in vals):
+                    sym_conflicted.add(var)
+                    del gmap[var], gunit[var]
+                    conflicts[var] = conflicts.get(var, []) + [
+                        {'node': nid, 'value': v, 'unit': u, 'raw': raw[:80],
+                         'src': 'symbolic'}
+                        for (nid, v, u, raw) in vals.values()]
+                continue
+            if not vals:
+                continue
+            if len(vals) > 1:
+                sym_conflicted.add(var)
+                conflicts[var] = conflicts.get(var, []) + [
+                    {'node': nid, 'value': v, 'unit': u, 'raw': raw[:80],
+                     'src': 'symbolic'} for (nid, v, u, raw) in vals.values()]
+                continue
+            (nid, v, u, _raw) = next(iter(vals.values()))
+            gmap[var], gunit[var] = v, u
+            sym_adopted[var] = (nid, v, u)
+            progress = True
+        if not progress:
+            break
+    if n_sym_rounds == 50 and progress:
+        print('[l4] symbolic fixed-point: 50-round cap hit, stopping '
+              f'({len(sym_conflicted)} conflicted, '
+              f'{sum(1 for v in sym_defs if v in gmap)} resolved)',
+              file=sys.stderr)
+
     # ---- pass 2: 逐节点检查点 ----
     # 语义（任务书）：actual = 含变量的 RHS 表达式代入 value_map 求值；
     # expected = LHS 的值（节点局部纯数值定义 > 全局 value_map），LHS 无定义
@@ -1208,7 +1274,9 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
             'fail_rate_pct': round(100.0 * n_fail / n_cp, 1) if n_cp else None,
         },
         'value_map': {v: {'value': gmap[v], 'unit': gunit[v],
-                          'n_sources': len(pure[v])} for v in sorted(gmap)},
+                          'n_sources': len(pure.get(v, []) or sym_defs.get(v, [])),
+                          'src': 'numeric' if v in pure else 'symbolic'}
+                      for v in sorted(gmap)},
         'conflicts': conflicts,
         'var_ref_top': var_ref.most_common(15),
         'fails': fails,
