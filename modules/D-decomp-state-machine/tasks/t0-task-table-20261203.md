@@ -357,3 +357,5 @@
   · 视觉核验: new 用命名符号中间量(BW_min/K_eff/W_int4), old 偏散文+内联算 —— 方向确认
   · **局限(诚实标注)**: 单 run n=1(temp=0 下 MTP 引擎仍有采样噪声), 指标是粗正则(公式行=含等号数字行), 两版模型都自发用 LaTeX —— Δ 是方向性证据不是显著性结论。确证需 T0 主线下一轮 run 用新 P4 跑 judge 看 L1 parseable_frac / L3c 中间量接地率。
 - **状态**: ①②③④(方向性) DONE（2026-12-05）; ④ 确证待 T0 主线 run。
+- **T35 修正（2026-12-05, 地基核验抓到的断链）**: 主线 synthesize_answer **不用 P4_SYNTHESIZE**——它是内联 prompt（分层 p + merge_p），P4_SYNTHESIZE 在活跃路径是死代码（仅 archive + 探针引用）。若 T0 run 按原状跑，新公式声明不生效。已把 T35 段注入真正生效的两处内联 prompt（s5_state_machine.py 分层综合 p + merge_p），py_compile 过、T35 段出现 2 次已核。T22 端到端合成（L3c 的 synthesis 节点来源）prompt 本就是"三主链公式+代入+JSON 数值"，不加。
+- **含义**: 探针（t35-p4-probe.py）测的是 P4 模板的行为，方向性证据仍成立（同一段文字、同一模型），但**主线确证只能靠 T0 run 跑新内联 prompt 后看 judge L1/L3c**——探针不能替代主线 run。
