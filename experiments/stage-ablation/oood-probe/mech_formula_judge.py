@@ -637,7 +637,7 @@ def _l4_brace_div(s):
     return ''.join(out)
 
 
-def _l4_clean(s):
+def _l4_clean(s, preserve_balanced=False):
     s = re.sub(r'\\[a-zA-Z]+', '', s)  # LaTeX 命令名（\text/\lfloor 等），保留参数
     s = _l4_brace_div(s)
     s = s.replace('{', '').replace('}', '')
@@ -649,10 +649,20 @@ def _l4_clean(s):
     s = s.rstrip('.;,，；;:：')
     # 隐式乘法: 数字/右括号 后紧跟左括号
     s = re.sub(r'([0-9.)])(\()', r'\1 * \2', s)
-    while s.endswith(')'):
-        s = s[:-1].rstrip()
-    if s.startswith('(') and s.count('(') > s.count(')'):
-        s = s[1:].lstrip()
+    if preserve_balanced:
+        # decl-chain 专用: 括号剥离只在**不平衡**时做（LaTeX 残留才不平衡）;
+        # 平衡的语义括号（`(a)/(b)`、`{A}{B}`→`A/(B)` 分子分母分组）必须保留——
+        # 无条件剥会拆碎声明链分式（N37/N59/N133/N167 + {A}{B} 簇, 2026-12-04）。
+        # 共享路径（L4 变量/L5）保持原无条件剥离行为, 零回归。
+        while s.endswith(')') and s.count(')') > s.count('('):
+            s = s[:-1].rstrip()
+        if s.startswith('(') and s.count('(') > s.count(')'):
+            s = s[1:].lstrip()
+    else:
+        while s.endswith(')'):
+            s = s[:-1].rstrip()
+        if s.startswith('(') and s.count('(') > s.count(')'):
+            s = s[1:].lstrip()
     return s
 
 
@@ -1009,6 +1019,9 @@ def _l4_chain_eval_seg(s, check_range=True):
     # 不含 /s: 吞吐单位 GB/s、token/s 以 /s 结尾, 剥掉会破坏单位。
     s = re.sub(r'\s*/\s*(?:hours|hour|minutes|minute|tasks|task|tokens|token|tok|h)\s*$', '', s)
     s = re.sub(r'%\s*$', '* 0.01', s)
+    # 摄氏度后缀: 77.5^C / 77.5°C → 77.5 (N111)。^C 是温度单位, 非幂运算。
+    s = re.sub(r'\^\s*C\b', '', s)
+    s = re.sub(r'°\s*C\b', '', s)
     for m in re.finditer(r'\(', s):
         tail = s[m.start():]
         if re.search(r'[A-Za-z\u4e00-\u9fff]', tail):
@@ -1019,7 +1032,13 @@ def _l4_chain_eval_seg(s, check_range=True):
             if pre and pre[-1] in '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.%':
                 s = s[:m.start()]
                 break
-    c = _l4_clean(s)
+    c = _l4_clean(s, preserve_balanced=True)
+    # clean 在数字与单位间插 *（0.05s → 0.05 * s）, 单位剥离 lookbehind
+    # ([0-9.)]) 匹配不上中间 * → s 残留成未定义变量（N120-122/N161/N50）。
+    # 删单位前的孤立 *（单字母 s/W 等本就不当变量, 与既有口径一致）。
+    _u_alt = '|'.join(re.escape(w) for w in sorted(L4_CHAIN_UNIT_WORDS,
+                                                   key=len, reverse=True))
+    c = re.sub(r'\*\s*(?=' + _u_alt + r'(?![A-Za-z0-9/]))', '', c)
     e, _u = _l4_chain_strip_units(c)
     # 括号平衡须在 clean 后做: _l4_clean 会剥掉所有尾随 ')'（`while
     # s.endswith(')')`）, 连平衡的也剥（`(1/0.95 - 1) * 1280` → 丢右括号,
