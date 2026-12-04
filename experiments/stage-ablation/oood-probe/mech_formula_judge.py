@@ -563,6 +563,25 @@ L4_UNIT_FAMILY = {u: i for i, us in enumerate([
     ['Ws', 'kWh'],
     ['W', 'kW'],
 ]) for u in us}
+# T28 修(decl-chain 字面量链): decl-chain 专用扩展单位表。共享 L4_UNIT_* 表
+# 保持原样（L4 变量路径/L5 共用, 扩它会改 extract_vars→L5 维度, T26 实证
+# 'h' 吃掉 p_fail 的 h → 新维度 + missing 变量集变化）。扩展词只在 decl-chain
+# 逐段求值时用: 树内单位词泄漏（单字母 s/h/W/C/J + 复合 kJ/MJ/KB + tok/token
+# + 百分号）此前未被剥离 → 段解析失败 → 'decl-chain: segment unparseable'。
+# 复合词在前（alternation 顺序敏感）; 单字母仅经 GD 正则（数字/右括号后 +
+# 非字母数字/斜杠尾随）剥离, 变量名里的字母不受影响。
+L4_CHAIN_EXTRA_UNITS = ['kJ', 'MJ', 'KB', 'ns', 'us', 'GHz', 'MHz',
+                        'J', 'W', 's', 'h', 'C', 'tok', 'token', '%']
+L4_CHAIN_UNIT_WORDS = L4_UNIT_WORDS + L4_CHAIN_EXTRA_UNITS
+L4_CHAIN_UNIT_GD_RE = re.compile(
+    r'([0-9.)])\s*(' + '|'.join(re.escape(w) for w in L4_CHAIN_UNIT_WORDS)
+    + r')(?![A-Za-z0-9/])')
+L4_CHAIN_UNIT_SCALE = dict(L4_UNIT_SCALE)
+L4_CHAIN_UNIT_SCALE.update({  # 族基准: 存储→GB / 能量→J
+    'kJ': 1e3, 'MJ': 1e6, 'KB': 1e-6,
+})
+L4_CHAIN_UNIT_FAMILY = dict(L4_UNIT_FAMILY)
+L4_CHAIN_UNIT_FAMILY.update({'kJ': 2, 'MJ': 2, 'KB': 0})
 L4_FUNC_NAMES = {'floor', 'ceil', 'min', 'max'}
 # T28 修(floor): 整数物理量的 LHS 名（并发流数/容量上限, 物理上取整）与
 # claim 级 floor 标记（\lfloor）。两者任一命中才取整, 不做全局取整。
@@ -655,6 +674,27 @@ def _l4_strip_units(s):
         return pre
 
     return L4_UNIT_GD_RE.sub(_repl, s), m.group(2)
+
+
+def _l4_chain_strip_units(s):
+    """decl-chain 专用单位剥离: 同 _l4_strip_units 逻辑, 但用扩展单位表
+    （L4_CHAIN_UNIT_GD_RE, 含单字母/复合/百分号泄漏单位）。共享表不动,
+    L4 变量路径与 L5 行为零变化。"""
+    m = L4_CHAIN_UNIT_GD_RE.search(s)
+    if not m:
+        return s, None
+
+    def _repl(mm):
+        pre, w = mm.group(1), mm.group(2)
+        a, b = mm.start(), mm.end()
+        lb = s[b] if b < len(s) else ''
+        if lb in '*/+-^(':
+            return pre
+        if lb.isdigit() or lb in '.(':
+            return pre + ' * '
+        return pre
+
+    return L4_CHAIN_UNIT_GD_RE.sub(_repl, s), m.group(2)
 
 
 def _l4_unit_of(cleaned):
@@ -946,6 +986,115 @@ def _l4_infer_unit(unitless_val, unitful_val, unitful_unit, side):
     return None, ''
 
 
+def _l4_chain_eval_seg(s, check_range=True):
+    """decl-chain 单段字面量求值（T28 修: 逐段算术, 增强 decl-chain 解析）。
+    只做 _l4_clean/_l4_eval_decl 之上的预处理, 不改共享管线:
+      ① 比较注解 `> X` 截掉（N137）; ② 科学计数法 27e9 → 27*10^9;
+      ③ 每量后缀 /token /hour 剥掉（保留基单位）; ④ % 后缀 → *0.01;
+      ⑤ 尾随注释切除: 首个 '(' 后含字母/中文 → 截到该 '(' 前;
+      ⑥ 不平衡括号补齐（`a)/(b` → `(a)/(b`, N37/N59; `(...` 补右括号, N92）。
+    check_range=False 时首段不做区间判定（`24-13.5` 是减法不是区间, N45/N63）。
+    返回 (value, unit_word) 或抛 L4ParseError; 含真未解析变量（字母序列
+    ≥2 且不在单位表）→ 抛 L4ParseError('unresolved var <name>')。"""
+    s = s.strip()
+    # 比较注解 (> 20 token/s 等): 声明链里 > 后是比较对象, 非等式值 → 截掉
+    # (N137 `22.8 token/s > 20 token/s`)。守卫: > 后须是 空格+文字——
+    # 防误伤 10^9 的上标（clean 后写作 `10 ^ 9`, > 后紧跟数字, N165/N166 实证）。
+    gm = re.search(r'>\s+[A-Za-z\u4e00-\u9fff]', s)
+    if gm:
+        s = s[:gm.start()]
+    s = re.sub(r'(\d)e(\d+)', r'\1*10^\2', s)
+    # 每量后缀 (/token /hour /h 等): 数量后缀, 非单位族 → 剥掉保留基单位
+    # (N36 `8.75 J/token` → 基单位 J; N77 `1.62/hour` → 1.62)。
+    # 不含 /s: 吞吐单位 GB/s、token/s 以 /s 结尾, 剥掉会破坏单位。
+    s = re.sub(r'\s*/\s*(?:hours|hour|minutes|minute|tasks|task|tokens|token|tok|h)\s*$', '', s)
+    s = re.sub(r'%\s*$', '* 0.01', s)
+    for m in re.finditer(r'\(', s):
+        tail = s[m.start():]
+        if re.search(r'[A-Za-z\u4e00-\u9fff]', tail):
+            # 守卫: 仅当 '(' 前已有完整值（数字/单位字母/%/. 结尾）才切注释。
+            # 开头的数学括号（`(1/0.95 - 1) * 1280 Ws`, N165/N166）前无值 →
+            # 不切, 否则整段被截成空串 → 'unexpected end' 回归。
+            pre = s[:m.start()].rstrip()
+            if pre and pre[-1] in '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.%':
+                s = s[:m.start()]
+                break
+    c = _l4_clean(s)
+    e, _u = _l4_chain_strip_units(c)
+    # 括号平衡须在 clean 后做: _l4_clean 会剥掉所有尾随 ')'（`while
+    # s.endswith(')')`）, 连平衡的也剥（`(1/0.95 - 1) * 1280` → 丢右括号,
+    # N165/N166 实证）。clean 前补括号会被 clean 再次破坏。
+    d = e.count('(') - e.count(')')
+    if d < 0:
+        e = '(' * (-d) + e
+    elif d > 0:
+        e = e + ')' * d
+    if check_range and L4_RANGE_RE.match(e):
+        raise L4ParseError('range, not single value')
+    ids = [t for t in re.findall(r'[A-Za-z_][A-Za-z_0-9]*', e)
+           if t not in L4_FUNC_NAMES]
+    bad = [t for t in ids if len(t) >= 2 and t not in L4_CHAIN_UNIT_WORDS]
+    if bad:
+        raise L4ParseError('unresolved var ' + bad[0])
+    v = _L4Parser(e, {}).parse()
+    unit = None
+    m = L4_CHAIN_UNIT_GD_RE.search(c)
+    if m:
+        unit = m.group(2)
+    return v, unit
+
+
+def _l4_chain_infer(unitless_val, unitful_val, unitful_unit):
+    """decl-chain 无单位侧单位推断（镜像 _l4_infer_unit, 用扩展单位表）:
+    逐一尝试有单位侧同族的每个单位, 恰好一个（按标度因子去重）使两侧
+    5% 内吻合 → 采信该单位; 零个或多个命中 → 不推断, 返回 None。"""
+    fam = L4_CHAIN_UNIT_FAMILY[unitful_unit]
+    b = unitful_val * L4_CHAIN_UNIT_SCALE[unitful_unit]
+    hits = {}
+    for u, sc in L4_CHAIN_UNIT_SCALE.items():
+        if L4_CHAIN_UNIT_FAMILY.get(u) != fam:
+            continue
+        a = unitless_val * sc
+        denom = max(abs(a), abs(b))
+        if denom < 1e-30:
+            continue
+        if abs(a - b) / denom <= L4_REL_TOL:
+            hits[sc] = u
+    return next(iter(hits.values())) if len(hits) == 1 else None
+
+
+def _l4_chain_cmp(vals):
+    """decl-chain 各段值两两比对: 单位族一致 → 按族基准归一比; 一侧无单位
+    且裸比超阈 → 在该侧单位族内唯一推断单位（同 _l4_check_consistency 口径,
+    N103/N134 实证依赖此推断）; 两侧单位族均已知且不同 → 该对 unverifiable。
+    返回 (verdict, note, 最大 rel 或 None)。"""
+    worst = 0.0
+    for (va, ua), (vb, ub) in itertools.combinations(vals, 2):
+        fa = L4_CHAIN_UNIT_FAMILY.get(ua) if ua else None
+        fb = L4_CHAIN_UNIT_FAMILY.get(ub) if ub else None
+        if fa is not None and fb is not None and fa != fb:
+            return 'unverifiable', f'unit mismatch: {ua} vs {ub}', None
+        a = va * (L4_CHAIN_UNIT_SCALE[ua] if ua in L4_CHAIN_UNIT_SCALE else 1.0)
+        b = vb * (L4_CHAIN_UNIT_SCALE[ub] if ub in L4_CHAIN_UNIT_SCALE else 1.0)
+        denom = max(abs(a), abs(b))
+        rel = 0.0 if denom < 1e-30 else abs(a - b) / denom
+        if rel > L4_REL_TOL:
+            if fa is None and fb is not None:
+                ui = _l4_chain_infer(va, vb, ub)
+                if ui:
+                    a2 = va * L4_CHAIN_UNIT_SCALE[ui]
+                    rel = abs(a2 - b) / max(abs(a2), abs(b))
+            elif fb is None and fa is not None:
+                ui = _l4_chain_infer(vb, va, ua)
+                if ui:
+                    b2 = vb * L4_CHAIN_UNIT_SCALE[ui]
+                    rel = abs(a - b2) / max(abs(a), abs(b2))
+        worst = max(worst, rel)
+    if worst <= L4_REL_TOL:
+        return 'pass', '', worst
+    return 'fail', '', worst
+
+
 def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
     """L4 值传播主入口。perturb_var 非 None 时对该全局值注入扰动（仪器自检）。"""
     norm = {n['id']: _normalize_latex(n['claim']) for n in nodes}
@@ -1124,38 +1273,46 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                                     'expected_unit': None, 'rel_err_pct': None,
                                     'note': 'conditional branch: LHS multi-value'})
                     continue
-                act_seg, exp_seg = None, None
-                try:
-                    act_seg = _l4_eval_decl(segs[0], {})
-                except L4ParseError:
-                    pass
-                try:
-                    exp_seg = _l4_eval_decl(segs[-1], {})
-                except L4ParseError:
-                    pass
-                if act_seg is None or exp_seg is None:
+                # T28 修(decl-chain 逐段算术): 每段用扩展单位表 + 括号/注释/
+                # 科学计数法/百分号/比较注解 预处理逐段求值, 各段值两两在
+                # rel_tol 内一致 → pass(带各段值); 不一致 → fail(带各段值);
+                # 某段含真未解析命名变量 → unverifiable 'unresolved var <name>'。
+                # 首段 check_range=False（`24-13.5` 是减法, N45/N63）。
+                chain_vals, chain_err = [], None
+                for si, sg in enumerate(segs):
+                    try:
+                        v, u = _l4_chain_eval_seg(sg, check_range=(si > 0))
+                    except L4ParseError as ex:
+                        if 'unresolved var' in str(ex):
+                            chain_err = str(ex)
+                            break
+                        chain_err = 'segment unparseable'
+                        break
+                    chain_vals.append((v, u))
+                if chain_err is not None:
                     n_unv += 1
                     details.append({'id': nid, 'eq': f'{lhs} = {raw[:90]}',
                                     'verdict': 'unverifiable', 'actual':
-                                    act_seg[0] if act_seg else None,
-                                    'actual_unit': act_seg[2] if act_seg else None,
-                                    'expected': exp_seg[0] if exp_seg else None,
-                                    'expected_unit': exp_seg[2] if exp_seg else None,
+                                    chain_vals[0][0] if chain_vals else None,
+                                    'actual_unit': chain_vals[0][1] if chain_vals else None,
+                                    'expected': None, 'expected_unit': None,
                                     'rel_err_pct': None,
-                                    'note': 'decl-chain: segment unparseable'})
+                                    'note': 'decl-chain: ' + chain_err})
                     continue
-                if floor_rhs:
-                    act_seg = (math.floor(act_seg[0]), act_seg[1], act_seg[2])
-                rel, verdict, note = _l4_check_consistency(
-                    act_seg[0], act_seg[2], exp_seg[0], exp_seg[2])
+                if floor_rhs and chain_vals:
+                    chain_vals[0] = (math.floor(chain_vals[0][0]),
+                                     chain_vals[0][1])
+                verdict, note, worst_rel = _l4_chain_cmp(chain_vals)
                 n_pass += verdict == 'pass'
                 n_fail += verdict == 'fail'
                 n_unv += verdict == 'unverifiable'
+                seg_txt = ' | '.join(f'{v:g}{(" "+u) if u else ""}'
+                                     for v, u in chain_vals)
                 rec = {'id': nid, 'eq': f'{lhs} = {raw[:90]}', 'verdict': verdict,
-                       'actual': act_seg[0], 'actual_unit': act_seg[2],
-                       'expected': exp_seg[0], 'expected_unit': exp_seg[2],
-                       'rel_err_pct': round(rel * 100, 3) if rel is not None else None,
-                       'note': note or 'decl-chain'}
+                       'actual': chain_vals[0][0], 'actual_unit': chain_vals[0][1],
+                       'expected': chain_vals[-1][0], 'expected_unit': chain_vals[-1][1],
+                       'rel_err_pct': round(worst_rel * 100, 3) if worst_rel is not None else None,
+                       'note': (note or 'decl-chain') + (f' [segs: {seg_txt}]' if len(chain_vals) > 2 else '')}
                 details.append(rec)
                 if verdict == 'fail':
                     fails.append(rec)
