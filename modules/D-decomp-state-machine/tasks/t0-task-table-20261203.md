@@ -262,3 +262,13 @@
 - 不变量: fail={N75,N76,N170,N171} 保持; 15 pass 保持; L1-L3/L5 逐字段零回归; 注入自检通电; T26 零回归
 - 目标: 覆盖 15/121(15.7%)→≥40/121(33%); 未达回执分类解释残余
 - 派发: sub 单特征卡, 输出≤500字, commit 后 STOP
+
+
+**gold 重拆依赖标注（Lead, 2026-12-04 17:00, D 判断 gold 不系统）**
+- D 原话:"gold 本身问题就很大, 完全不系统, 我得手动拆分了"——将手动拆 gold（WorkBuddy 协助看）
+- gold 位置: ~/Desktop/workspace/projects/decomp/bench/gold/（tree.md 44 节点 + L0-L5 逐层 + alt/；题面 tasks/T0-local-27b/task.md，数字真源 reference/calc.py）。pfb 内 gold-snapshot-20261130/ 是 12-01 废弃污染版，勿用
+- 影响面（分两条线，别夸大）:
+  - T1 judge 校准: 6 题因子从旧 gold 抽 → **待重抽**（gold 新版定了才抽）；coverage 真值基准待重标
+  - T0 机械核验 L1/L2/L4/L5: 树自洽检查（公式可解析/闭包/值一致/维度正交），**不依赖 gold**，不受影响
+- 阻塞: T1 人判 6 题暂停（等 gold 新版+重抽因子）；decl-chain 解析器 sub（deleg_db05f837）独立推进中
+- 下一步: D 拆完发新 gold 路径 → 重抽 T1 6 题因子（旧 6 题作废，别拿旧题催 D）
