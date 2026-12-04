@@ -112,6 +112,11 @@ TRANSLATIONS = [
     ("N-3.1 prefill 时间", "t_prefill", "计算量/算力"),
 ]
 
+def node_exists(nid, text):
+    """节点存在性: 认树结构定义行——树连接符(├─/└─)前缀 或 行首(根节点) + 精确 ID, ID 后不得跟 .数字。
+    防两类误判: N-3.1 误匹配 N-3.1.1（负向前瞻）; 图例/变量表里的引用文字误判为节点定义（要求行首或树连接符前缀）。"""
+    return re.search(r"(?:^|[├└]─\s+)" + re.escape(nid) + r"(?!\.\d)", text, re.M) is not None
+
 # ---------- ④ 防凑点 ----------
 NUM_WHITELIST = {3600, 1000, 300, 100, 1, 0, 2}  # 单位换算/整机固定功耗/百分号/幂
 
@@ -143,7 +148,7 @@ def main():
     # ③
     tr_bad = []
     for cname, sym, hint in TRANSLATIONS:
-        if cname.split(" ", 1)[0] not in text:
+        if not node_exists(cname.split(" ", 1)[0], text):
             tr_bad.append(cname + ": 节点不在树区")
     r["translation"] = {"n_checked": len(TRANSLATIONS), "bad": tr_bad,
                         "pairs": TRANSLATIONS, "pass": not tr_bad}
