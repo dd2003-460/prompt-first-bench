@@ -54,7 +54,7 @@
 
 | 仓库 | 当前 arena 会话 | 备注 |
 |------|----------------|------|
-| **（活跃表已拆出）** | `sop/arena-dispatch-pending.md`（pending 派发）+ `sop/archive/session-ledger.md`（全量历史台账） | 派发前查 pending 表；历史会话 ID/taskSpace 查 archive 台账（R7 2026-11-04 冻结，新增回写本 SOP §3.1 增量区） |
+| **（活跃表已拆出）** | `sop/arena/active-sessions.md` + `sop/arena/sessions.json` | 派发前查这两处；历史详情 `sop/arena/session-history.md`（2026-11-20 拆出，防台账膨胀） |
 
 **原则**：每个项目有自己的仓库，arena 连接对应仓库，读仓库内的任务书执行。不跨仓库混用。
 
