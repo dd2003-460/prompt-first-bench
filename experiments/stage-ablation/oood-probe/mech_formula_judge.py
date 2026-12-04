@@ -1355,17 +1355,20 @@ def l4_injection_selftest(nodes):
 
 L5_GAP_RATIO = 3.0   # 相邻间隔 > 3×中位间隔 → suspicious_gap
 L5_DISCRETE_MAX = 8  # distinct 数值 ≤8 且全数值型 → 离散维度
+L5_OP_RE = re.compile(r'[+\-*/^×÷]')  # 数值定义判据: RHS 含算术运算符
 
 
 def _l5_collect(nodes):
     """复用 L4 提取链: 归一化→抽等式→纯数值 RHS 求值→单位归一。
-    返回 (dims, lhs_by_node, nums_by_node):
+    返回 (dims, lhs_by_node, nums_by_node, numeric_bind):
       dims: var -> {nid: frozenset(归一化数值)}（该节点绑定到该维度的值）
       lhs_by_node: nid -> 该节点 LHS 定义的 tracked 变量集
-      nums_by_node: nid -> frozenset(claim 全部数值)（正交判据用）"""
+      nums_by_node: nid -> frozenset(claim 全部数值)（正交判据用）
+      numeric_bind: (var, nid) -> bool（该绑定 RHS 含算术运算符=数值定义；
+        纯字面量赋值=条件分支/场景标签, 如 P_success=0.8 / R_overhead=0.5）"""
     norm = {n['id']: _normalize_latex(n['claim']) for n in nodes}
     eqs = {n['id']: _l4_extract_eqs(norm[n['id']]) for n in nodes}
-    dims, lhs_by_node, nums_by_node = {}, {}, {}
+    dims, lhs_by_node, nums_by_node, numeric_bind = {}, {}, {}, {}
     for nid, c in norm.items():
         lhs_by_node[nid] = lhs_defined(c)
         nums_by_node[nid] = frozenset(float(x) for x in NUM_RE.findall(c))
@@ -1382,18 +1385,31 @@ def _l5_collect(nodes):
             if vals:
                 dims.setdefault(lhs, {}).setdefault(nid, frozenset())
                 dims[lhs][nid] = dims[lhs][nid] | frozenset(vals)
-    return dims, lhs_by_node, nums_by_node
+                # 数值定义判据: RHS 含算术运算符(剥掉单个前导符号, 防 -5 误判)。
+                # 纯字面量赋值(场景/条件标签)无运算符 → 非数值维度。
+                core = raw.strip()
+                if core[:1] in ('+', '-'):
+                    core = core[1:]
+                numeric_bind[(lhs, nid)] = numeric_bind.get((lhs, nid), False) \
+                    or bool(L5_OP_RE.search(core))
+    return dims, lhs_by_node, nums_by_node, numeric_bind
 
 
 def l5_dimensional(nodes):
-    """L5 主入口: 按归一化变量名聚合维度, 每维度 正交硬判 + 离散完备 gap flag。"""
-    dims, lhs_by_node, nums_by_node = _l5_collect(nodes)
+    """L5 主入口: 按归一化变量名聚合维度, 每维度 正交硬判 + 数值维度完备 gap flag。
+    数值维度(numeric_dim)=至少一个绑定 RHS 含算术运算符（数值参与公式运算）；
+    纯条件分支/场景标签赋值(如精度 FP16/INT4、P_success 工作点取值)排除出 gap 检测,
+    正交冗余检查不受影响。"""
+    dims, lhs_by_node, nums_by_node, numeric_bind = _l5_collect(nodes)
     par = {n['id']: tuple(n.get('parent_ids') or ()) for n in nodes}
     redundant_pairs, dim_records = [], []
     for var in sorted(dims):
         binders = dims[var]
         n_distinct = len(set().union(*binders.values()))
         discrete = n_distinct <= L5_DISCRETE_MAX
+        # 数值维度: 至少一个绑定 RHS 含算术运算符(数值参与公式运算)。
+        # 纯条件分支/场景标签赋值(如 P_success=0.8 / 精度 FP16)→ 非数值, 排除 gap 检测。
+        numeric_dim = any(numeric_bind.get((var, nid), False) for nid in binders)
         # 正交硬判: 同父兄弟 ∧ 共享 LHS ∧ claim 归一化数值集合完全相同 = 冗余
         red = []
         for a, b in itertools.combinations(sorted(binders), 2):
@@ -1405,9 +1421,9 @@ def l5_dimensional(nodes):
                 red.append({'pair': [a, b], 'shared_values': shared})
         redundant_pairs.extend(
             dict(p, **{'variable': var}) for p in red)
-        # 完备软 flag: 仅离散维度, 排序后相邻间隔 > 3×中位间隔
+        # 完备软 flag: 仅数值维度, 排序后相邻间隔 > 3×中位间隔
         gaps = []
-        if discrete:
+        if numeric_dim:
             sv = sorted(set().union(*binders.values()))
             if len(sv) >= 3:
                 iv = [sv[i + 1] - sv[i] for i in range(len(sv) - 1)]
@@ -1423,6 +1439,7 @@ def l5_dimensional(nodes):
             'n_binders': len(binders),
             'n_distinct_values': n_distinct,
             'discrete': discrete,
+            'numeric_dim': numeric_dim,
             'values': sorted(set().union(*binders.values())),
             'redundant_pairs': red,
             'suspicious_gaps': gaps,
@@ -1430,8 +1447,9 @@ def l5_dimensional(nodes):
     return {
         'layer': 'L5_dimensional',
         'method': ('dimensional: 维度=归一化变量名, 正交硬判(同父兄弟+同LHS+'
-                   'claim数值集合相同=冗余fail), 完备软flag(离散维度相邻间隔>'
-                   f'{L5_GAP_RATIO}×中位间隔→suspicious_gap)'),
+                   'claim数值集合相同=冗余fail), 完备软flag(仅数值维度: 至少一个'
+                   '绑定RHS含算术运算符; 相邻间隔>'
+                   f'{L5_GAP_RATIO}×中位间隔→suspicious_gap; 纯场景/条件标签维度排除)'),
         'n_dimensions': len(dim_records),
         'n_redundant_pairs': len(redundant_pairs),
         'redundant_pairs': redundant_pairs,
