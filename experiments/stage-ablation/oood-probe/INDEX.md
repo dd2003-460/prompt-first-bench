@@ -33,8 +33,9 @@
 
 ### 未分类（留原地，待 D 或 Lead 后续处置）
 
-- `S0-Q1-r1-pernode-v2.json`（顶层原位保留）— Q1 题 per-node 判分（n_gold=20，GPU 吞吐分解内容，
-  疑似 T0 早期前身或独立 Q1 题，归属不明；无其他文件引用它）。按红线"拿不准归属留原地"，未归档，待核。
+- `S0-Q1-r1-pernode-v2.json`（顶层原位保留）— Q1 题 per-node 判分（n_gold=20，GPU 吞吐比值分解，
+  27b judge，2026-12-04 核归属：被 DATA-INVENTORY.md + modules/G-think-mechanism/autonomous-reliability/decomposition.md
+  引用，属 Q1 早期题（T0 前身线），非孤儿；无 run 数据配对，判分孤本，留原地。
 - 其余顶层无未分类文件：所有非 T0 文件均已按题归入 archive/（见下）。
 
 ## 归档（archive/，只读）
