@@ -254,3 +254,11 @@
 - 落点：机判新增 L5 正交层(或独立脚本), 对每层兄弟节点算变量集 Jaccard, 超阈值→flag。阈值待标定。
 - 完备性半边(层内合起来覆盖该层维度)：机械判据难(需知"该层应覆盖什么"), 暂保留 LLM 判或对照题面约束维度数, 标 [待设计]。
 - 依赖：L4 的变量提取口径(复用 _normalize_latex), 与 sub 覆盖率脚本同口径。
+
+
+**decl-chain 解析器增强派发（Lead, 2026-12-04 16:55, QUEUE top-1 出队）**
+- Lead 独立重跑探查: 51 decl-chain 中 37 纯字面量链(机械可判, 如 t_step=(1)/(20)s=0.05s / BW_req={13.5GB}{0.7*0.05s}≈386GB/s) + 14 含"变量"(多数是单位词泄漏: token/TFLOPS/hour 未被单位表剥离, 如 N34 {311TFLOPs}{82.6TFLOPS}≈3.77s 实为纯数值)
+- 单特征卡: ①扩单位词表(token/tokens/TFLOPs/TFLOPS/FLOPS/hour/kWh/kJ/MJ/% 等) ②decl-chain 逐段(=/≈ 分隔)按字面量算术求值, 各段一致(rel_tol 内)→pass, 不一致→fail(带各段值), 段含真未解析命名变量→保持 unverifiable(note 细化)
+- 不变量: fail={N75,N76,N170,N171} 保持; 15 pass 保持; L1-L3/L5 逐字段零回归; 注入自检通电; T26 零回归
+- 目标: 覆盖 15/121(15.7%)→≥40/121(33%); 未达回执分类解释残余
+- 派发: sub 单特征卡, 输出≤500字, commit 后 STOP
