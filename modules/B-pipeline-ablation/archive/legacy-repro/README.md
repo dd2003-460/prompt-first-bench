@@ -8,6 +8,8 @@ This directory contains everything needed to reproduce the T17-full stage-ablati
 |------|-------------|
 | `prompts/` | 40 prompt variants (8 arms × 5 questions), exported via `build_prompt()` from `ablation_harness.py` |
 | `gold/` | Gold assertion sets for all 5 questions (source-of-truth files from workspace) |
+
+> **⚠️ DEPRECATED（2026-12-04 补标）**：`gold/gold-inference-infra-tree.md` 是 Q3 inference-infra 的**污染版 v1（25 节点，题面←gold 泄漏）**，已被废弃。现行 gold 在 `~/Desktop/workspace/projects/decomp/bench/`（T0 GPU 题=`gold/` 44 节点，Q3 题=`gold-inference-infra/` v3 30 节点）。本副本仅作 T17 复现的历史留底，**不得作为判分基准**。污染版留底：decomp 仓库 git 历史 commit 0e5d7e4（D 指令物理删除，git 留底）。
 | `../score.py` | Primary scorer: LLM-based M1/M2/M3/M4/M5/M6 extraction + weighted total |
 | `../score_m7.py` | Rule-based M7 (contradiction reasoning) scorer |
 | `../ablation_harness.py` | Experiment harness: arm definitions, prompt construction, vLLM API calls, run metadata |
