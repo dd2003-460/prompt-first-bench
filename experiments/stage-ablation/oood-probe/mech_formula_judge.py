@@ -115,7 +115,12 @@ def is_formula_node(claim):
     return bool(FORMULA_MARK.search(claim))
 
 
-VAR_RE = re.compile(r'(?<![A-Za-z0-9])([A-Za-z][A-Za-z_]*)')
+# T30 (2026-12-04): 字符类加入数字。旧版 `[A-Za-z_]*` 不认数字下标——
+# `BW_4ch`/`P_4`/`C_4`/`B_0`/`L_4`/`U_4` 被截成 `BW_`/`P_`/...，L2 闭包
+# 定义/引用失配（T27 decode 49 个 unresolved 中至少 7 个是此伪影）。
+# 纯数字串不受影响：lookbehind 挡小数/数字串内部，`is_tracked` 继续
+# 只放行带下标/MFU 的 token，数字本身不会变成"变量"。
+VAR_RE = re.compile(r'(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9_]*)')
 
 
 def is_tracked(tok):
@@ -127,7 +132,11 @@ def extract_vars(claim):
     return {t for t in VAR_RE.findall(claim) if is_tracked(t)}
 
 
-ASSIGN_RE = re.compile(r'([A-Za-z][A-Za-z_]*)\s*[=≈]')
+# T30 (2026-12-04): 与 VAR_RE 对称——数字下标 `BW_4ch`/`P_4090` 的 LHS
+# 定义侧同样被截成 `BW_`/`P_`，导致行内定义（`BW_4ch ≈ 307.2`）从未进入
+# gdefs，消费侧抽对了也算 unresolved。定义/消费两侧必须用同一字符类，
+# 否则闭包率永远是假阴性。
+ASSIGN_RE = re.compile(r'([A-Za-z][A-Za-z0-9_]*)\s*[=≈]')
 
 
 def lhs_defined(claim):
