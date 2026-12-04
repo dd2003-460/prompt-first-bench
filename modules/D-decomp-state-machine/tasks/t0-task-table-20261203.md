@@ -257,6 +257,13 @@
 - 依赖：L4 的变量提取口径(复用 _normalize_latex), 与 sub 覆盖率脚本同口径。
 
 
+**T31 生成端变量闭环门禁（Lead 立项, 2026-12-04 19:05, 主管位派发）**
+- 立项依据（T30/T30b 探针）: T27 臂 21 个 A 类变量树内无定义（生成端自造符号未闭环）; 其中 16 个引用处自带数字基础（如 N138 `C_cpu+C_ram+C_platform≈2500+2000+1500=6000`、N137 `BW_per_channel=270/76.8`、N164 `E_decode_base=0.429×1280Ws≈549Ws`）, 5 个需外部数据（BW_nominal/BW_ideal/Price_A100/Price_M3/f_base）。
+- 修法（奥卡姆: 复用既有件, 不造新机制）: 合成终态后跑机判 L2 closure_layer → unresolved 列表（已含变量名+引用节点）→ 对每个变量查引用节点上下文: 上下文含 `X = 数值`/`X ≈ 数值` 或可算式 → 注入/改写为显式定义节点（走既有 rework 通道, 同 T27 门禁 K=2 模式）; 上下文无数值基础 → 注入"假设值+来源标注"节点（27b 无网络, 标注 assumed）; 全部走 P1H_INDEX 同口径。
+- 不变量: T26 臂 L1-L5 零回归; T27 L4 fail 集 {N75,N76,N91,N170,N171} 不增; 定义注入不得改既有节点数值（只增不改）。
+- 验收: 重跑 T27 臂（run_t27_rerun.py 同配置）→ 机判 L2 三链闭包率各 +5pp 以上; L4 覆盖率 42.1%→≥50%; 21 个 A 类变量 ≥15 个获得定义节点; 回执含逐变量 定义/assumed/仍缺 三态清单。
+- 派发: sub-27b 单特征卡, 输出≤500字, commit 后 STOP。
+
 **decl-chain 解析器增强派发（Lead, 2026-12-04 16:55, QUEUE top-1 出队）**
 - Lead 独立重跑探查: 51 decl-chain 中 37 纯字面量链(机械可判, 如 t_step=(1)/(20)s=0.05s / BW_req={13.5GB}{0.7*0.05s}≈386GB/s) + 14 含"变量"(多数是单位词泄漏: token/TFLOPS/hour 未被单位表剥离, 如 N34 {311TFLOPs}{82.6TFLOPS}≈3.77s 实为纯数值)
 - 单特征卡: ①扩单位词表(token/tokens/TFLOPs/TFLOPS/FLOPS/hour/kWh/kJ/MJ/% 等) ②decl-chain 逐段(=/≈ 分隔)按字面量算术求值, 各段一致(rel_tol 内)→pass, 不一致→fail(带各段值), 段含真未解析命名变量→保持 unverifiable(note 细化)
