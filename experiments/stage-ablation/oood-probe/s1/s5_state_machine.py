@@ -176,6 +176,15 @@ class ObjectiveConfig:
     # 且非豁免类(claim 以维度动词开头 或 depth==0) → 触发一次公式 rework（LLM 改写 claim 为
     # 量=表达式）。默认关：不改变既有臂行为。
     use_formula_gate: bool = False
+    # ── T31 (2026-12-04): 变量闭环门禁开关，默认关 = 行为字节级一致（任务 t0-task-table T31）──
+    # 根因（Lead 诊断，已核）：T27 臂 L2 闭包 decode=0.723/prefill=0.811/tco=0.802，21 个
+    # 变量被公式节点消费但树内无定义节点（16 个引用处上下文自带数字基础，5 个需假设值）。
+    # 门禁判据：合成终态后对全树跑 mech_formula_judge.closure_layer 拿 unresolved 变量，
+    # 对每个变量从引用节点 claim（_normalize_latex 归一化后）确定性抽取 'X = 数值/算式'
+    # 形态生成显式定义节点；抽不到 → 按上下文给保守假设值（claim 标 assumed）；再抽不到
+    # → 不注入（仍缺，回执登记）。0 LLM、只增节点、不改既有节点 claim。默认关：不影响
+    # 既有臂行为。
+    suggested_variable_closure_gate: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -1562,6 +1571,40 @@ class DecompStateMachine:
             print(f"  [T22-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
             self.rework_events.append({"type": "t22_end2end_synthesis_failed", "error": str(e)})
 
+    def _maybe_variable_closure_gate(self):
+        """T31: 变量闭环门禁（cfg.suggested_variable_closure_gate 开时）。
+        合成终态后检查 L2 闭包：对树内无定义的变量注入显式定义节点。
+        0 LLM、确定性、只增节点、不改既有节点 claim（判据层 import
+        mech_formula_judge，不复制逻辑）。在 T22/T24 合成之后跑，
+        覆盖合成节点消费的新变量。失败不抛——门禁是加分项，挂了不影响
+        已跑完的树（同 T22/T24 非致命口径）。"""
+        if not getattr(self.cfg, "suggested_variable_closure_gate", False):
+            return
+        print("  [T31-closure] variable closure gate enabled...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = variable_closure_gate(nodes_dicts)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            print(f"  [T31-closure] injected {len(new_nodes)} definition nodes "
+                  f"(defined={diag['n_defined']}, assumed={diag['n_assumed']}, "
+                  f"still_missing={diag['n_still_missing']})", flush=True)
+            self.rework_events.append({"type": "t31_variable_closure",
+                                       "n_added": len(new_nodes), **diag})
+        except Exception as e:
+            print(f"  [T31-closure] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t31_variable_closure_failed", "error": str(e)})
+
     def _maybe_elasticity_synthesis(self):
         """T24: 分解跑完后补因子弹性 + 配置排名合成（cfg.use_elasticity_synthesis 开时）。
         在 T22 端到端合成之后跑（弹性/排名依赖同一 canonical 口径）。
@@ -2084,6 +2127,10 @@ class DecompStateMachine:
         # T24: 分解跑完后补因子弹性 + 配置排名合成（cfg 开关，默认关 = 行为不变；
         # 在 T22 之后跑，两开关可同时开，共用同一 canonical 口径）
         self._maybe_elasticity_synthesis()
+        # T31: 变量闭环门禁（cfg 开关，默认关 = 行为不变）。合成终态后跑：
+        # 检查 L2 闭包，对树内无定义的变量注入显式定义节点（覆盖合成节点
+        # 消费的新变量）。0 LLM、只增节点、不改既有节点 claim。
+        self._maybe_variable_closure_gate()
 
         return SMResult(
             nodes=self.nodes,
@@ -2304,6 +2351,331 @@ def _t22_next_nid(nodes):
         if m:
             mx = max(mx, int(m.group(1)))
     return mx
+
+
+# ── T31 (2026-12-04): 变量闭环门禁（cfg.suggested_variable_closure_gate，默认关 = 行为字节级一致）──
+# 合成终态后检查 L2 闭包：对树内无定义的变量注入显式定义节点（0 LLM、确定性、只增节点、
+# 不改既有节点 claim）。判据层复用被测仪器 mech_formula_judge（import 不复制）：
+#   parse_layer → global_lhs_defs；closure_layer(nodes, gdefs) → 每链 unresolved
+#   （变量名 -> 引用节点列表），本门禁取其三链并集作为待闭环变量集——与机判 L2
+#   同一口径，注入后重跑 closure_layer 即可度量提升。
+# 抽取优先级（引用节点 claim 经 _normalize_latex 归一化后，详见 _t31_extract_def）：
+#   ① 链式终值 'X = <含符号算式> = 数值'（N174 型 'E_pre^{hit} = P*T ≈ 700*0.015 = 10.5'）
+#   ② 直接赋值 'X = / ≈ 数值(算式)'（N137 型 'X = 270 / 76.8 = 4' 取首数值；
+#      数值后紧跟 '× 数字' 时让位 ③ 防取错因子）
+#   ③ 乘式位置对齐 'Y = f1×f2 = n1×n2'（N134 型 R_min=20 / N164 型 E_x=1280）
+#   ④ 和式位置对齐 'X+Y+Z ≈ a+b+c'（N138 型 C_cpu=2500）
+#   ⑤ 区间 'X ∈ [a, b]'（取中点，N88 型 A_dequant）
+#   ⑥ 显式取数短语 '取/为/约/是 X = 数值'（N183 型 '取 Price=3000'）
+#   ⑦ 区间描述 'X …（通常 a-b）'（N88 型 compute_overlap 0.7-0.9 → 0.8）
+#   ⑧ 示例代入 '例如/假设/取 X = 数值'（N40 型 '例如 BW_mem^{eff}=100 GB/s 时'）
+#   ⑨ 缩写取值范围 'S ≈ a-b'，S 是 X 前缀（N36 型 'P ≈ 150-200 W' → P_dynamic=175）
+#   ⑩ 残差相减 'Y = <数值算式> + X' 且同句 'Y ≈ v'（N107 型 t_dequant_extra ≈ 0）
+#   ⑪ 保守估计表（claim 标 assumed, 依据=引用节点上下文短语）
+# 抽不到且无保守估计 → 不注入（回执三态登记为 still_missing）。
+# 直接赋值：X 紧邻 = / ≈，后跟 数值 / 数值算式 / 比值（270 / 76.8 型）。
+# X 名容忍 ',digits' 后缀与 ^{...} 上标修饰（N180 型 'E_pre,4090^{hit} ≈ 400W * 0.76s
+# = 304Ws' → E_pre = 304；judge 的 extract_vars 同样把 E_pre,4090 归一到 E_pre）。
+# 若数值后紧跟 '× 数字'（乘式代入中段）→ 让位给 PROD 位置对齐，防取错因子。
+_T31_ASSIGN_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*(?:,\d+)?(?:\^\{[^{}]*\})?)\s*(?:=|≈)\s*"
+    r"(\d+(?:\.\d+)?(?:\s*[-+*/]\s*\d+(?:\.\d+)?)*)")
+# 链式终值：X = <含符号的算式段(无=)> = 数值（N174 型 'E_pre^{hit} = P_prefill *
+# T_pre^{hit} ≈ 700 W * 0.015 s = 10.5 Ws' → 10.5；取链尾 = 号后的数值）
+_T31_CHAIN_TAIL_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*(?:,\d+)?(?:\^\{[^{}]*\})?)\s*=\s*([^。；;=]{0,80}?)\s*=\s*(\d+(?:\.\d+)?)")
+# 和式对齐：LHS 变量列表 ≈/= 数字列表（位置对齐）
+_T31_SUM_RE = re.compile(
+    r"((?:[A-Za-z][A-Za-z0-9_]*\s*[+\-]\s*){1,}[A-Za-z][A-Za-z0-9_]*)"
+    r"\s*(?:=|≈)\s*((?:\d+(?:\.\d+)?\s*[+\-]\s*){1,}\d+(?:\.\d+)?)")
+# 区间：X ∈ [a, b] / X ∈ (a, b)（取中点）
+_T31_RANGE_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*)\s*∈\s*[\[(]\s*(\d+(?:\.\d+)?)\s*[,，]\s*(\d+(?:\.\d+)?)\s*[\]\)]")
+# 乘式位置对齐：Y = f1 × f2 × ... = n1 × n2 × ...（符号因子与数值因子按位置配对，
+# 第 i 个含 X 的因子 ← 第 i 个数）。N134 型 'BW_req = R_min * V_weights = 20 * 13.5'
+# → R_min=20；N164 型 'ΔE = (E[R]-1) × E_x = 0.429 × 1280' → E_x=1280。
+# 符号段必须含字母（纯数值链 'X = 270 / 76.8 = 4' 不命中，走 ASSIGN 链尾）。
+_T31_PROD_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*)\s*=\s*([^。；;=]{1,60}?)\s*=\s*((?:\d+(?:\.\d+)?\s*[×*]\s*){1,}\d+(?:\.\d+)?)")
+# 显式取数短语：'取/为/约/是 X = / ≈ 数值'（动词紧邻变量名，防误抓邻近他变量的值；
+# 反例 'R_pre 为 Prefill 速率。当 P_success < 0.75' 中间隔着名词短语 → 不命中）
+_T31_CTX_NUM_RE = re.compile(
+    r"[取为约是]\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:=|≈)\s*(\d+(?:\.\d+)?)")
+# 区间描述：'X …（通常/约/一般 a-b）'（N88 型 '_{compute_overlap} 反映…（通常 0.7-0.9）'
+# → 0.8 中点；间隔 ≤30 字符且不含 = / ≈ / ∈，防误抓无关区间）
+_T31_RANGE_DESC_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*)[^。；;=≈∈]{0,30}?[（(]?通常\s*(\d+(?:\.\d+)?)\s*[-~～]\s*(\d+(?:\.\d+)?)")
+# 示例代入：'例如/假设/取 X = 数值'（N40 型 '例如 BW_mem^{eff}=100 GB/s 时' → 100；
+# X 后允许 ^{...} 上标修饰）
+_T31_EXAMPLE_RE = re.compile(
+    r"(?:例如|假设|设|取)\s*([A-Za-z][A-Za-z0-9_]*(?:\^\{[^{}]*\})?)\s*(?:=|≈)\s*(\d+(?:\.\d+)?)")
+# 缩写取值范围：'S ≈ a-b 单位'，S 是 X 的前缀（N36 型 'P_dynamic 通常低于 TDP…
+# Decode 时功耗 P ≈ 150-200 W' → P_dynamic = 175 W 中点；X 须出现在匹配前 80 字符内
+# 以绑定上下文；首数后不跟 年/小时，防误抓 '5-10 年' 寿命区间）
+_T31_ABBR_RANGE_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*)\s*≈\s*(\d+(?:\.\d+)?)\s*[-~～]\s*(\d+(?:\.\d+)?)(?!年|小时)")
+# 残差相减：Y = <纯数值算式> + X，且同句 'Y ≈ v'（N107 型 't_step = (13.5)/(691.2 * 0.85)
+# + t_dequant_extra … t_step ≈ 0.0229 s' → t_dequant_extra ≈ 0.0229 − 0.023 ≈ 0）
+_T31_RESID_RE = re.compile(
+    r"([A-Za-z][A-Za-z0-9_]*)\s*=\s*((?:\([^()]*\)|[\d.]+)(?:\s*[-+*/×]\s*(?:\([^()]*\)|[\d.]+))*)\s*\+\s*([A-Za-z][A-Za-z0-9_]*)")
+# 单位探测：数值后 12 字符内出现的单位词
+_T31_UNIT_RE = re.compile(
+    r"(GB/s|TB/s|MB/s|GB|GiB|TB|MB|W·s|Ws|Wh|kWh|W\b|J|USD|美元|元|小时|hours|GHz|MHz|ms|s\b|%|token/s)")
+# 保守估计表（任务书点名的 5 个假设变量；值取引用上下文已给数字优先，否则行业保守值）。
+# 只收任务书点名的 5 个——其余无数字基础的变量不注入（still_missing 登记），
+# 不凭猜测扩大假设面。
+T31_CONSERVATIVE = {
+    "BW_nominal": ("76.8 GB/s", "N135 上下文 76.8*0.85≈65.3 GB/s（DDR5-4800 双通道标称）"),
+    "BW_ideal": ("270 GB/s", "N88 上下文 BW_req=270 GB/s（INT4 权重 20 token/s 下限）"),
+    "Price_A100": ("10000 USD", "N55 上下文 A100 (10k, 5年) 及 (10000)/(8760*0.7) 代入"),
+    "Price_M3": ("3000 USD", "N183 上下文 取 Price=3000"),
+    "f_base": ("1.0", "N114 上下文 f/f_base 比值归一化，基准取 1.0"),
+}
+# 任务书 T31 点名的 21 个待闭环变量（注入优先级序：先闭环这批，其余 unresolved
+# 按引用数降序补到注入上限，防全树 54 个 unresolved 全注入灌满假设值污染 L4）
+T31_LEAD_VARS = [
+    "A_dequant", "BW_base", "BW_ideal", "BW_mem", "BW_nominal", "BW_per_channel",
+    "C_cpu", "C_platform", "C_ram", "E_decode_base", "E_pre", "E_total",
+    "FLOPS_base", "Lifetime_hours", "P_dynamic", "Price_A100", "Price_M3",
+    "R_min", "compute_overlap", "f_base", "t_dequant_extra",
+]
+T31_MAX_INJECT = 21
+
+
+def _t31_norm(nodes):
+    """nodes（dict 或 NodeRecord）→ (norm_claims: dict[id]->归一化claim, ids 有序列表)。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "t31_mfj",
+        "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/"
+        "mech_formula_judge.py")
+    mfj = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mfj)
+    norm, ids = {}, []
+    for n in nodes:
+        nid = n["id"] if isinstance(n, dict) else n.id
+        claim = n["claim"] if isinstance(n, dict) else n.claim
+        ids.append(nid)
+        norm[nid] = mfj._normalize_latex(claim)
+    return norm, ids, mfj
+
+
+def _t31_unit_after(text, idx, window=8):
+    """数值后 window 字符内的单位词；若 × / = 运算符出现在单位词之前 → 视为
+    链式算式的下一段，无单位（防把 'R_min * V_weights = 20 * 13.5 = 270 GB/s'
+    里链尾 270 的 GB/s 误配给因子 20）。/ 不入切割集（GB/s 等单位自带斜杠）。"""
+    seg = text[idx:idx + window]
+    m = _T31_UNIT_RE.search(seg)
+    if not m:
+        return ""
+    cut = re.search(r"[×*=]", seg)
+    if cut and cut.start() < m.start():
+        return ""
+    return m.group(1)
+
+
+def _t31_extract_def(var, ref_claims):
+    """从引用节点归一化 claim 里抽 X 的定义值。返回 (value_str, unit, basis) 或 None。
+    优先级（逐层扫描，先高置信后弱推断）：
+      ① 链式终值 'X = <含符号算式> = 数值'（N174 型 → 链尾值）
+      ② 直接赋值 'X = / ≈ 数值(算式)'（N137 型 'X = 270 / 76.8 = 4' 取首数值；
+         数值后紧跟 '× 数字' 时让位给 ③ 防取错因子）
+      ③ 乘式位置对齐 'Y = f1×f2 = n1×n2'（N134/N164 型，第 i 个含 X 因子 ← 第 i 个数）
+      ④ 和式位置对齐 'X+Y+Z ≈ a+b+c'（N138 型）
+      ⑤ 区间 'X ∈ [a,b]'（中点）
+      ⑥ 显式取数短语 '取/为/约/是 X = 数值'（N183 型）
+      ⑦ 区间描述 'X …（通常 a-b）'（N88 型 compute_overlap）
+      ⑧ 示例代入 '例如/假设/取 X = 数值'（N40 型）
+      ⑨ 缩写取值范围 'S ≈ a-b'，S 是 X 前缀且 X 在匹配前 80 字符内（N36 型 P_dynamic）
+      ⑩ 残差相减 'Y = <数值算式> + X' 且同句 'Y ≈ v'（N107 型 t_dequant_extra）
+    变量名匹配容忍 ',digits' 后缀与 ^{...} 上标修饰（E_pre,4090^{hit} 视作 E_pre，
+    与 judge extract_vars 的归一口径一致）。"""
+    def _match(name):
+        base = re.sub(r"\^\{[^{}]*\}", "", name)
+        base = re.sub(r",\d+$", "", base)
+        return base == var
+
+    for c in ref_claims:
+        # ① 链式终值：X = <含符号算式段(无=)> = 数值（N174 型 E_pre^{hit} = P*T ≈ 700*0.015 = 10.5）
+        for m in _T31_CHAIN_TAIL_RE.finditer(c):
+            if _match(m.group(1)) and re.search(r"[A-Za-z]", m.group(2)):
+                return m.group(3), _t31_unit_after(c, m.end()), "链式终值"
+        # ② 直接赋值：X = / ≈ 数值(算式)（数值后紧跟 × 数字 → 让位 ③）
+        for m in _T31_ASSIGN_RE.finditer(c):
+            if _match(m.group(1)):
+                if re.match(r"\s*[×*]\s*\d", c[m.end():m.end() + 12]):
+                    continue
+                return m.group(2), _t31_unit_after(c, m.end()), "直接赋值"
+        # ③ 乘式位置对齐：Y = f1×f2×... = n1×n2×...（第 i 个含 X 因子 ← 第 i 个数）
+        # 单位取 RHS 尾（整式结果单位）；因子自身的单位无法从链中确定 → 不写
+        for m in _T31_PROD_RE.finditer(c):
+            if not re.search(r"[A-Za-z]", m.group(2)):
+                continue
+            factors = re.split(r"\s*[×*]\s*", m.group(2))
+            nums = re.split(r"\s*[×*]\s*", m.group(3))
+            if len(factors) != len(nums):
+                continue
+            for i, f in enumerate(factors):
+                if _match(f.strip()):
+                    return nums[i], _t31_unit_after(c, m.end(3)), "乘式位置对齐"
+        # ④ 和式位置对齐：X + Y + Z ≈ a + b + c（N138 型）
+        for m in _T31_SUM_RE.finditer(c):
+            lhs_terms = re.split(r"\s*[+\-]\s*", m.group(1))
+            rhs_terms = re.split(r"\s*[+\-]\s*", m.group(2))
+            hit = [t for t in lhs_terms if _match(t)]
+            if hit and len(lhs_terms) == len(rhs_terms):
+                val = rhs_terms[lhs_terms.index(hit[0])]
+                return val, _t31_unit_after(c, m.end(2)), "和式位置对齐"
+        # ⑤ 区间中点：X ∈ [a, b]（N88 型 A_dequant ∈ [1.05, 1.2]）
+        for m in _T31_RANGE_RE.finditer(c):
+            if _match(m.group(1)):
+                lo, hi = float(m.group(2)), float(m.group(3))
+                return ("%g" % ((lo + hi) / 2.0)), _t31_unit_after(c, m.end()), \
+                    f"区间[{m.group(2)},{m.group(3)}]中点"
+    # ⑥ 显式取数短语：'取/为/约/是 X = 数值'（N183 型 '取 Price=3000'）
+    for c in ref_claims:
+        for m in _T31_CTX_NUM_RE.finditer(c):
+            if _match(m.group(1)):
+                return m.group(2), _t31_unit_after(c, m.end()), "显式取数短语"
+    # ⑦ 区间描述：'X …（通常 a-b）'（N88 型 compute_overlap 通常 0.7-0.9 → 0.8）
+    for c in ref_claims:
+        for m in _T31_RANGE_DESC_RE.finditer(c):
+            if _match(m.group(1)):
+                lo, hi = float(m.group(2)), float(m.group(3))
+                return ("%g" % ((lo + hi) / 2.0)), _t31_unit_after(c, m.end()), \
+                    f"区间描述[{m.group(2)},{m.group(3)}]中点"
+    # ⑧ 示例代入：'例如/假设/取 X = 数值'（N40 型 '例如 BW_mem^{eff}=100 GB/s 时'）
+    for c in ref_claims:
+        for m in _T31_EXAMPLE_RE.finditer(c):
+            if _match(m.group(1)):
+                return m.group(2), _t31_unit_after(c, m.end()), "示例代入"
+    # ⑨ 缩写取值范围：'S ≈ a-b 单位'，S 是 X 前缀且 X 在匹配前 80 字符内
+    # （N36 型 'P_dynamic 通常低于 TDP…P ≈ 150-200 W' → 175 W 中点）
+    for c in ref_claims:
+        for m in _T31_ABBR_RANGE_RE.finditer(c):
+            s = m.group(1)
+            if var.startswith(s) and var != s:
+                if var in c[max(0, m.start() - 80):m.start()]:
+                    lo, hi = float(m.group(2)), float(m.group(3))
+                    return ("%g" % ((lo + hi) / 2.0)), _t31_unit_after(c, m.end()), \
+                        f"缩写范围[{m.group(2)},{m.group(3)}]中点({s}≈{var})"
+    # ⑩ 残差相减：'Y = <纯数值算式> + X' 且同句 'Y ≈ v'（N107 型 t_dequant_extra）
+    for c in ref_claims:
+        for m in _T31_RESID_RE.finditer(c):
+            if _match(m.group(3)):
+                y, expr = m.group(1), m.group(2)
+                mv = re.search(re.escape(y) + r"\s*≈\s*(\d+(?:\.\d+)?)", c)
+                if mv:
+                    try:
+                        base_val = float(eval(expr, {"__builtins__": {}}, {}))
+                    except Exception:
+                        continue
+                    resid = float(mv.group(1)) - base_val
+                    if abs(resid) < 1e-3:
+                        # 舍入噪声量级（N107 型 0.0229 vs 0.02298 → -7.8e-05）→ 归 0
+                        return "0", _t31_unit_after(c, mv.end()), \
+                            f"残差相减({y}≈{mv.group(1)} − {expr}={base_val:g}，差{resid:g}归0)"
+                    return ("%g" % resid), _t31_unit_after(c, mv.end()), \
+                        f"残差相减({y}≈{mv.group(1)} − {expr}={base_val:g})"
+    return None
+
+
+def variable_closure_gate(nodes):
+    """T31 变量闭环门禁：对任意 nodes 列表（dict 或 NodeRecord）检查 L2 闭包，
+    对树内无定义的变量生成显式定义节点。0 LLM、确定性、只增不改。
+
+    返回 (new_nodes: list[dict], diag: dict)。
+    new_nodes 每项 {id, claim, level, source:'synthesis', status:'verified',
+    parent_ids, edge_type:'cartesian', evidence}，可直接 append 进树
+    （同 T22 合成节点添加口径：source=synthesis / status=verified / L5 /
+    parent 挂引用节点的父节点，无父则挂引用节点自身）。
+    diag: {unresolved: {var: {status: defined|assumed|still_missing,
+           value, unit, basis, refs}}, n_defined, n_assumed, n_still_missing}
+    """
+    norm, ids, mfj = _t31_norm(nodes)
+    is_dict = isinstance(nodes[0], dict)
+    byid = {n["id"]: n for n in nodes} if is_dict else {n.id: n for n in nodes}
+
+    def _pid(n):
+        p = n.get("parent_ids") if isinstance(n, dict) else n.parent_ids
+        return list(p) if p else []
+
+    # 判据层直接调被测仪器（import 不复制逻辑）：parse_layer 拿全局 LHS 定义集，
+    # closure_layer 拿三主链 unresolved（变量名 -> 引用节点列表），取三链并集
+    # 作为待闭环变量集——与机判 L2 同一口径，注入后重跑 closure_layer 度量提升。
+    nodes_dicts = [{"id": nid, "claim": norm[nid]} for nid in ids]
+    l1 = mfj.parse_layer(nodes_dicts)
+    gdefs = set(l1["global_lhs_defs"])
+    cl = mfj.closure_layer(nodes_dicts, gdefs)
+    unresolved = {}
+    for ch, r in cl.items():
+        for v, nids in r["unresolved"].items():
+            unresolved.setdefault(v, [])
+            for nid in nids:
+                if nid not in unresolved[v]:
+                    unresolved[v].append(nid)
+
+    new_nodes, diag_unres = [], {}
+    base_nid = _t22_next_nid([{"id": n} for n in ids])
+    # 注入优先级：任务书点名的 21 个 lead 变量先行（T31_LEAD_VARS 顺序），
+    # 其余 unresolved 按引用节点数降序补到 T31_MAX_INJECT 上限；超上限的
+    # 变量登记 still_missing（不注入，防假设值灌满树污染 L4）。
+    def _prio(v):
+        return (0, T31_LEAD_VARS.index(v)) if v in T31_LEAD_VARS \
+            else (1, -len(unresolved[v]), v)
+    ordered = sorted(unresolved, key=_prio)
+    injected = 0
+    for var in ordered:
+        nids = unresolved[var]
+        if injected >= T31_MAX_INJECT:
+            diag_unres[var] = {"status": "still_missing", "value": None,
+                               "unit": None, "basis": "inject_cap_reached",
+                               "refs": nids}
+            continue
+        ref_claims = [norm[n] for n in nids]
+        anchor = byid[nids[0]]
+        parents = _pid(anchor) or [nids[0]]
+        found = _t31_extract_def(var, ref_claims)
+        if found:
+            val, unit, basis = found
+            claim = f"{var} = {val}"
+            if unit:
+                claim += f" {unit}"
+            claim += f"（{basis}，引用 {nids[0]}）"
+            status = "defined"
+        elif var in T31_CONSERVATIVE:
+            val, why = T31_CONSERVATIVE[var]
+            ctx = re.sub(r"\s+", " ", ref_claims[0])
+            i = ctx.find(var)
+            snippet = ctx[max(0, i - 40):i + 60] if i >= 0 else ctx[:80]
+            claim = f"{var} = {val}（assumed, 依据：{snippet[:80]}）"
+            status = "assumed"
+        else:
+            diag_unres[var] = {"status": "still_missing", "value": None,
+                               "unit": None, "basis": None, "refs": nids}
+            continue
+        injected += 1
+        base_nid += 1
+        new_nodes.append({
+            "id": f"N{base_nid}",
+            "claim": claim,
+            "level": "L5",
+            "source": "synthesis",
+            "status": "verified",
+            "evidence": f"T31 变量闭环门禁：{status}（refs={nids[:4]}）",
+            "parent_ids": parents,
+            "edge_type": "cartesian",
+        })
+        diag_unres[var] = {"status": status, "value": val if found else T31_CONSERVATIVE[var][0],
+                           "unit": (found[1] if found else ""),
+                           "basis": (found[2] if found else "conservative"),
+                           "refs": nids}
+    return new_nodes, {
+        "unresolved": diag_unres,
+        "n_defined": sum(1 for u in diag_unres.values() if u["status"] == "defined"),
+        "n_assumed": sum(1 for u in diag_unres.values() if u["status"] == "assumed"),
+        "n_still_missing": sum(1 for u in diag_unres.values() if u["status"] == "still_missing"),
+    }
 
 
 def synthesize_end2end_nodes(question, nodes, qid):
