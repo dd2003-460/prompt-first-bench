@@ -17,6 +17,7 @@
 | `arena-outsource-pfb.md` | pfb 专属 arena 外包：任务书模板、回执验收、T 编号台账 | 派 arena 做 pfb 相关工作时 |
 | `modification-rationale.md` | 机制修改三问（为什么加/正交性/外部依据）+ 退出条件 + 当前生效机制清单 M1-M10 | **任何规则/机制改动前必读** |
 | `retrieval-diagnosis.md` | 检索通道诊断 SOP：先诊断根因再改参数、ego-browser 手动操控 vs 自动化 pipeline、根因→修法映射、禁止行为 | **webllm/research_hook 超时、ERR_ABORTED、verified 率异常低时** |
+| `bench-experiment-structure.md` | bench 实验目录结构规范：模块→idea→时间线版本→五槽位（题目/gold/judge/产物/判分报告）、并置规则、适用性判据 | **新建 bench 实验 / 建题目录时** |
 
 ## 与全局 SOP 的关系
 
