@@ -13,6 +13,8 @@
 9. `n↑→KV总量=n×24.7GB→HBM压力↑` → `n↑→KV总量=n×kv_per_stream→HBM压力↑`
 10. `带宽准入下限   W4 774 / W8 1034 / W16 1574 GB/s         leaf S-a` → `带宽准入下限   BW_floor(quant)                     leaf S-a`
 11. `→ 划掉 M2Ultra(560) · L40S×1 · A100×1-W16 · 3090×2-W8/W16` → `→ 划掉 bw<BW_floor(quant) 的候选（明细见变量表/排除清单节）`
+12. `GEMV=2 FLOP/byte ≪ 脊点76→深居memory-bound` → `GEMV=AI_gemv ≪ ridge_AI→深居memory-bound`
+13. `区间宽度可达点值2倍+` → `区间宽度可达点值数倍`
 
 ## B. 变量表节（插入位置：树区代码块结束后、`**图例**` 之前，标题 `## 变量表（T32 符号化, 2026-12-05）`）
 表头：| 变量 | 含义（物理量） | 类型 | 来源 | 实例值@赢家配置(3090×4/W4/n=2) |
