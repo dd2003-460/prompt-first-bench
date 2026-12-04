@@ -32,9 +32,11 @@ T_task 端到端分解 / Decode 吞吐 / 带宽物理约束 / 折旧成本等核
 import argparse
 import importlib.util
 import json
+import math
 import os
 import re
 import sys
+from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CALC_PATH = ("/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
@@ -502,6 +504,673 @@ def load_calc():
     return mod
 
 
+# =============================================================================
+# L4 · 数值自洽层（值传播）— T28
+# =============================================================================
+# 设计（Lead 定稿, 2026-12-04）：不逐节点孤立比对，而是全树值传播：
+#   1) 每节点 claim 归一化后抽等式（口径与 t28-closure-feasibility.py 一致）；
+#   2) 全树收集 var→value：RHS 为纯数值表达式（无 tracked 变量）的等式，
+#      安全解析器求值（禁 eval），存入 value_map；同名变量多值 → 冲突消解
+#      （众数优先，平票取首个出现）并记录；
+#   3) 检查点 = RHS 含 tracked 变量的等式：RHS 变量按【节点局部定义 > 全局
+#      value_map】代入求值，与 LHS 声明值（等式链末段声明值优先，否则首段
+#      表达式值）比对；变量缺失 → unverifiable（不算 fail）；
+#   4) 单位归一化：存储 GB/TB/MB/bytes 统一到 GB 标度，能量 Ws(J)/kWh 统一到
+#      J 标度，同族不同单位换算后比；跨族/未知单位 → unverifiable；
+#      区间（num-num）不是单值 → unverifiable；
+#   5) 相对误差 = |a-b|/max(|a|,|b|) > 5% → fail。
+# 阈值 5% 标定：树内声明值多为 2-3 位有效数字（如 33.5 GB / 1.62 $/h /
+# 1.0526），单位换算（bytes↔GB, Ws↔kWh）精确无损，故 5% 远高于舍入/书写
+# 噪声（~0.1-1%）、低于真实算术错误量级（≥1 个有效数字偏差）；详见回执。
+# 零 LLM，纯确定性解析。# origin: ai
+
+L4_REL_TOL = 0.05  # 相对误差阈值（5%），标定依据见模块 docstring 与回执
+
+L4_EQ_RE = re.compile(r'(?<![A-Za-z0-9])([A-Za-z][A-Za-z_]*)\s*(=|≈)')
+L4_CJK_STOP = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]')
+# 单位词表（最长优先，词边界匹配）。只收**不会与 tracked 变量名撞车**的单位词
+# （单字母 s/h/W/C 是常见变量名，不收——含它们的表达式判 unverifiable 更安全）。
+# 求值前先剥离单位词，否则 "54 GB" / "2 bytes" / "0.05 s" 里的单位会被当未知变量。
+L4_UNIT_WORDS = [
+    'tokens/s', 'token/s', 'tok/s', 'GB/s', 'TB/s', 'MB/s',
+    'TFLOP/s', 'TFLOPS', 'GFLOPS', 'TFLOPs', 'GFLOPs', 'TFLOP', 'GFLOP',
+    'FLOPs', 'FLOP',
+    'kWh', 'Ws', 'kW', 'ms',
+    'bytes', 'byte', 'bits', 'bit',
+    'hours', 'hour', 'minutes', 'minute',
+    'tasks', 'task',
+    'GB', 'TB', 'MB',
+]
+L4_UNIT_RE = re.compile(
+    r'\b(' + '|'.join(re.escape(w) for w in L4_UNIT_WORDS) + r')\b')
+# 单位词前须是数字/小数点/右括号（guard: 不吃变量名里的单位字母，如 GBBW_cpu）
+L4_UNIT_GD_RE = re.compile(
+    r'([0-9.)])\s*(' + '|'.join(re.escape(w) for w in L4_UNIT_WORDS) + r')(?![A-Za-z0-9/])')
+L4_UNIT_SCALE = {  # 单位 → 族基准标度因子（存储→GB / 吞吐→GB/s / 能量→J / 功率→W）
+    'GB': 1.0, 'TB': 1024.0, 'MB': 1.0 / 1024.0,
+    'bytes': 1e-9, 'byte': 1e-9,
+    'GB/s': 1.0, 'TB/s': 1024.0, 'MB/s': 1.0 / 1024.0,
+    'Ws': 1.0, 'kWh': 3.6e6,
+    'W': 1.0, 'kW': 1e3,
+}
+L4_UNIT_FAMILY = {u: i for i, us in enumerate([
+    ['GB', 'TB', 'MB', 'bytes', 'byte'],
+    ['GB/s', 'TB/s', 'MB/s'],
+    ['Ws', 'kWh'],
+    ['W', 'kW'],
+]) for u in us}
+L4_FUNC_NAMES = {'floor', 'ceil', 'min', 'max'}
+L4_RANGE_RE = re.compile(r'^\s*(-?\d+\.?\d*)\s*[-–~]\s*(\d+\.?\d*)\s*$')
+
+
+class L4ParseError(Exception):
+    pass
+
+
+def _l4_brace_div(s):
+    """相邻花括号对 = 分式（`{a}{b}` → `a/b`，树内分式写法，剥花括号前处理）。
+    仅处理 depth 1 的平衡对；嵌套/空对不动。"""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        if s[i] == '{':
+            depth, j = 0, i
+            while j < n:
+                if s[j] == '{':
+                    depth += 1
+                elif s[j] == '}':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if j < n and s[j] == '}':
+                out.append(s[i + 1:j])
+                k = j + 1
+                while k < n and s[k] == ' ':
+                    k += 1
+                if k < n and s[k] == '{':
+                    depth2, m = 0, k
+                    while m < n:
+                        if s[m] == '{':
+                            depth2 += 1
+                        elif s[m] == '}':
+                            depth2 -= 1
+                            if depth2 == 0:
+                                break
+                        m += 1
+                    if m < n and s[m] == '}':
+                        # 分母整体加括号: {a}{b+c} = a/(b+c)，否则递归下降解析器
+                        # 按优先级把 a/b+c 解析成 a/b + c（丢分母分组，N65 实证）
+                        out.append('/(' + s[k + 1:m] + ')')
+                        i = m + 1
+                        continue
+                i = j + 1
+                continue
+        out.append(s[i])
+        i += 1
+    return ''.join(out)
+
+
+def _l4_clean(s):
+    s = re.sub(r'\\[a-zA-Z]+', '', s)  # LaTeX 命令名（\text/\lfloor 等），保留参数
+    s = _l4_brace_div(s)
+    s = s.replace('{', '').replace('}', '')
+    s = s.replace('^{}', '')
+    s = re.sub(r'(\d)(?=[A-Za-z])', r'\g<1> * ', s)  # 10^9 → 10 ^ 9
+    s = s.replace('×', '*').replace('÷', '/')
+    s = s.replace('[', '(').replace(']', ')')
+    s = re.sub(r'\s+', ' ', s).strip()
+    s = s.rstrip('.;,，；;:：')
+    # 隐式乘法: 数字/右括号 后紧跟左括号
+    s = re.sub(r'([0-9.)])(\()', r'\1 * \2', s)
+    while s.endswith(')'):
+        s = s[:-1].rstrip()
+    if s.startswith('(') and s.count('(') > s.count(')'):
+        s = s[1:].lstrip()
+    return s
+
+
+def _l4_strip_units(s):
+    """剥离单位词: 单位词前必须是数字/小数点/右括号（否则是变量名的一部分，
+    如 GBBW_cpu 里的 GB 不动）。返回 (expr_no_units, 首个单位词或 None)。"""
+    m = L4_UNIT_GD_RE.search(s)
+    if not m:
+        return s, None
+
+    def _repl(mm):
+        pre, w = mm.group(1), mm.group(2)
+        a, b = mm.start(), mm.end()
+        lb = s[b] if b < len(s) else ''
+        if lb in '*/+-^(':
+            return pre
+        if lb.isdigit() or lb in '.(':
+            return pre + ' * '
+        return pre
+
+    return L4_UNIT_GD_RE.sub(_repl, s), m.group(2)
+
+
+def _l4_unit_of(cleaned):
+    """首个（数字/右括号后出现的）单位词 → (family, scale)；无 → (None, None)。"""
+    m = L4_UNIT_GD_RE.search(cleaned)
+    if not m:
+        return None, None
+    w = m.group(2)
+    fam = L4_UNIT_FAMILY.get(w)
+    return fam, (L4_UNIT_SCALE[w] if fam is not None else None)
+
+
+def _l4_eval_decl(s, values):
+    """求值单个声明片段（raw 或已 clean 均接受）: 返回 (value, scale, unit_word)。
+    scale = 单位族标度因子（存储→GB 基准 / 能量→J 基准 / 功率→W 基准）；
+    无单位或未知单位 → scale=1.0, unit_word=None。"""
+    s = _l4_clean(s)
+    if not s:
+        raise L4ParseError('empty')
+    # 尾部残句切除: 最后一个右括号后跟字母/特殊符号（非单位词）→ 截到右括号
+    m_last = None
+    for m in re.finditer(r'\)', s):
+        m_last = m
+    if m_last and m_last.end() < len(s):
+        tail = s[m_last.end():].strip()
+        if tail and (L4_CJK_STOP.search(tail) or
+                     (tail[0].isalpha() and not L4_UNIT_RE.fullmatch(tail.split()[0]))):
+            s = s[:m_last.end()]
+    expr, unit = _l4_strip_units(s)
+    expr = expr.strip()
+    # 纯变量表达式（E_prefill + E_decode）允许无数字；含变量即交给解析器
+    # 代入求值。只有既无数字也无变量（空/垃圾）才拒。
+    if not re.search(r'\d', expr) and not re.search(r'[A-Za-z_]', expr):
+        raise L4ParseError('no digits')
+    if L4_RANGE_RE.match(expr):
+        raise L4ParseError('range, not single value')
+    fam, scale = _l4_unit_of(s)
+    if scale is None:
+        return _L4Parser(expr, values).parse(), 1.0, None
+    return _L4Parser(expr, values).parse(), scale, unit
+
+
+_L4_TOKEN_RE = re.compile(
+    r'\s*(?:(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([+\-*/^])|([\(\)])|([A-Za-z_][A-Za-z_0-9]*))')
+
+
+class _L4Parser:
+    """安全表达式求值器（手写递归下降, 禁 eval）。
+    支持 + - * / ^ ( ) 与 floor/ceil/min/max；未知标识符抛 L4ParseError。"""
+
+    def __init__(self, s, values):
+        self.toks = []
+        pos = 0
+        while pos < len(s):
+            m = _L4_TOKEN_RE.match(s, pos)
+            if not m:
+                if s[pos].isspace():
+                    pos += 1
+                    continue
+                raise L4ParseError(f'unlexable {s[pos]!r} at {pos}')
+            num, op, paren, ident = m.groups()
+            if num:
+                self.toks.append(('num', float(num)))
+            elif op:
+                self.toks.append(('op', op))
+            elif paren:
+                self.toks.append(('paren', paren))
+            else:
+                self.toks.append(('var', ident))
+            pos = m.end()
+        self.i = 0
+        self.values = values
+
+    def _peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def _next(self):
+        t = self._peek()
+        if t:
+            self.i += 1
+        return t
+
+    def parse(self):
+        v = self._expr()
+        if self.i < len(self.toks):
+            raise L4ParseError(f'trailing {self.toks[self.i:]}')
+        return v
+
+    def _expr(self):
+        v = self._term()
+        while True:
+            t = self._peek()
+            if t and t[0] == 'op' and t[1] in '+-':
+                self._next()
+                r = self._term()
+                v = v + r if t[1] == '+' else v - r
+            else:
+                return v
+
+    def _term(self):
+        v = self._unary()
+        while True:
+            t = self._peek()
+            if t and t[0] == 'op' and t[1] in '*/':
+                self._next()
+                r = self._power()
+                if t[1] == '*':
+                    v = v * r
+                else:
+                    if r == 0:
+                        raise L4ParseError('div by zero')
+                    v = v / r
+            else:
+                return v
+
+    def _unary(self):
+        t = self._peek()
+        if t and t[0] == 'op' and t[1] in '+-':
+            self._next()
+            return self._unary() if t[1] == '+' else -self._unary()
+        return self._power()
+
+    def _power(self):
+        base = self._atom()
+        t = self._peek()
+        if t and t[0] == 'op' and t[1] == '^':
+            self._next()
+            return base ** self._unary()
+        return base
+
+    def _atom(self):
+        t = self._next()
+        if t is None:
+            raise L4ParseError('unexpected end')
+        kind, val = t
+        if kind == 'num':
+            return val
+        if kind == 'paren' and val == '(':
+            v = self._expr()
+            t2 = self._next()
+            if t2 != ('paren', ')'):
+                raise L4ParseError('unbalanced paren')
+            return v
+        if kind == 'var':
+            if val in L4_FUNC_NAMES:
+                t2 = self._next()
+                if t2 != ('paren', '('):
+                    raise L4ParseError(f'{val} needs (...)')
+                args = [self._expr()]
+                while True:
+                    t3 = self._next()
+                    if t3 == ('op', ','):
+                        args.append(self._expr())
+                    elif t3 == ('paren', ')'):
+                        break
+                    else:
+                        raise L4ParseError('bad func arg list')
+                if val == 'floor':
+                    return math.floor(args[0])
+                if val == 'ceil':
+                    return math.ceil(args[0])
+                if val == 'min':
+                    return min(args)
+                if val == 'max':
+                    return max(args)
+            if val in self.values:
+                return self.values[val]
+            raise L4ParseError(f'undefined var {val}')
+        raise L4ParseError(f'bad atom {t}')
+
+
+def _l4_split_eqs(raw):
+    """等号链拆分: 排除 ==/<=/>=/!=；≈ 也作分隔（声明链 a = b ≈ c）。"""
+    parts, last = [], 0
+    for m in re.finditer(r'[=≈]', raw):
+        i = m.start()
+        if raw[i] == '=':
+            if (i > 0 and raw[i - 1] in '<>!=') or (i + 1 < len(raw) and raw[i + 1] == '='):
+                continue
+        parts.append(i)
+    if not parts:
+        return [raw]
+    segs = [raw[:parts[0]]]
+    for a, b in zip(parts, parts[1:] + [len(raw)]):
+        segs.append(raw[a + 1:b])
+    return segs
+
+
+def _l4_extract_eqs(claim_norm):
+    """抽等式 [(lhs, raw_rhs)]：tracked 变量 LHS + 含数值 RHS。
+    RHS 扫描到下一 CJK 字符/标点（depth 0 的 , ; 亦截止），括号内不断。
+    列表式定义（`n_layers = 32, n_heads=32, ...`）里每个变量各自成等式，
+    无需吸收逗号后的键值对。"""
+    out = []
+    for m in L4_EQ_RE.finditer(claim_norm):
+        lhs, op = m.group(1), m.group(2)
+        if not is_tracked(lhs):
+            continue
+        # LHS 守卫: 变量前一个非空字符若是运算符/数字，则该变量是上一个
+        # 表达式的因子（`... × bytes_per_elem ≈ 6.5 MB` 里的 bytes_per_elem），
+        # 不是等式左端 → 跳过，防误解析出垃圾定义。
+        k = m.start() - 1
+        while k >= 0 and claim_norm[k] in ' \t':
+            k -= 1
+        if k >= 0 and (claim_norm[k] in '×*/+-^' or claim_norm[k].isdigit()):
+            continue
+        i = m.end() - 1
+        if op == '=':
+            prev = claim_norm[i - 1] if i > 0 else ''
+            nxt = claim_norm[i + 1] if i + 1 < len(claim_norm) else ''
+            if prev in '<>!' or nxt == '=':
+                continue
+        depth, j = 0, i + 1
+        while j < len(claim_norm):
+            c = claim_norm[j]
+            if c == '(':
+                depth += 1
+            elif c == ')':
+                if depth == 0:
+                    break  # 未配对右括号 = 上一子句的结尾，不越界
+                depth -= 1
+            elif depth == 0 and (L4_CJK_STOP.search(c) or c in ',;'):
+                break
+            j += 1
+        raw = claim_norm[i + 1:j]
+        if not re.search(r'\d', raw):
+            continue
+        out.append((lhs, raw))
+    return out
+
+
+def _l4_check_consistency(act_val, act_unit, exp_val, exp_unit):
+    """比对 actual（RHS 代入求值）与 expected（LHS 定义/声明值）:
+    返回 (rel_err, verdict, note)。单位不一致（两边单位族已知且不同）→
+    归一化不了 → unverifiable（任务书约束）；单侧单位缺失按裸数值比。"""
+    if act_val is None or exp_val is None:
+        return None, 'unverifiable', 'value missing'
+    af = L4_UNIT_FAMILY.get(act_unit) if act_unit else None
+    ef = L4_UNIT_FAMILY.get(exp_unit) if exp_unit else None
+    # 单位不一致（两边单位族已知且不同）→ 归一化不了 → unverifiable（任务书约束）。
+    # 一侧无量纲（None）一侧有单位 → 按裸数值比（树内大量 `V_weights GB` 式
+    # 声明值不带单位，单位缺失是书写习惯而非单位冲突）。
+    if af is not None and ef is not None and af != ef:
+        return None, 'unverifiable', f'unit mismatch: {act_unit} vs {exp_unit}'
+    # scale[u] = 1 单位 u 含多少族基准单位 → 乘 scale 归一到族基准
+    a = act_val * (L4_UNIT_SCALE[act_unit] if act_unit in L4_UNIT_SCALE else 1.0)
+    b = exp_val * (L4_UNIT_SCALE[exp_unit] if exp_unit in L4_UNIT_SCALE else 1.0)
+    denom = max(abs(a), abs(b))
+    rel = 0.0 if denom < 1e-30 else abs(a - b) / denom
+    return rel, ('pass' if rel <= L4_REL_TOL else 'fail'), ''
+
+
+def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
+    """L4 值传播主入口。perturb_var 非 None 时对该全局值注入扰动（仪器自检）。"""
+    norm = {n['id']: _normalize_latex(n['claim']) for n in nodes}
+    eqs_by_node = {n['id']: _l4_extract_eqs(norm[n['id']]) for n in nodes}
+
+    # ---- pass 1: 纯数值定义收集（value_map 来源）----
+    pure = {}  # var -> [(node_id, raw, value, unit)]
+    for nid in sorted(eqs_by_node):
+        for lhs, raw in eqs_by_node[nid]:
+            if extract_vars(raw) - {lhs}:
+                continue
+            segs = _l4_split_eqs(raw)
+            cand = None
+            for seg in (segs[-1], segs[0]):
+                try:
+                    cand = _l4_eval_decl(seg, {})
+                    break
+                except L4ParseError:
+                    continue
+            if cand is None:
+                continue
+            pure.setdefault(lhs, []).append((nid, raw, cand[0], cand[2]))
+
+    # ---- 冲突消解: 众数优先（按 (值,单位) 计票），平票取单位非空（纯数值段
+    # 带单位 = 干净来源），再平票取首个出现。跨分支同名异量（V_weights 同时
+    # 当权重 GB 与带宽需求 GB/s）无法无歧义分离，取众数并在 conflicts 留痕。
+    # ----
+    gmap, gunit, conflicts = {}, {}, {}
+    for var, lst in pure.items():
+        counts = {}
+        for idx, (nid, raw, v, u) in enumerate(lst):
+            key = (round(v, 9), u)
+            counts.setdefault(key, [0, idx])[0] += 1
+        best_key = max(counts.items(),
+                       key=lambda kv: (kv[1][0], kv[0][1] is not None, -kv[1][1]))[0]
+        gmap[var] = best_key[0]
+        gunit[var] = best_key[1]
+        if len(counts) > 1:
+            conflicts[var] = [{'node': x[0], 'value': x[2], 'unit': x[3],
+                               'raw': x[1][:80]} for x in lst]
+
+    if perturb_var and perturb_var in gmap:
+        gmap[perturb_var] = gmap[perturb_var] * perturb_factor
+
+    # ---- pass 2: 逐节点检查点 ----
+    # 语义（任务书）：actual = 含变量的 RHS 表达式代入 value_map 求值；
+    # expected = LHS 的值（节点局部纯数值定义 > 全局 value_map），LHS 无定义
+    # 则用等式链末段声明的数值。rel_err > 5% → fail。
+    details, fails = [], []
+    n_cp = n_pass = n_fail = n_unv = 0
+    var_ref = Counter()
+    for n in nodes:
+        nid = n['id']
+        local, local_units = {}, {}
+        for lhs, raw in eqs_by_node[nid]:
+            rhs_vars = extract_vars(_l4_strip_units(_l4_clean(raw))[0]) - {lhs}
+            if rhs_vars:
+                continue
+            segs = _l4_split_eqs(raw)
+            for seg in (segs[-1], segs[0]):
+                try:
+                    v, _sc, u = _l4_eval_decl(seg, local)
+                    local[lhs] = v
+                    local_units[lhs] = u
+                    break
+                except L4ParseError:
+                    continue
+        for lhs, raw in eqs_by_node[nid]:
+            rhs_vars = extract_vars(_l4_strip_units(_l4_clean(raw))[0]) - {lhs}
+            # 上标变体归一: P_success1 ← P_success^{1}（纯数字后缀 = 同一量的
+            # 第 k 个取值）。非数字后缀（V_weights^{INT4} 是另一物理量）不归一，
+            # 保持 unverifiable——宁缺勿假。同时改写表达式本身。
+            base_ctx = set(gmap) | set(local)
+            variant_map = {}
+            for v in sorted(rhs_vars, key=len, reverse=True):
+                hit = next((b for b in base_ctx if b != v and v.startswith(b)
+                            and v[len(b):].isdigit()), None)
+                if hit:
+                    variant_map[v] = hit
+            rhs_vars = {variant_map.get(v, v) for v in rhs_vars}
+            segs = _l4_split_eqs(raw)
+            if not rhs_vars:
+                # ---- 声明链检查点: 纯数值等式链 `a = expr ≈ declared`。
+                # actual = 首段表达式值, expected = 末段声明值（同节点内自洽,
+                # 不依赖 value_map）。T26 的变量检查点全缺操作数, 声明链是该树
+                # 唯一可通电的检查点类型。单段等式无独立声明值 → 跳过。
+                if len(segs) < 2:
+                    continue
+                n_cp += 1
+                act_seg, exp_seg = None, None
+                try:
+                    act_seg = _l4_eval_decl(segs[0], {})
+                except L4ParseError:
+                    pass
+                try:
+                    exp_seg = _l4_eval_decl(segs[-1], {})
+                except L4ParseError:
+                    pass
+                if act_seg is None or exp_seg is None:
+                    n_unv += 1
+                    details.append({'id': nid, 'eq': f'{lhs} = {raw[:90]}',
+                                    'verdict': 'unverifiable', 'actual':
+                                    act_seg[0] if act_seg else None,
+                                    'actual_unit': act_seg[2] if act_seg else None,
+                                    'expected': exp_seg[0] if exp_seg else None,
+                                    'expected_unit': exp_seg[2] if exp_seg else None,
+                                    'rel_err_pct': None,
+                                    'note': 'decl-chain: segment unparseable'})
+                    continue
+                rel, verdict, note = _l4_check_consistency(
+                    act_seg[0], act_seg[2], exp_seg[0], exp_seg[2])
+                n_pass += verdict == 'pass'
+                n_fail += verdict == 'fail'
+                n_unv += verdict == 'unverifiable'
+                rec = {'id': nid, 'eq': f'{lhs} = {raw[:90]}', 'verdict': verdict,
+                       'actual': act_seg[0], 'actual_unit': act_seg[2],
+                       'expected': exp_seg[0], 'expected_unit': exp_seg[2],
+                       'rel_err_pct': round(rel * 100, 3) if rel is not None else None,
+                       'note': note or 'decl-chain'}
+                details.append(rec)
+                if verdict == 'fail':
+                    fails.append(rec)
+                continue
+            n_cp += 1
+            for v in rhs_vars:
+                var_ref[v] += 1
+            ctx = dict(gmap)
+            ctx.update(local)
+            missing = sorted(v for v in rhs_vars if v not in ctx)
+            if lhs in rhs_vars:
+                # LHS 变量出现在自己的 RHS（如 `V_kv = ... V_kv ...` 的叙述性
+                # 复用）→ actual 与 expected 同源，比对无信息量 → unverifiable
+                n_unv += 1
+                details.append({'id': nid, 'eq': f'{lhs} = {raw[:90]}',
+                                'verdict': 'unverifiable', 'actual': None,
+                                'actual_unit': None, 'expected': None,
+                                'expected_unit': None, 'rel_err_pct': None,
+                                'note': 'lhs var appears in own rhs'})
+                continue
+            # actual: 首段（含变量的表达式）代入求值（上标变体改写为基数名）
+            actual = None
+            try:
+                seg0 = _l4_clean(segs[0])
+                for var, base in variant_map.items():
+                    seg0 = re.sub(r'\b' + re.escape(var) + r'\b', base, seg0)
+                actual = _l4_eval_decl(seg0, ctx)
+            except L4ParseError:
+                pass
+            # expected: 全局 value_map 优先（跨节点众数 = 树的共识值）；局部
+            # 定义常由本节点同一等式链派生（A_prefill=N_new/N_new=1.0），用作
+            # expected 会与 actual 同源 → 恒 pass，无信息量。LHS 无全局定义
+            # → 等式链末段声明值（单段等式无独立声明值 → 保持 None →
+            # unverifiable，避免 actual 与自身比对恒 pass）。
+            if lhs in gmap:
+                exp_val, exp_unit = gmap[lhs], gunit[lhs]
+            else:
+                exp_val, exp_unit = local.get(lhs), local_units.get(lhs)
+            if exp_val is None and len(segs) > 1:
+                # 声明链取值: 末段可能是单位换算尾（1497 Ws ≈ 0.000416 kWh），
+                # 直接拿末段会比出假 fail。优先取与 actual 同单位族（或无量纲）
+                # 的末段声明；actual 单位未知时退回末段。
+                act_unit_chk = actual[2] if actual else None
+                act_fam = L4_UNIT_FAMILY.get(act_unit_chk) if act_unit_chk else None
+                cands = []
+                for seg in segs[1:]:
+                    try:
+                        cands.append(_l4_eval_decl(seg, ctx))
+                    except L4ParseError:
+                        continue
+                if cands:
+                    same = [c for c in cands
+                            if (L4_UNIT_FAMILY.get(c[2]) if c[2] else None)
+                            in (act_fam, None)]
+                    pick = (same or cands)[-1]
+                    exp_val, _sc, exp_unit = pick
+            rel, verdict, note = _l4_check_consistency(
+                actual[0] if actual else None, actual[2] if actual else None,
+                exp_val, exp_unit)
+            if missing:
+                verdict, rel, note = 'unverifiable', None, 'missing: ' + ','.join(missing)
+            n_pass += verdict == 'pass'
+            n_fail += verdict == 'fail'
+            n_unv += verdict == 'unverifiable'
+            rec = {'id': nid, 'eq': f'{lhs} = {raw[:90]}', 'verdict': verdict,
+                   'actual': actual[0] if actual else None,
+                   'actual_unit': actual[2] if actual else None,
+                   'expected': exp_val, 'expected_unit': exp_unit,
+                   'rel_err_pct': (round(rel * 100, 3) if rel is not None else None),
+                   'note': note}
+            details.append(rec)
+            if verdict == 'fail':
+                fails.append(rec)
+
+    n_nodes = len(nodes)
+    n_eq_nodes = sum(1 for v in eqs_by_node.values() if v)
+    return {
+        'layer': 'L4_value_consistency',
+        'method': 'value-propagation: 全树纯数值定义→value_map, 检查点RHS代入求值与LHS声明值比对',
+        'rel_tol': L4_REL_TOL,
+        'stats': {
+            'n_nodes': n_nodes,
+            'eq_nodes': n_eq_nodes,
+            'checkpoints': n_cp,
+            'pass': n_pass,
+            'fail': n_fail,
+            'unverifiable': n_unv,
+            'coverage_pct': round(100.0 * (n_pass + n_fail) / n_cp, 1) if n_cp else None,
+            'fail_rate_pct': round(100.0 * n_fail / n_cp, 1) if n_cp else None,
+        },
+        'value_map': {v: {'value': gmap[v], 'unit': gunit[v],
+                          'n_sources': len(pure[v])} for v in sorted(gmap)},
+        'conflicts': conflicts,
+        'var_ref_top': var_ref.most_common(15),
+        'fails': fails,
+        'details': details,
+    }
+
+
+def l4_injection_selftest(nodes):
+    """仪器自检: 对 value_map 中被下游引用最多的变量依次注入 ×2 扰动,
+    重跑 L4, 任一变量必须出现 ≥1 个下游检查点新增 fail。
+    候选按引用次数降序尝试（前 5 个）：最高频变量若下游全是 unverifiable
+    （缺值），尺子在该支路本来就没通电，换下一支路再试——这是自检的
+    目的（证明尺子能抓），不是死磕某一个变量。"""
+    base = l4_value_consistency(nodes)
+    refcnt = dict(base['var_ref_top'])
+    cand = [v for v in refcnt if v in base['value_map']]
+    if not cand:
+        return {'passed': False, 'reason': 'no value_map var referenced by checkpoints'}
+    attempts = []
+    for var in cand[:5]:
+        pert = l4_value_consistency(nodes, perturb_var=var, perturb_factor=2.0)
+        base_verdict = {d['id'] + '|' + d['eq']: d['verdict'] for d in base['details']}
+        new_fails = [f for f in pert['fails']
+                     if base_verdict.get(f['id'] + '|' + f['eq']) != 'fail']
+        flipped = [d for d in pert['details']
+                   if base_verdict.get(d['id'] + '|' + d['eq'])
+                   and base_verdict[d['id'] + '|' + d['eq']] != d['verdict']]
+        attempts.append({'var': var,
+                         'orig_value': base['value_map'][var]['value'],
+                         'perturbed_value': pert['value_map'][var]['value'],
+                         'downstream_refs': refcnt[var],
+                         'new_fails': len(new_fails),
+                         'flipped': len(flipped)})
+        if new_fails:
+            return {
+                'passed': True,
+                'perturbed_var': var,
+                'perturb_factor': 2.0,
+                'orig_value': base['value_map'][var]['value'],
+                'perturbed_value': pert['value_map'][var]['value'],
+                'downstream_refs': attempts[-1]['downstream_refs'],
+                'baseline_fail': base['stats']['fail'],
+                'perturbed_fail': pert['stats']['fail'],
+                'new_fails': new_fails[:10],
+                'flipped': [{'id': d['id'], 'eq': d['eq'],
+                             'from': base_verdict[d['id'] + '|' + d['eq']],
+                             'to': d['verdict'],
+                             'rel_err_pct': d['rel_err_pct']} for d in flipped[:10]],
+                'attempts': attempts,
+                'reason': None,
+            }
+    return {
+        'passed': False,
+        'perturbed_var': None,
+        'perturb_factor': 2.0,
+        'baseline_fail': base['stats']['fail'],
+        'attempts': attempts,
+        'reason': 'injection not caught on any candidate — ruler not energized',
+    }
+
+
 def judge_arm(tree_path, goldcov_path=None):
     with open(tree_path) as f:
         tree = json.load(f)
@@ -519,6 +1188,8 @@ def judge_arm(tree_path, goldcov_path=None):
                  "prefill_share": float(tp_c / (tp_c + td_c) * 100),
                  "tp_eff": 0.81}
     l3c = derivation_consistency(nodes, canonical)
+    # T28 (2026-12-04): L4 数值自洽层（值传播）— 纯新增字段，L1/L2/L3 零变化
+    l4 = l4_value_consistency(nodes)
 
     result = {
         "arm": tree.get("arm"),
@@ -532,6 +1203,7 @@ def judge_arm(tree_path, goldcov_path=None):
         "L3_engine_self_test": l3a,
         "L3_model_alignment": l3b,
         "L3_derivation_consistency": l3c,
+        "L4_value_consistency": l4,
         "summary": {
             "parseable_frac": l1["parseable_frac"],
             "closure_by_chain": {ch: l2[ch]["closure_rate"] for ch in l2},
@@ -540,6 +1212,13 @@ def judge_arm(tree_path, goldcov_path=None):
             "mid_anchor_pass": f"{l3b['mid_n_pass']}/{l3b['mid_n_total']}",
             "derivation_consistency": l3c["status"],
             "memorization_suspect": l3c.get("memorization_suspect", False),
+            "l4_value_consistency": {
+                "checkpoints": l4["stats"]["checkpoints"],
+                "pass": l4["stats"]["pass"],
+                "fail": l4["stats"]["fail"],
+                "unverifiable": l4["stats"]["unverifiable"],
+                "coverage_pct": l4["stats"]["coverage_pct"],
+            },
         },
     }
     if goldcov_path:
@@ -594,6 +1273,11 @@ def main():
     print(f"  L3b 中间锚点: {s['mid_anchor_pass']} PASS")
     print(f"  L3c 推导自洽: {s['derivation_consistency']}"
           f"{' (memorization_suspect!)' if s['memorization_suspect'] else ''}")
+    l4s = s.get("l4_value_consistency")
+    if l4s:
+        print(f"  L4 数值自洽: {l4s['pass']} pass / {l4s['fail']} fail / "
+              f"{l4s['unverifiable']} unverifiable (共 {l4s['checkpoints']} 检查点, "
+              f"覆盖率 {l4s['coverage_pct']}%)")
     print(f"  -> {out}")
 
 
