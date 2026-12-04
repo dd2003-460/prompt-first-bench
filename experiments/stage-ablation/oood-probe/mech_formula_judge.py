@@ -31,10 +31,12 @@ T_task 端到端分解 / Decode 吞吐 / 带宽物理约束 / 折旧成本等核
 """
 import argparse
 import importlib.util
+import itertools
 import json
 import math
 import os
 import re
+import statistics
 import sys
 from collections import Counter
 
@@ -1268,6 +1270,108 @@ def l4_injection_selftest(nodes):
     }
 
 
+# =============================================================================
+# L5 · 维度级正交/完备层 — T28
+# =============================================================================
+# 设计（t28-l5-nonoverlap-criterion-20261204.md 定型）：维度 = 归一化变量名
+# （复用 _normalize_latex + L4 的等式抽取/求值/单位归一）。
+#   正交（硬判 fail）：同维度两定义节点 同 LHS ∧ 归一化数值集合完全相同
+#     = 冗余（对级别判据的维度退化特例）；数值不同 = 合法场景对比。
+#     数值集合取节点 claim 的全部数值（非仅该 LHS 绑定值）——同 LHS 同绑定值
+#     但 claim 数值集不同 = 场景参数变了（N139/N140: A_prefill 11 vs 1.0），
+#     是正当对比结构，不是冗余。T27 实证: 该口径 0 冗余（正对照）。
+#   完备（软 flag，仅离散维度）：distinct 数值 ≤8 且均为数值型 → 离散；
+#     排序后相邻间隔 > 3×中位间隔 → suspicious_gap（带位置），不 fail。
+#   负对照（仪器自检）：内存复制 N7 为 N7_dup 注入重跑，必须报冗余。
+# 零 LLM，纯确定性。# origin: ai
+
+L5_GAP_RATIO = 3.0   # 相邻间隔 > 3×中位间隔 → suspicious_gap
+L5_DISCRETE_MAX = 8  # distinct 数值 ≤8 且全数值型 → 离散维度
+
+
+def _l5_collect(nodes):
+    """复用 L4 提取链: 归一化→抽等式→纯数值 RHS 求值→单位归一。
+    返回 (dims, lhs_by_node, nums_by_node):
+      dims: var -> {nid: frozenset(归一化数值)}（该节点绑定到该维度的值）
+      lhs_by_node: nid -> 该节点 LHS 定义的 tracked 变量集
+      nums_by_node: nid -> frozenset(claim 全部数值)（正交判据用）"""
+    norm = {n['id']: _normalize_latex(n['claim']) for n in nodes}
+    eqs = {n['id']: _l4_extract_eqs(norm[n['id']]) for n in nodes}
+    dims, lhs_by_node, nums_by_node = {}, {}, {}
+    for nid, c in norm.items():
+        lhs_by_node[nid] = lhs_defined(c)
+        nums_by_node[nid] = frozenset(float(x) for x in NUM_RE.findall(c))
+        for lhs, raw in eqs[nid]:
+            if extract_vars(raw) - {lhs}:
+                continue
+            vals = set()
+            for seg in (_l4_split_eqs(raw)[-1], _l4_split_eqs(raw)[0]):
+                try:
+                    v, _sc, u = _l4_eval_decl(seg, {})
+                except L4ParseError:
+                    continue
+                vals.add(round(v * (L4_UNIT_SCALE[u] if u in L4_UNIT_SCALE else 1.0), 9))
+            if vals:
+                dims.setdefault(lhs, {}).setdefault(nid, frozenset())
+                dims[lhs][nid] = dims[lhs][nid] | frozenset(vals)
+    return dims, lhs_by_node, nums_by_node
+
+
+def l5_dimensional(nodes):
+    """L5 主入口: 按归一化变量名聚合维度, 每维度 正交硬判 + 离散完备 gap flag。"""
+    dims, lhs_by_node, nums_by_node = _l5_collect(nodes)
+    par = {n['id']: tuple(n.get('parent_ids') or ()) for n in nodes}
+    redundant_pairs, dim_records = [], []
+    for var in sorted(dims):
+        binders = dims[var]
+        n_distinct = len(set().union(*binders.values()))
+        discrete = n_distinct <= L5_DISCRETE_MAX
+        # 正交硬判: 同父兄弟 ∧ 共享 LHS ∧ claim 归一化数值集合完全相同 = 冗余
+        red = []
+        for a, b in itertools.combinations(sorted(binders), 2):
+            if not (par[a] and par[a] == par[b]):
+                continue
+            if var in lhs_by_node[a] and var in lhs_by_node[b] \
+                    and nums_by_node[a] == nums_by_node[b]:
+                shared = sorted(binders[a] & binders[b])
+                red.append({'pair': [a, b], 'shared_values': shared})
+        redundant_pairs.extend(
+            dict(p, **{'variable': var}) for p in red)
+        # 完备软 flag: 仅离散维度, 排序后相邻间隔 > 3×中位间隔
+        gaps = []
+        if discrete:
+            sv = sorted(set().union(*binders.values()))
+            if len(sv) >= 3:
+                iv = [sv[i + 1] - sv[i] for i in range(len(sv) - 1)]
+                med = statistics.median(iv)
+                if med > 0:
+                    for i, g in enumerate(iv):
+                        if g > L5_GAP_RATIO * med:
+                            gaps.append({'between': [sv[i], sv[i + 1]],
+                                         'gap': round(g, 9),
+                                         'median_interval': round(med, 9)})
+        dim_records.append({
+            'variable': var,
+            'n_binders': len(binders),
+            'n_distinct_values': n_distinct,
+            'discrete': discrete,
+            'values': sorted(set().union(*binders.values())),
+            'redundant_pairs': red,
+            'suspicious_gaps': gaps,
+        })
+    return {
+        'layer': 'L5_dimensional',
+        'method': ('dimensional: 维度=归一化变量名, 正交硬判(同父兄弟+同LHS+'
+                   'claim数值集合相同=冗余fail), 完备软flag(离散维度相邻间隔>'
+                   f'{L5_GAP_RATIO}×中位间隔→suspicious_gap)'),
+        'n_dimensions': len(dim_records),
+        'n_redundant_pairs': len(redundant_pairs),
+        'redundant_pairs': redundant_pairs,
+        'n_suspicious_gaps': sum(len(d['suspicious_gaps']) for d in dim_records),
+        'dimensions': dim_records,
+    }
+
+
 def judge_arm(tree_path, goldcov_path=None):
     with open(tree_path) as f:
         tree = json.load(f)
@@ -1287,6 +1391,8 @@ def judge_arm(tree_path, goldcov_path=None):
     l3c = derivation_consistency(nodes, canonical)
     # T28 (2026-12-04): L4 数值自洽层（值传播）— 纯新增字段，L1/L2/L3 零变化
     l4 = l4_value_consistency(nodes)
+    # T28 (2026-12-04): L5 维度级正交/完备层 — 纯新增字段，L1-L4 零变化
+    l5 = l5_dimensional(nodes)
 
     result = {
         "arm": tree.get("arm"),
@@ -1301,6 +1407,7 @@ def judge_arm(tree_path, goldcov_path=None):
         "L3_model_alignment": l3b,
         "L3_derivation_consistency": l3c,
         "L4_value_consistency": l4,
+        "L5_dimensional": l5,
         "summary": {
             "parseable_frac": l1["parseable_frac"],
             "closure_by_chain": {ch: l2[ch]["closure_rate"] for ch in l2},
@@ -1315,6 +1422,11 @@ def judge_arm(tree_path, goldcov_path=None):
                 "fail": l4["stats"]["fail"],
                 "unverifiable": l4["stats"]["unverifiable"],
                 "coverage_pct": l4["stats"]["coverage_pct"],
+            },
+            "l5_dimensional": {
+                "n_dimensions": l5["n_dimensions"],
+                "n_redundant_pairs": l5["n_redundant_pairs"],
+                "n_suspicious_gaps": l5["n_suspicious_gaps"],
             },
         },
     }
