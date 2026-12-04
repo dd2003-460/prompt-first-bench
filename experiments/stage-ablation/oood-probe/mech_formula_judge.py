@@ -549,7 +549,9 @@ L4_UNIT_GD_RE = re.compile(
 L4_UNIT_SCALE = {  # 单位 → 族基准标度因子（存储→GB / 吞吐→GB/s / 能量→J / 功率→W）
     'GB': 1.0, 'TB': 1024.0, 'MB': 1.0 / 1024.0,
     'bytes': 1e-9, 'byte': 1e-9,
-    'GB/s': 1.0, 'TB/s': 1024.0, 'MB/s': 1.0 / 1024.0,
+    # T28 修(单位族归一): 树内吞吐用十进制 SI（614400 MB/s = 614.4 GB/s, ÷1000）,
+    # 与 bytes→GB 的 ÷1e9 口径一致（N103/N104 实证）
+    'GB/s': 1.0, 'TB/s': 1024.0, 'MB/s': 1.0 / 1000.0,
     'Ws': 1.0, 'kWh': 3.6e6,
     'W': 1.0, 'kW': 1e3,
 }
@@ -560,6 +562,10 @@ L4_UNIT_FAMILY = {u: i for i, us in enumerate([
     ['W', 'kW'],
 ]) for u in us}
 L4_FUNC_NAMES = {'floor', 'ceil', 'min', 'max'}
+# T28 修(floor): 整数物理量的 LHS 名（并发流数/容量上限, 物理上取整）与
+# claim 级 floor 标记（\lfloor）。两者任一命中才取整, 不做全局取整。
+L4_FLOOR_LHS_RE = re.compile(r'^(N_(max|streams|min|max_streams))$')
+L4_FLOOR_CLAIM_RE = re.compile(r'\\lfloor|floor\s*\(')
 L4_RANGE_RE = re.compile(r'^\s*(-?\d+\.?\d*)\s*[-–~]\s*(\d+\.?\d*)\s*$')
 
 
@@ -896,7 +902,46 @@ def _l4_check_consistency(act_val, act_unit, exp_val, exp_unit):
     b = exp_val * (L4_UNIT_SCALE[exp_unit] if exp_unit in L4_UNIT_SCALE else 1.0)
     denom = max(abs(a), abs(b))
     rel = 0.0 if denom < 1e-30 else abs(a - b) / denom
-    return rel, ('pass' if rel <= L4_REL_TOL else 'fail'), ''
+    if rel <= L4_REL_TOL:
+        return rel, 'pass', ''
+    # T28 修(单位族归一): 一侧无单位且裸比超阈 → 在另一侧单位族内推断无单位侧
+    # 的单位。树内表达式侧常省略单位: 8*4800*8*2=614400 实为 MB/s 却声明
+    # 614.4 GB/s; 2*32*32*128*64000*2=33554432000 实为 bytes 却声明 33.5 GB
+    # (N8/N103/N104 实证)。仅当族内恰有一个单位(按标度去重)能在 5% 内吻合才
+    # 采信推断; 零个或多个命中 → 保持裸比 fail（1000x/1e9x 缺口通常是单位族
+    # 省略而非算术错, 但推断必须唯一才可信, 防把真 1000x 算术错当单位换算吞掉）。
+    if af is None and ef is not None:
+        irel, inote = _l4_infer_unit(act_val, exp_val, exp_unit, 'actual')
+        if inote:
+            return irel, 'pass', inote
+    elif ef is None and af is not None:
+        irel, inote = _l4_infer_unit(exp_val, act_val, act_unit, 'expected')
+        if inote:
+            return irel, 'pass', inote
+    return rel, 'fail', ''
+
+
+def _l4_infer_unit(unitless_val, unitful_val, unitful_unit, side):
+    """无单位侧单位推断: 逐一尝试有单位侧同族的每个单位, 恰好一个单位
+    (按标度因子去重, bytes/byte 等别名合并) 使两侧 5% 内吻合 → 采信,
+    返回 (归一后 rel, note); 零个或多个命中 → 不推断, 返回 (None, '')。"""
+    fam = L4_UNIT_FAMILY[unitful_unit]
+    b = unitful_val * L4_UNIT_SCALE[unitful_unit]
+    hits = {}
+    for u, sc in L4_UNIT_SCALE.items():
+        if L4_UNIT_FAMILY.get(u) != fam:
+            continue
+        a = unitless_val * sc
+        denom = max(abs(a), abs(b))
+        if denom < 1e-30:
+            continue
+        rel = abs(a - b) / denom
+        if rel <= L4_REL_TOL:
+            hits[sc] = (u, rel)
+    if len(hits) == 1:
+        u, rel = next(iter(hits.values()))
+        return rel, f'inferred {side} unit {u}'
+    return None, ''
 
 
 def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
@@ -953,6 +998,9 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
     for n in nodes:
         nid = n['id']
         local, local_units = {}, {}
+        # T28 修(等式抽取边界): 记录同节点内被赋多个不同值的 LHS（互斥场景
+        # 分支, 如 N45 的 FP16/INT8/INT4 各分支 N_streams=0/0/1）
+        local_vals = {}
         for lhs, raw in eqs_by_node[nid]:
             rhs_vars = extract_vars(_l4_strip_units(_l4_clean(raw))[0]) - {lhs}
             if rhs_vars:
@@ -963,9 +1011,11 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                     v, _sc, u = _l4_eval_decl(seg, local)
                     local[lhs] = v
                     local_units[lhs] = u
+                    local_vals.setdefault(lhs, set()).add(round(v, 9))
                     break
                 except L4ParseError:
                     continue
+        multi_local = {v for v, s in local_vals.items() if len(s) > 1}
         for lhs, raw in eqs_by_node[nid]:
             rhs_vars = extract_vars(_l4_strip_units(_l4_clean(raw))[0]) - {lhs}
             # 上标变体归一: P_success1 ← P_success^{1}（纯数字后缀 = 同一量的
@@ -980,6 +1030,12 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                     variant_map[v] = hit
             rhs_vars = {variant_map.get(v, v) for v in rhs_vars}
             segs = _l4_split_eqs(raw)
+            # T28 修(floor): 整数物理量（并发流数/容量上限, N_max/N_streams 等）
+            # 或 claim 显式含 floor（\lfloor）时, RHS 求值后向下取整再比——
+            # 流数物理上取整是隐式约定（N127: floor(66.5/33.5)=1）。
+            # 仅对这两类触发, 不做全局取整（防吞掉非整数的真算术错）。
+            floor_rhs = bool(L4_FLOOR_LHS_RE.search(lhs) or
+                             L4_FLOOR_CLAIM_RE.search(n['claim']))
             if not rhs_vars:
                 # ---- 声明链检查点: 纯数值等式链 `a = expr ≈ declared`。
                 # actual = 首段表达式值, expected = 末段声明值（同节点内自洽,
@@ -987,7 +1043,19 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                 # 唯一可通电的检查点类型。单段等式无独立声明值 → 跳过。
                 if len(segs) < 2:
                     continue
+                # T28 修(等式抽取边界): 条件分支内等式——同一节点内该 LHS 被
+                # 多个互斥场景分支赋了不同值（N45: FP16 分支 N_streams=0,
+                # INT4 分支 =1）→ 分支条件不可判定 → unverifiable 不强判。
+                # 仍是检查点（只是判 unverifiable）, n_cp 照常计, 总数不变。
                 n_cp += 1
+                if lhs in multi_local:
+                    n_unv += 1
+                    details.append({'id': nid, 'eq': f'{lhs} = {raw[:90]}',
+                                    'verdict': 'unverifiable', 'actual': None,
+                                    'actual_unit': None, 'expected': None,
+                                    'expected_unit': None, 'rel_err_pct': None,
+                                    'note': 'conditional branch: LHS multi-value'})
+                    continue
                 act_seg, exp_seg = None, None
                 try:
                     act_seg = _l4_eval_decl(segs[0], {})
@@ -1008,6 +1076,8 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                                     'rel_err_pct': None,
                                     'note': 'decl-chain: segment unparseable'})
                     continue
+                if floor_rhs:
+                    act_seg = (math.floor(act_seg[0]), act_seg[1], act_seg[2])
                 rel, verdict, note = _l4_check_consistency(
                     act_seg[0], act_seg[2], exp_seg[0], exp_seg[2])
                 n_pass += verdict == 'pass'
@@ -1038,15 +1108,42 @@ def l4_value_consistency(nodes, perturb_var=None, perturb_factor=2.0):
                                 'expected_unit': None, 'rel_err_pct': None,
                                 'note': 'lhs var appears in own rhs'})
                 continue
-            # actual: 首段（含变量的表达式）代入求值（上标变体改写为基数名）
+            # actual: 首段（含变量的表达式）代入求值（上标变体改写为基数名）。
+            # T28 修(单位族归一): 先剥单位再 clean——原序 clean 后单位词留在
+            # 表达式里（`... 2 bytes`）导致解析失败 → actual=None → 漏检。
             actual = None
             try:
-                seg0 = _l4_clean(segs[0])
+                seg0u, act_unit_w = _l4_strip_units(segs[0])
+                seg0 = _l4_clean(seg0u)
                 for var, base in variant_map.items():
                     seg0 = re.sub(r'\b' + re.escape(var) + r'\b', base, seg0)
                 actual = _l4_eval_decl(seg0, ctx)
+                if act_unit_w and actual[2] is None:
+                    actual = (actual[0], actual[1], act_unit_w)
             except L4ParseError:
                 pass
+            # T28 修(等式抽取边界): 恒等式——RHS 所有变量成对抵消（N_new/N_new,
+            # 分子分母各出现一次）→ 表达式恒等于 1, 与 LHS 绑定哪个值无关。
+            # 原逻辑误绑全局 gmap 值（A_prefill←11）→ 恒等式被误判 fail。
+            # 恒等式无信息量 → unverifiable。在 clean 后的表达式上统计（clean
+            # 前段含单位词/注释, 会误收标识符）。
+            if actual is not None:
+                parity = Counter()
+                for vt in re.findall(r'[A-Za-z_][A-Za-z_0-9]*', seg0):
+                    if vt in L4_FUNC_NAMES:
+                        continue
+                    parity[vt] += 1
+                if parity and all(c == 2 for c in parity.values()):
+                    n_unv += 1
+                    details.append({'id': nid, 'eq': f'{lhs} = {raw[:90]}',
+                                    'verdict': 'unverifiable', 'actual':
+                                    actual[0], 'actual_unit': actual[2],
+                                    'expected': None, 'expected_unit': None,
+                                    'rel_err_pct': None,
+                                    'note': 'identity: rhs vars cancel'})
+                    continue
+            if actual is not None and floor_rhs:
+                actual = (math.floor(actual[0]), actual[1], actual[2])
             # expected: 全局 value_map 优先（跨节点众数 = 树的共识值）；局部
             # 定义常由本节点同一等式链派生（A_prefill=N_new/N_new=1.0），用作
             # expected 会与 actual 同源 → 恒 pass，无信息量。LHS 无全局定义
