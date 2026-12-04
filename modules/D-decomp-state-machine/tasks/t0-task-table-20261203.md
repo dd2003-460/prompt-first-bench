@@ -361,3 +361,9 @@
 - **含义**: 探针（t35-p4-probe.py）测的是 P4 模板的行为，方向性证据仍成立（同一段文字、同一模型），但**主线确证只能靠 T0 run 跑新内联 prompt 后看 judge L1/L3c**——探针不能替代主线 run。
 - **后续项 T35-F（D 2026-12-05 反问引出）**: 公式门禁（T26/T27）只查形式标志在场（= ≈ × ÷ \frac），不查公式可计算性——`cost = 0.68` 裸等式能过门禁。树节点公式的语义质量（量纲闭合/中间量接地）目前只在 judge 环外兜底且 L3c 仅覆盖 synthesis 节点。方向：门禁从 marker 检查升级到可计算性检查（表达式能否代入变量表求值/量纲闭合），把语义检查拉进环内。优先级：T35 run 确证后定。
 - **澄清（D 反问"分解和 rework 都没说公式吗"的回答）**: 都说了——分解 prompt（P1H_INDEX 主线）有 T26 公式形式强制条款；rework 有 T26/T27 机械门禁（含数字无公式标志→LLM 改写, 2 次逻辑重试）。形式层环内闭环成立；缺口在判的深度（marker 在场 ≠ 公式成立）。
+- **gold 唯一标准收口（D 2026-12-05 指令"其余同类型必须归档和标记"）**:
+  · 盘点全部 gold 树文件/目录（find + 逐个核身份）：T0 同类型 = ① canonical tree.md（唯一标准）② pfb/bench/rubric-v3/ablation/gold-tree.md（12-02 旧副本, 已加废弃头）③ canonical 目录内 L0-L6 分层文件+draft+alt/（T32 前的生长过程, **已归档 pre-T32-20261205/**）
+  · 其他题的 gold（H100 PCIe/SXM=gold-gpu-h100-pcie-sxm、模型选型、RAG、方法论、Q6-Q10、dual-gold、gold-facts 锚点）= 不同题的合法 gold, 非"同类型", 不动
+  · **勘误（核出）**: ① 我此前说"harness Q1 指向非 canonical gold 断了唯一标准"——错。harness Q1 是 H100 PCIe/SXM 题（prompt-minimal.txt 核过题面），指向 gold-gpu-h100-pcie-sxm 是正确的；T0 成本题根本不在 ablation_harness 里（它在 oood-probe 管线）。② tree.md 头部"53 节点"是旧数, 机械计数 52（含 N-0 根）, 已勘误
+  · README 加唯一标准声明 + 全部死链修复（0 残留已核）; decomp 已提交
+  · **状态**: DONE（2026-12-05）
