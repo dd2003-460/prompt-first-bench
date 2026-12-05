@@ -12,8 +12,12 @@ from pathlib import Path
 
 BASE = Path(__file__).parent
 TREE = BASE / "sm-t0-r5e-conv-nobudget-T35.json"
-JUDGE_OUT = BASE / "mech-judge-T35.json"
-BASELINES = [("T26", BASE / "mech-judge-T26.json"), ("T27", BASE / "mech-judge-T27.json")]
+# 同版本原则: T35 臂也用修复后 judge 产物(T35-G 修后), 与 T27 regression 基线同 judge 版本
+JUDGE_OUT = BASE / "mech-judge-T35-fixed.json"
+# 2026-12-05: T27 基线改用 regression 版(含 T30+T35-G 修复的当前 judge 产物)。
+# 旧 mech-judge-T27.json 是 12-04 pre-T30 judge 跑的, 已归档 archive/stale-baselines/
+# (版本漂移事故根因: 跨 judge 版本比分导致 L2 "翻倍"假象)。
+BASELINES = [("T26", BASE / "mech-judge-T26.json"), ("T27", BASE / "mech-judge-T27-regression.json")]
 
 def main():
     if not TREE.exists():
