@@ -1,5 +1,5 @@
 # ⚠️ 已废弃（2026-12-05, D 指令"gold 唯一标准"）：本文件是 2026-12-02 的 37 节点旧副本，与 canonical 分叉。
-# 唯一标准 gold = projects/decomp/bench/gold/tree.md（53 节点, T32 符号化版）。本文件仅作历史记录保留，判分/引用一律走 canonical。
+# 唯一标准 gold = projects/decomp/bench/gold/tree.md（52 节点, T32 符号化版, decomp repo commit f15c209）。本文件仅作历史记录保留，判分/引用一律走 canonical。
 
 # 全树一页
 
