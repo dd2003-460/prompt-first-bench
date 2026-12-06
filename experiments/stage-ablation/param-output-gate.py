@@ -4,14 +4,28 @@
 
 输入: p1-param-v2-round{N}-raw.parsed.json，结构 {variables: [{name,...}], nodes: [{id, claim,...}]}
 
-检查1 值走私 (D1, 2026-12-06 精化)
+检查1 值走私 (D1, 2026-12-06 精化 v2: 结构常数豁免)
   旧判据「claim 符号 ⊆ variables[].name」对派生中间量误伤：变量表 schema 要求 value
   为数字，派生量填不出值、无法声明，规则与 schema 矛盾（v3 round1 实证：63 叶子全
   声明、26 个未声明符号全是公式骨架符号）。精化判据:
-    - 未声明符号在其出现的 claim「段落」中与 ≥1 个数字字面量共现 = 值走私（FAIL，
-      列入 undeclared_with_value，附共现数值 + 段落原文证据）。
-    - 符号出现的每个段落均无数值共现 = 纯符号引用（公式骨架），豁免
-      （列入 exempted_formula_symbols，仅记录不判 FAIL）。
+    - 未声明符号在其出现的 claim「段落」中与 ≥1 个「非结构」数字字面量共现 = 值走私
+      （FAIL，列入 undeclared_with_value，附共现数值 + 段落原文证据）。
+    - 符号出现的每个段落的数值共现均为 0 或全为结构常数 = 纯符号引用（公式骨架），
+      豁免（列入 exempted_formula_symbols，仅记录不判 FAIL）。
+  结构常数豁免 (2026-12-06 精化 v2, v3 round1 实证驱动: 9 个违规符号的共现数值全是
+  1e9/8/1024/10^12/(1-x) 这类公式骨架常数，非实例值):
+    - STRUCTURAL_CONSTANTS = 2 的幂 {1,2,4,8,16,32,64,128,256,512,1024} ∪
+      十进制/SI 换算因子 {10,100,1000,1e6,1e9,1e12} ∪ {0}。
+      可辩护性: 这些是进制/精度/SI 换算常数（bit↔byte、B↔B、FLOPS↔TFLOPS、
+      MB↔GB），属于公式代数结构的内在常数，跨题面实例不变；其与未声明符号共现
+      不携带「实例值被走私」的信息。
+    - 指数形式 base^exp 先求值再判（覆盖 10^9 / 10^12 写法）：求值结果 ∈ 集合
+      → 两个 token 均豁免；否则保守保留底数为候选数值（不豁免）。
+    - 刻意不豁免: 历法/时间常数 (60/24/365/3600/8760) 与任意整数（如 4 卡阈值、
+      16/32 GB/s 带宽值）。已知盲区: 恰为 2 的幂的小整数阈值（n_gpus>4）会被
+      豁免——由 prompt 侧「题面给定值必须进变量表」规则兜底，门禁是 backstop。
+      回归锚: 该取舍保证 v2 r1-4 在精化判据下仍全部 FAIL（R12 型真缺陷
+      interconnect_bandwidth_a100/v100 的 600/300 GB/s 内联值不被放过）。
   段落: claim 剥离标签后按句末符 [.!?。;；]+空白 及换行切分；多数 claim 为单句，
   退化为整条 claim。
   符号形态与白名单豁免沿用旧版（见下方常量，逐条可辩护）:
@@ -79,6 +93,32 @@ PROPER_NOUN_WHITELIST = {
 # 若冒号前已含运算符 (= + * / < >)，说明是公式而非标签（如三元运算符），不剥离
 LABEL_OPS = set("=+*/<>")
 
+# ── 结构常数豁免（2026-12-06 精化 v2，逐条可辩护，见文件头 docstring）──────────
+# 进制/精度/SI 换算常数: 2 的幂（bit↔byte、KV 结构、并行度）∪ 十进制/SI 因子
+# （B↔B、FLOPS↔TFLOPS、MB↔GB）∪ {0}（(1-x) 骨架）。跨实例不变的公式代数常数，
+# 与未声明符号共现不构成值走私。刻意不含 60/24/365/3600/8760（历法常数，
+# 常承载实例假设如 8760h/年）——保留为共现证据。
+STRUCTURAL_CONSTANTS = {
+    0,
+    1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024,          # 2 的幂
+    10, 100, 1000, 10**6, 10**9, 10**12,                   # 十进制/SI 换算
+}
+
+
+def is_structural_const(num_str: str) -> bool:
+    """数值字面量是否为结构常数（进制/精度/SI 换算常数）。"""
+    try:
+        return float(num_str) in STRUCTURAL_CONSTANTS
+    except ValueError:
+        return False
+
+
+def filter_structural(nums):
+    """剔除结构常数，返回 (剩余候选数值, 被豁免的结构常数列表)。"""
+    kept = [n for n in nums if not is_structural_const(n)]
+    dropped = [n for n in nums if is_structural_const(n)]
+    return kept, dropped
+
 # ── 数值字面量判据（复用 p1-param-v2-check.py / parameterization_check.py）──────
 # 型号名/标识符白名单: 型号连同其数字部分整体剔除（"RTX 3090" 的 3090 不算字面量），长者优先
 MODEL_TOKENS = ["RTX 3090", "3090", "A100", "V100", "L40S", "27B", "27b", "M2 Ultra", "M2"]
@@ -100,9 +140,22 @@ def extract_numbers(text: str):
       版本尾缀(v\\d) 过滤。
     新增 token 边界过滤: 数字与字母/下划线粘连（x16 / PCIe_4.0 / Filter_2 / 4gpu）
     → 标识符的一部分，非数值字面量。
+    新增指数形式处理: base^exp 先求值——结果 ∈ STRUCTURAL_CONSTANTS → 两 token 均
+    剔除（10^9 / 10^12 写法）；否则保守保留底数为候选数值（不豁免）。
     """
     t = MODEL_RE.sub(" ", text)
     t = NODE_REF_TEXT_RE.sub(" ", t)
+    # 指数形式 base^exp: 求值后若为结构常数则整体剔除（10^9 / 10^12）；
+    # 否则保留底数（保守不豁免）。
+    def _pow_sub(m):
+        try:
+            val = float(m.group(1)) ** float(m.group(2))
+        except (ValueError, OverflowError):
+            return m.group(0)
+        if val in STRUCTURAL_CONSTANTS:
+            return " "
+        return m.group(1)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*\^\s*(\d+(?:\.\d+)?)", _pow_sub, t)
     out = []
     for m in NUM_RE.finditer(t):
         num = m.group(0)
@@ -159,10 +212,12 @@ def node_sort_key(nid: str):
 
 
 def check1(obj: dict) -> dict:
-    """检查1 值走私: 未声明符号与数值字面量共现 = FAIL。
+    """检查1 值走私: 未声明符号与「非结构」数值字面量共现 = FAIL。
 
     共现窗口 = 该符号出现的 claim 段落（strip_label 后按句末符切分；单句 claim
-    退化为整条 claim）。符号所有段落均无数值共现 → 豁免（公式骨架）。
+    退化为整条 claim）。符号所有段落均无「非结构」数值共现 → 豁免（公式骨架），
+    回退至 exempted_formula_symbols。结构常数豁免: 段落共现数值 ∈
+    STRUCTURAL_CONSTANTS（2 的幂∪SI 换算∪{0}）不计为值走私（见文件头判据）。
     附加豁免: 符号是某已声明名的真前缀且止于词边界（其后紧跟 "_"）→ 视为简写，通过。
     """
     varset = {v["name"].lower() for v in obj.get("variables", [])}
@@ -177,13 +232,16 @@ def check1(obj: dict) -> dict:
             if not seg.strip():
                 continue
             nums = extract_numbers(seg)
+            kept, dropped = filter_structural(nums)
             seg_syms = [t.lower().rstrip("_") for t in symbols_in(seg)]
             for norm in set(seg_syms):
                 if norm in varset or is_abbrev(norm):
                     continue
-                if nums:
+                if kept:
                     with_value.setdefault(norm, []).append(
-                        {"node": nd["id"], "numbers": nums, "segment": seg.strip()})
+                        {"node": nd["id"], "numbers": kept,
+                         "structural_exempted": dropped,
+                         "segment": seg.strip()})
                 else:
                     exempted.setdefault(norm, set()).add(nd["id"])
     items = [{"symbol": s,
@@ -192,7 +250,9 @@ def check1(obj: dict) -> dict:
     ex_items = [{"symbol": s, "nodes": sorted(ids, key=node_sort_key)}
                 for s, ids in sorted(exempted.items()) if s not in with_value]
     return {"pass": not items, "undeclared_with_value": items,
-            "exempted_formula_symbols": ex_items}
+            "exempted_formula_symbols": ex_items,
+            "exemption_rule": ("结构常数豁免: 段落共现数值 ∈ STRUCTURAL_CONSTANTS"
+                               "(2 的幂∪SI 换算∪{0}) 不计为值走私")}
 
 
 def check2(obj: dict) -> dict:
@@ -234,7 +294,8 @@ def main():
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "script": "param-output-gate.py",
         "checks": {
-            "check1": "值走私: 未声明符号与数值字面量共现=FAIL；纯符号引用（公式骨架）豁免",
+            "check1": ("值走私: 未声明符号与非结构数值字面量共现=FAIL；"
+                       "纯符号引用（公式骨架）与结构常数（2 的幂∪SI 换算∪{0}）豁免"),
             "check2": "量纲一致性: c_pass 分母含任务吞吐语义（换算因子或 task 符号）",
         },
         "rounds": {},
