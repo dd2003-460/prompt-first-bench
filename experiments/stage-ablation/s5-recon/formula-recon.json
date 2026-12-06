@@ -1,0 +1,87 @@
+{
+ "meta": {
+  "generated_at": "2026-12-06T18:58:29+08:00",
+  "tree": "p1-param-v2-round1-raw.parsed.json",
+  "spec": "s5-gold-spec.json",
+  "method": "item-by-item comparison of N1 (L1 objective) + N2-N5 (L2 factor expansion) against spec fixed_formula"
+ },
+ "L1_objective": {
+  "tree_N1": "c_pass = (C_hardware_amortized + C_energy + C_failure) / (Throughput_effective * T_time_horizon)",
+  "spec": "c_pass = (硬件摊销+电费+故障成本) / 单位时间有效任务吞吐, 3年摊销, 唯一排序依据",
+  "checks": [
+   {
+    "item": "分子=硬件摊销+电费+故障成本 三项",
+    "tree": "C_hardware_amortized+C_energy+C_failure",
+    "match": true,
+    "note": "逐项一致"
+   },
+   {
+    "item": "分母=单位时间有效任务吞吐",
+    "tree": "Throughput_effective * T_time_horizon",
+    "match": true,
+    "note": "口径一致但有单位偏移: 树把 T_time_horizon(=3yr) 放进分母, 等价于分子按3年累计、分母按3年累计吞吐——与题面'3年摊销口径'一致(摊销=3年累计成本/3年累计吞吐)。代数等价, 非口径偏移"
+   },
+   {
+    "item": "摊销年限=3yr",
+    "tree": "T_life_yr=3 (N2/N3/N4 均用 T_life_yr)",
+    "match": true,
+    "note": "变量 T_life_yr=3, source=given"
+   },
+   {
+    "item": "唯一排序依据(不被吞吐/裸TCO替代)",
+    "tree": "N22 Optimization_Problem: Minimize c_pass",
+    "match": true,
+    "note": "优化目标即 c_pass 本身"
+   }
+  ]
+ },
+ "L2_factor_expansion": {
+  "N2_硬件摊销": {
+   "tree": "(Sum(P_gpu_i*n_gpus_i)+C_host)/T_life_yr",
+   "spec": "硬件摊销, 主机$2000/4卡平台",
+   "match": true,
+   "issues": [
+    "口径偏移(轻微): 题面给的是'4卡平台$2000'单一定值, 树把 C_host 当常数加进每个配置——1卡/2卡配置也摊$2000主机, 题面未说明主机成本随卡数如何缩放, 树做了隐含假设(主机成本与卡数无关, 恒$2000)"
+   ]
+  },
+  "N3_电费": {
+   "tree": "Sum(P_load_i*n*duty+P_idle_i*n*(1-duty))*elec_rate*T_life_yr",
+   "spec": "电费(成本项之一)",
+   "match": true,
+   "issues": [
+    "细化超出题面: 树引入 duty_cycle(占空比) 区分满载/空闲功耗——题面只说'电费', 未指定负载模型; 属合理细化但 duty_cycle 值0.5是[待标定]先验"
+   ]
+  },
+  "N4_故障成本": {
+   "tree": "Sum(P_gpu_i*n)*(T_life*24*365/mtbf)*cost_repair_frac",
+   "spec": "故障成本(成本项之一)",
+   "match": true,
+   "issues": [
+    "细化超出题面: 树用 MTBF×维修比例建模故障成本——题面只说'故障成本'; mtbf=50000h/cost_repair_frac=0.5 均为[待标定]先验"
+   ]
+  },
+  "N5_吞吐": {
+   "tree": "Min(Thr_prefill_total, Thr_decode_total)*n_streams*Efficiency_factor",
+   "spec": "单位时间有效任务吞吐, 多卡tensor/pipeline与并发流数n纳入",
+   "match": true,
+   "issues": [
+    "口径偏移(需注意): 题面分母是'有效任务吞吐'(task/s), 树用 token 吞吐(t/s) Min(prefill,decode)×n_streams——token吞吐≠任务吞吐, 缺'每任务token数'换算因子, 否则 c_pass 单位是 ¢/token 而非 ¢/task; 多卡并行经 N15-N21 节点层纳入(变量层缺, 见R12)"
+   ]
+  },
+  "N6_显存约束": {
+   "tree": "n_gpus*M_gpu+KV_Cache_Size(ctx_len,n_streams)<=Total_Memory",
+   "spec": "64K上下文定值(可行性约束)",
+   "match": true,
+   "issues": []
+  }
+ },
+ "summary": {
+  "n_checks": 9,
+  "n_match": 8,
+  "n_partial": 1,
+  "partial_items": [
+   "N5 token吞吐 vs 任务吞吐 缺换算因子"
+  ],
+  "consistency": "8/9 完全一致 + 1/9 口径偏移(token/task 单位); 摊销年限/成本三项/主机成本/64K/多卡与n纳入 全部对齐题面"
+ }
+}
