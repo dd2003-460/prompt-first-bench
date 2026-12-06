@@ -20,10 +20,11 @@ D 2026-12-06：「我的意思是，猜想（idea），相关调研，实验设�
 ## 规则
 1. **段序可回退**：调研可杀 idea（回①）、产物可暴露设计缺陷（回③）——回退合法，每段文件保留全部历史版本痕迹，不删。
 2. **段间引用**：report.md 的每个结论必须指向 data/ 的具体文件；design.md 必须引用 idea.md 的预言（验证的是哪条预言）。
-3. **module 是容器**：`modules/<M>/<unit>/` 或 `research/<unit>/`（无 module 归属的单元放 research/ 顶层单元目录）。一个单元只归一个容器。
-4. **平铺禁令**：单元目录内不再平铺 md 到第二层以外（research/ 子目录除外）；新增文件先问"属于五段哪段"，答不出 = 不该进这个单元。
-5. **INDEX**：`research/` 和 `modules/` 各有 INDEX.md，只列单元名 + 一句话状态（active/closed），不抄内容。
-6. **迁移纪律**：存量文件迁移按 repo-reorg skill（mapping table 先落盘、脚本批量、引用更新只动 live 文档不动历史叙述、验证后 commit）。
+3. **module 是唯一容器（D 2026-12-06 两次修订）**：单元只归 `modules/<M>/<unit>/`。顶层 `research/` 容器取消——不存在"无 module 归属"的兜底，归属判不准时按内容找最贴近的 module（判据写进 mapping）。一个单元只归一个容器。
+4. **tasks/ 取消（D 2026-12-06）**：任务卡被单元五段取代——猜想去 idea.md，行动分解/实验设计去 design.md，执行回执/中间产物去 data/，结论去 report.md。确需临时任务卡时放进所属单元的 data/，不建顶层 tasks/ 目录。
+5. **平铺禁令**：单元目录内不再平铺 md 到第二层以外（research/ 子目录除外）；新增文件先问"属于五段哪段"，答不出 = 不该进这个单元。
+6. **INDEX**：`modules/` 有 INDEX.md，只列单元名 + 一句话状态（active/closed），不抄内容。
+7. **迁移纪律**：存量文件迁移按 repo-reorg skill（mapping table 先落盘、脚本批量、引用更新只动 live 文档不动历史叙述、验证后 commit）。
 
 ## 存量诊断（2026-12-06 量）
 - `research/` 顶层：29 文件 / 0 子目录 / 无 INDEX。17 个 idea53-* 文件 = 一个单元的五段产物平铺。
