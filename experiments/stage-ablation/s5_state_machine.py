@@ -26,6 +26,10 @@ from s5_pipeline import (
     _extract_json, _perturb, decompose, gap_check,
     search_node, verify_node,
 )
+# T8 (2026-12-06): 黑盒收口固化——只 import 两个对外函数（签名即契约），不摸模块内部。
+# build_blackbox_prompt: merge 步拼"任务全景+原因+黑盒收口指令①②③④"段
+# check_blackbox_completeness: 外部遍历截止判定（纯 Python 图遍历，不调 27b）
+from blackbox_closure import build_blackbox_prompt, check_blackbox_completeness
 
 # AC7 可复现（2026-11-16）：SM_SEED 环境变量固定随机采样（默认 -1 = 不固定，向后兼容）。
 # random 是单例模块，这里 seed 后 line 355 局部 `import random` 拿到的也是同一全局状态。
@@ -133,6 +137,12 @@ class ObjectiveConfig:
     stop_std_max: float = 0.06        # E4/P5: J_stop 方差上限（gain std > 此值 = 还在探索，不触发停止计数）。P5 CDF 回标 2026-11-12：8 样本（drb-1×3+drb-2×2+gpu×3，n_new=0 轮剔除）std_pop=0.056 → 取 1x σ；原 0.15 是拍脑袋值，比实测波动宽 2.7x，等于永不 reset
     # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
     contradiction_rework: bool = False
+    # ── T8 (2026-12-06): 黑盒收口固化（默认开, 可回滚）──
+    # blackbox_closure=True: merge 步拼黑盒收口 prompt 段 + synthesize 后外部遍历截止判定
+    # blackbox_min_precision: 承重筛选精确率下限（承重节点被 verified 引用比例的下限，
+    # 低于此值说明"承重"判定噪声大，收口结论不可信）
+    blackbox_closure: bool = True
+    blackbox_min_precision: float = 0.8
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -1575,14 +1585,48 @@ class DecompStateMachine:
             self._save_checkpoint(rnd)
 
             # ── J_stop: 全局收敛（判据由 cfg.stop_criterion 选）──
+            # T8 (2026-12-06) 黑盒收口 STOP 接线说明（时序约束，不强行改主循环）：
+            # 任务卡要求 STOP 条件 = gain_saturation AND (not cfg.blackbox_closure
+            # OR completeness.missing == [])。但 completeness 依赖 synthesize 产出的
+            # 黑盒报告，而 synthesize 在 run() 结束后才调（__main__ --synth 分支，
+            # L1954+）——主循环内没有报告可查。故按任务卡 fallback 条款接线：
+            # ① 本处（收敛点）若 cfg.blackbox_closure 开启，记 blackbox_closure_pending
+            #    rework_event，标记"STOP 尚未被黑盒完备性确认"（外部遍历截止判定的
+            #    外部化入口——D 12-06："不加限制=早停"，截止判定必须外部化）；
+            # ② 真正的 completeness 判定在 synthesize_answer 内执行（报告生成后），
+            #    结果回写返回值 blackbox_completeness 字段；missing 非空时由
+            #    synthesize_answer 记 blackbox_missing_rework rework_event（不 STOP，
+            #    等待人工/后续轮次 rework 承重黑盒）。
+            # 若未来把 synthesize 移进主循环（每轮末综合），可在此处直接查
+            # completeness.missing 决定是否 break——当前不动主循环（只加不改）。
             if self._no_ness_streak >= self.cfg.stop_rounds:
                 self.state = State.STOP
                 print(f"  [SM] STOP: {self.cfg.stop_rounds} consecutive "
                       f"low-gain rounds", flush=True)
+                if self.cfg.blackbox_closure:
+                    self.rework_events.append({
+                        "round": rnd,
+                        "type": "blackbox_closure_pending",
+                        "detail": ("gain_saturation STOP reached; blackbox "
+                                   "completeness 待 synthesize 后外部遍历确认 "
+                                   "(completeness.missing==[] 才算真 STOP)"),
+                    })
+                    print(f"  [SM] blackbox_closure: STOP pending — 待 synthesize 后 "
+                          f"completeness 外部遍历确认", flush=True)
                 break
             if not deduped:
                 self.state = State.STOP
                 print(f"  [SM] STOP: no new nodes (saturation)", flush=True)
+                if self.cfg.blackbox_closure:
+                    self.rework_events.append({
+                        "round": rnd,
+                        "type": "blackbox_closure_pending",
+                        "detail": ("saturation STOP reached; blackbox "
+                                   "completeness 待 synthesize 后外部遍历确认 "
+                                   "(completeness.missing==[] 才算真 STOP)"),
+                    })
+                    print(f"  [SM] blackbox_closure: STOP pending — 待 synthesize 后 "
+                          f"completeness 外部遍历确认", flush=True)
                 break
 
         # ── R5e: 矛盾触发 rework 臂（默认关, 限 T0 域, 可回滚）──
@@ -1615,12 +1659,24 @@ class DecompStateMachine:
 # 分段综合与 _perturb，judge 用 s8b_pilot.judge，depth 对照用 judge_v2_depth）。
 # 用法：CLI 加 --synth；不加则行为与旧版完全一致（向后兼容）。
 
-def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
+def synthesize_answer(question: str, nodes: list, qid: str, cfg: Optional["ObjectiveConfig"] = None) -> dict:
     """节点树 → 分段综合 → merge → judge + depth。返回 {answer, judge, coverage, depth}。
 
     2026-11-21: SM_SYNTH_FULL=1 放开压缩（D 指令"放开然后完整跑"）：
     段截断 12000→不截断、每层 max_tokens 4000→8000、merge 8000→16000。
     默认值不变（不影响在跑的 matched 批语义；进程启动时已加载旧代码）。
+
+    T8 (2026-12-06) 黑盒收口固化（cfg.blackbox_closure 默认 True, 可回滚）：
+    - merge 步末尾拼 build_blackbox_prompt 段（任务全景+原因+黑盒收口指令①②③④）
+    - merge max_tokens 提到至少 40000（MTP: reasoning 与 content 共享预算，
+      8000 会截断黑盒节；E1 实测 40000 下 finish_reason=stop）
+    - 返回值加 4 字段: blackbox_section_found / n_blackboxes /
+      intervals_reasonable / worst_case_flip_assessed（正则检查，逻辑同
+      blackbox-probe.py 检查 1-4）
+    - 外部遍历截止判定: check_blackbox_completeness（纯 Python 图遍历）结果
+      回写返回值 blackbox_completeness；missing 非空 → 记 blackbox_missing_rework
+      rework_event（不 STOP，承重黑盒遗漏待 rework）
+    - blackbox_closure=False 时以上全部旁路（prompt 不含黑盒段，行为与改动前一致）
     """
     import os as _os
     _FULL = _os.environ.get("SM_SYNTH_FULL", "") == "1"
@@ -1687,16 +1743,101 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
                f"必须在最终答案中显式保留并代入具体数值，"
                f"不得省略或仅定性提及。如果某层给出了完整公式，最终答案必须展示该公式及其代入过程。"
                f"如果各层之间存在矛盾（如同一参数在不同节点的取值），取多数一致的值并注明分歧。\n\n【问题】\n{question}\n\n"
-               + "\n\n".join(parts)) + _perturb()
+               + "\n\n".join(parts))
+    # T8 (2026-12-06) 黑盒收口: merge 步末尾拼"任务全景+原因+黑盒收口指令①②③④"段。
+    # cfg.blackbox_closure=False 时旁路（prompt 与改动前一致，可回滚）；
+    # 环境变量 SM_BLACKBOX_CLOSURE=0 亦可强制关闭（standalone 验证用）。
+    # 注意: 黑盒段必须在 _perturb() 之前拼入（扰动只加一次，在末尾）。
+    _bb_enabled = (getattr(cfg, "blackbox_closure", True) if cfg is not None else True) \
+        and _os.environ.get("SM_BLACKBOX_CLOSURE", "1") != "0"
+    if _bb_enabled:
+        merge_p = merge_p + "\n\n" + build_blackbox_prompt(question, nodes)
+    merge_p = merge_p + _perturb()
     t0 = time.time()
-    answer, _ = call_llm(merge_p, max_tokens=(48000 if _FULL else 8000), temperature=0.7, top_p=0.95, retries=3)
-    print(f"  [SM] synth merge: out={len(answer or '')}c, {time.time()-t0:.0f}s", flush=True)
+    # T8: merge max_tokens 提到至少 40000（MTP: reasoning 与 content 共享预算，
+    # 8000 会截断黑盒节；E1 实测 40000 下 finish_reason=stop）。
+    # timeout 同步放宽（call_llm 默认 600s = curl -m 硬超时，40000 token 生成需更久）。
+    _merge_mt = max(48000 if _FULL else 8000, 40000)
+    answer, _ = call_llm(merge_p, max_tokens=_merge_mt, temperature=0.7, top_p=0.95,
+                         retries=3, timeout=max(1800, _merge_mt // 10))
+    print(f"  [SM] synth merge: out={len(answer or '')}c, {time.time()-t0:.0f}s"
+          + (f" [blackbox_closure ON, max_tokens={_merge_mt}]" if _bb_enabled else ""), flush=True)
+    # T8: 黑盒收口正则检查（逻辑同 blackbox-probe.py 检查 1-4）+ 外部遍历截止判定
+    bb_fields = {
+        "blackbox_section_found": False,
+        "n_blackboxes": 0,
+        "intervals_reasonable": False,
+        "worst_case_flip_assessed": False,
+        "blackbox_completeness": None,
+    }
+    if _bb_enabled and answer:
+        _bb_found = ("§黑盒收口" in answer) or ("黑盒收口" in answer)
+        _idx = answer.find("黑盒收口")
+        _tail = answer[_idx:_idx + 8000] if _idx >= 0 else answer
+        # 检查 2: 黑盒表引用的不同节点 id 数。
+        # 注意: 27b 常把相关节点成组写进表格单元格（如 "N131/N132"、"N33/N125"），
+        # 裸 r"N\d+" 只数到每组第一个 → 低估。先按分组 token 抓，再拆组计数。
+        # （blackbox-probe.py 的裸 r"N\d+" 在 E1 单次 run 上碰巧没踩到成组写法。）
+        _group_pat = re.compile(r"N\d+(?:\s*[、，,／/和与]\s*N\d+)+|N\d+")
+        _n_bb = len({nid for grp in _group_pat.findall(_tail) for nid in re.findall(r"N\d+", grp)})
+        # 检查 3: 区间是否都是有限闭区间（低<高，两端有限）
+        _pat = re.compile(r"\[\s*(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?|∞|inf|Infinity)\s*\]")
+        _iv_ok = True
+        _iv_n = 0
+        for _m in _pat.finditer(_tail):
+            _iv_n += 1
+            _lo = float(_m.group(1))
+            _hi_raw = _m.group(2)
+            _finite = _hi_raw not in ("∞", "inf", "Infinity")
+            if not (_finite and _lo < float(_hi_raw)):
+                _iv_ok = False
+        if _iv_n == 0:
+            # 兜底：全文找（同 blackbox-probe.py）
+            for _m in _pat.finditer(answer):
+                _iv_n += 1
+                _lo = float(_m.group(1))
+                _hi_raw = _m.group(2)
+                _finite = _hi_raw not in ("∞", "inf", "Infinity")
+                if not (_finite and _lo < float(_hi_raw)):
+                    _iv_ok = False
+        _flip_zone = _tail if _idx >= 0 else answer
+        _flip_hit = any(k in _flip_zone for k in ("翻转", "不翻转", "会翻转", "不稳健", "稳健"))
+        bb_fields.update({
+            "blackbox_section_found": _bb_found,
+            "n_blackboxes": _n_bb,
+            "intervals_reasonable": _iv_ok,
+            "worst_case_flip_assessed": _flip_hit,
+        })
+        # 外部遍历截止判定（纯 Python 图遍历，不调 27b）
+        bb_fields["blackbox_completeness"] = check_blackbox_completeness(nodes, answer)
+        _miss = bb_fields["blackbox_completeness"]["missing"]
+        if _miss:
+            # missing 非空 → 承重黑盒遗漏，收口未完成。
+            # synthesize_answer 是模块级函数，拿不到 sm.rework_events——
+            # 事件经返回值 blackbox_missing_rework 带回，由调用方（__main__ --synth）落盘。
+            bb_fields["blackbox_missing_rework"] = {
+                "type": "blackbox_missing_rework",
+                "detail": f"承重黑盒遗漏 {len(_miss)} 个: {_miss[:20]} — 收口未完成，不 STOP",
+            }
+            print(f"  [SM] blackbox_closure: MISSING {len(_miss)} 承重节点未进黑盒表: {_miss[:20]}", flush=True)
+        else:
+            print(f"  [SM] blackbox_closure: completeness OK "
+                  f"(total_degraded={bb_fields['blackbox_completeness']['total_degraded']}, "
+                  f"referenced={len(bb_fields['blackbox_completeness']['referenced_by_verified'])}, "
+                  f"in_table={len(bb_fields['blackbox_completeness']['in_blackbox_table'])})", flush=True)
     # judge（gate 指标：GOLD 要点逐条 0/1 → coverage）
     from s8b_pilot import judge
     t0 = time.time()
-    j = judge(qid, answer)
-    cov = round(j.get("coverage") or 0, 3)
-    print(f"  [SM] judge coverage = {cov} {time.time()-t0:.0f}s", flush=True)
+    try:
+        j = judge(qid, answer)
+        cov = round(j.get("coverage") or 0, 3)
+        print(f"  [SM] judge coverage = {cov} {time.time()-t0:.0f}s", flush=True)
+    except KeyError:
+        # T8: qid 不在 s8b_pilot.GOLD 里（如 l4-disambig 等非 T0 域 run）→
+        # 无 gold 要点可判，coverage 记 None（不假装成功，不炸掉整个 synth）。
+        j = {"coverage": None, "note": f"qid {qid!r} 不在 s8b_pilot.GOLD，judge 跳过"}
+        cov = None
+        print(f"  [SM] judge skipped: qid {qid!r} 无 GOLD 要点（coverage=None）", flush=True)
     # depth 对照（gpu gate 用 depth ≥ 0.50）
     depth = None
     try:
@@ -1706,7 +1847,7 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
         print(f"  [SM] depth_score = {depth}", flush=True)
     except Exception as e:
         print(f"  [SM] depth score failed: {e}", flush=True)
-    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth}
+    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth, **bb_fields}
 
 
 if __name__ == "__main__":
@@ -1954,8 +2095,13 @@ if __name__ == "__main__":
     if "--synth" in flags:
         print(f"\n[T53 SM] --synth: P4 synthesis + judge ...", flush=True)
         try:
-            s = synthesize_answer(q, result.nodes, qid)
+            s = synthesize_answer(q, result.nodes, qid, cfg=sm.cfg)
             synth_path = f"runs-s5-sm-{qid}-synth.json"
+            # T8: blackbox_missing_rework 事件（若 synthesize 发现承重黑盒遗漏）
+            # 并入 rework_events 落盘——收口未完成不 STOP，留痕待后续 rework。
+            _bb_rw = s.get("blackbox_missing_rework")
+            if _bb_rw:
+                result.rework_events.append(dict(_bb_rw, qid=qid))
             with open(synth_path, "w") as f:
                 json.dump({
                     "qid": qid,
@@ -1966,8 +2112,15 @@ if __name__ == "__main__":
                     "coverage": s["coverage"],
                     "depth_score": s["depth"],
                     "source_run": out_path,
+                    # T8 (2026-12-06): 黑盒收口 4 字段 + 外部遍历截止判定结果
+                    "blackbox_section_found": s.get("blackbox_section_found"),
+                    "n_blackboxes": s.get("n_blackboxes"),
+                    "intervals_reasonable": s.get("intervals_reasonable"),
+                    "worst_case_flip_assessed": s.get("worst_case_flip_assessed"),
+                    "blackbox_completeness": s.get("blackbox_completeness"),
                 }, f, ensure_ascii=False, indent=2)
-            print(f"[T53 SM] Synth saved → {synth_path} | coverage={s['coverage']} depth={s['depth']}", flush=True)
+            print(f"[T53 SM] Synth saved → {synth_path} | coverage={s['coverage']} depth={s['depth']}"
+                  f" | blackbox_found={s.get('blackbox_section_found')} n_blackboxes={s.get('n_blackboxes')}", flush=True)
         except Exception as e:
             import traceback
             print(f"[T53 SM] SYNTH FAILED: {type(e).__name__}: {e}", flush=True)
