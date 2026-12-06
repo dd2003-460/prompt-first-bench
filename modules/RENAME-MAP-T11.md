@@ -87,6 +87,26 @@
 
 范围 A 合计：research/ 29 文件全覆盖 = 18(A1) + 7(A2 research 部分) + 1(A3) + 1(A4) + 1(A5) + 1(A6)；另 tasks/research-agi-budget/paper/ 16 条目并入 A2（tex/bib/pdf/Makefile/_sec + 编译中间件 + 4 md）。A2 单元总条目 23。
 
+### A2 补充：论文本体（tracked 14 项，编译中间件 aux/bbl/blg/fdb/fls/log/out 未 tracked 不迁）
+| 源（tasks/research-agi-budget/paper/） | 目标 | 段 |
+|---|---|---|
+| paper.tex | F-theory/agi-budget-paper/report/ | ⑤ |
+| refs.bib | F-theory/agi-budget-paper/report/ | ⑤ |
+| Makefile | F-theory/agi-budget-paper/report/ | ⑤ |
+| paper.pdf | F-theory/agi-budget-paper/report/ | ⑤ |
+| _sec/01_intro.tex … _sec/09_conclusion.tex（9 个） | F-theory/agi-budget-paper/report/_sec/ | ⑤ |
+
+## 新建单元清单（范围 A/B/C 引入，原 21 单元之外）
+| 单元 | 来源 | 一句话状态 |
+|---|---|---|
+| F-theory/idea53-tree-score/ | A1（18 文件） | active：idea53 评分器效度线 |
+| F-theory/agi-budget-paper/ | A2+C（paper 本体+11 卡） | active：AGI 预算论文收口线 |
+| E-sota-benchmark/drb-bench/ | A4+C（回执+10 卡） | active：DRB bench 线 |
+| G-think-mechanism/harness-evolution/ | A5（1 调研） | active：harness 进化/记忆召回 |
+| G-think-mechanism/sci-capacity/ | A6（1 调研） | active：27b 科研能力激活 |
+| B-pipeline-ablation/optimize-T35/ | C（7 卡） | closed：T35 优化簇 |
+| modules/00-ops/ | C（41 卡+RENAME-MAP） | active：运维/元任务容器 |
+
 ## 范围 B：modules/ 29 单元内部 → 五段落位（脚本分组+内容 head 核验）
 
 > 方法：文件名关键词分类为主（design/research/data/report/idea 关键词），内容 head 兜底；单文件槽（idea/design/report）多候选取 PRIMARY（goal>/decomposition/hypothes/premise/proposal/prereg/spec/task 优先级），其余降级 data/ 保留痕迹。代码(.py/.sqlite/.json/.txt/.log 等)与非 md 留原地不进五段。INDEX.md 豁免（模块/单元索引，非五段产物）。
@@ -405,4 +425,361 @@
 | RESULT-n16-integration.md | data/RESULT-n16-integration.md | ④ | name |
 | RESULT-n16-verdict.md | data/RESULT-n16-verdict.md | ④ | name |
 | RESULT.md | data/RESULT.md | ④ | name |
+
+
+## 范围 C：tasks/ 234 任务卡 → 所属单元 data/（脚本分组 + 抽样核验）
+
+> 任务卡=执行指令/回执历史记录，按规格规则 4 归 data/ 段。module 归属沿用 tasks/<M>/ 天然分组；单元归属按卡内容/文件名关键词判（T53→T53-bus、t53c/deepresearch/drb→E/drb-bench、gold-replication→E/gpu-gold-tree-completion、research-agi-budget→F/agi-budget-paper、paper-t17/metacog→F/idea53-goal、taste→C/taste-boundary、think-mechanism-paper/think-trigger/autoresearch→G 对应单元）。
+> 无法精确到单元的卡归 `modules/<M>/data/tasks-legacy/`（模块级 data 兜底，保留 module 归属）。00-ops 运维/元任务卡 → `modules/00-ops/data/`（新建 00-ops 单元容器）。已完成卡同样迁，不另建 archive。
+> 抽样核验：D06-file-bus 12 卡→T53-bus（bus 总线线，内容核）；E02-E10 gold-replication 9 卡→gpu-gold-tree（gold 树复现线）；B09-B13 t53-drb 5 卡→E/drb-bench（DRB bench 线）；F04-F06+F12 metacog paper 线→idea53-goal。
+
+
+### → modules/00-ops/data/（41 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| 00-ops/APPROVALS.md | rule |
+| 00-ops/BIGDIR-review/TASK.md | rule |
+| 00-ops/IDEA-review/TASK.md | rule |
+| 00-ops/T-retrieval-fix-20261117.md | rule |
+| 00-ops/agent-orchestration/decomposition.md | rule |
+| 00-ops/agent-orchestration/executor-protocol.md | rule |
+| 00-ops/agent-orchestration/receipts/T8c-Drill-plan.md | rule |
+| 00-ops/agent-orchestration/s2-architecture.md | rule |
+| 00-ops/agent-orchestration/s4-retro-t8c-pilot-20261126.md | rule |
+| 00-ops/agent-orchestration/taskcard-realbeat-d4b.md | rule |
+| 00-ops/agent-orchestration/taskcard-simbeat-d4a-r2.md | rule |
+| 00-ops/agent-orchestration/taskcard-simbeat-d4a-r3.md | rule |
+| 00-ops/agent-orchestration/taskcard-simbeat-d4a.md | rule |
+| 00-ops/agent-orchestration/taskcard-trigger-detector-d1a.md | rule |
+| 00-ops/agent-orchestration/taskcard-trigger-drill-d3.md | rule |
+| 00-ops/agent-orchestration/taskcard-trigger-selftest-d1b.md | rule |
+| 00-ops/agent-orchestration/taskcard-trigger-thinkround-d2.md | rule |
+| 00-ops/agent-orchestration/trigger-impl-design-20261128.md | rule |
+| 00-ops/agent-orchestration/verify-trigger-layer-20261128.md | rule |
+| 00-ops/archive/2026-11-07-d-nine-points.md | rule |
+| 00-ops/archive/bridge-report-r200.md | rule |
+| 00-ops/archive/pfb-apply-midterm-plan.md | rule |
+| 00-ops/archive/pfb-apply-subagent-discussion.md | rule |
+| 00-ops/archive/pfb-apply-subagent-opinion.md | rule |
+| 00-ops/archive/t53-night-autonomy-upgrade.md | rule |
+| 00-ops/archive/t53-night-autonomy.md | rule |
+| 00-ops/archive/t53-repo-restructure-plan.md | rule |
+| 00-ops/archive/unattended-longrun-framework.md | rule |
+| 00-ops/current-goal.md | rule |
+| 00-ops/gateway-capacity-probe-r48.md | rule |
+| 00-ops/goal-map-20261125.md | rule |
+| 00-ops/goal-queue.md | rule |
+| 00-ops/numbering-discipline-v2.md | rule |
+| 00-ops/outreach/candidates.md | rule |
+| 00-ops/queue-format-contract.md | rule |
+| 00-ops/ralph-loop-runner.md | rule |
+| 00-ops/sop-arena-review-light.md | rule |
+| 00-ops/subagent-injection-protocol.md | rule |
+| 00-ops/template-arena-task-brief.md | rule |
+| 00-ops/workshop-automation/decomposition.md | rule |
+| RENAME-MAP.md | explicit |
+
+### → modules/A-eval-infra/data/（7 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| A-eval-infra/T-PUB-1-task.md | explicit |
+| A-eval-infra/T-WKS-BENCH-task.md | explicit |
+| A-eval-infra/TASK-A20-t36-hetero-q2q5.md | explicit |
+| archive/receipts/arena-lit-survey-r51-failed.md | explicit |
+| archive/receipts/assert-baseline-audit-r76.md | explicit |
+| archive/receipts/c3-adversarial-r49.md | explicit |
+| archive/receipts/lit-survey-url-audit-r76.md | explicit |
+
+### → modules/A-eval-infra/XREF-external-reference/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| A-eval-infra/TASK-A13-cross-judge-arena-blind.md | explicit |
+
+### → modules/A-eval-infra/mechanical-judgment/data/（19 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| A-eval-infra/TASK-A01-rubric-judge-calibration-align.md | rule |
+| A-eval-infra/TASK-A02-r5-run5-chain-replay.md | rule |
+| A-eval-infra/TASK-A03-r5-second-scorer.md | rule |
+| A-eval-infra/TASK-A04-judge-blindtest.md | rule |
+| A-eval-infra/TASK-A05-r5audit-c4-arena-export.md | rule |
+| A-eval-infra/TASK-A06-rubric-v3-full-audit.md | rule |
+| A-eval-infra/TASK-A07-rv3g1-semantic-rejudge.md | rule |
+| A-eval-infra/TASK-A08-g1b-family-upgrade-dual-rater.md | rule |
+| A-eval-infra/TASK-A09-judge-calibration-v2.md | rule |
+| A-eval-infra/TASK-A10-e3-dual-track-scoring.md | rule |
+| A-eval-infra/TASK-A11-judge-dual-pilot.md | rule |
+| A-eval-infra/TASK-A12-judge-dual-pilot-selfcontained.md | rule |
+| A-eval-infra/TASK-A14-t8-c3v3-hetero-judge.md | rule |
+| A-eval-infra/TASK-A15-t8-c3v3-hetero-judge-r270-dispatch.md | rule |
+| A-eval-infra/TASK-A16-t8-c3v3-rubric-v32-replay.md | rule |
+| A-eval-infra/TASK-A17-t8-c3-adversarial-check.md | rule |
+| A-eval-infra/TASK-A18-t8-c3v3-adversarial-check.md | rule |
+| A-eval-infra/TASK-A19-t23-stage-ablation-hetero-judge.md | rule |
+| A-eval-infra/TASK-A21-t38-fullloop-hetero-judge.md | rule |
+
+### → modules/B-pipeline-ablation/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| archive/receipts/t8-partb-acceptance-r238.md | explicit |
+
+### → modules/B-pipeline-ablation/optimize-T35/data/（7 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| B-pipeline-ablation/stage-ablation/optimize-T35/01-research.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/02-experiment.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/03-iteration.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/04-review.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/FINAL.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/S8E-pilot-results.md | explicit |
+| B-pipeline-ablation/stage-ablation/optimize-T35/goal.md | explicit |
+
+### → modules/B-pipeline-ablation/stage-ablation/data/（61 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| B-pipeline-ablation/TASK-B01-s10-combination-arm-ablation.md | rule |
+| B-pipeline-ablation/TASK-B02-s8g-generalization.md | rule |
+| B-pipeline-ablation/TASK-B03-s9h-hybrid-review-loop.md | rule |
+| B-pipeline-ablation/TASK-B04-t8-prompt-ablation-matrix.md | rule |
+| B-pipeline-ablation/TASK-B05-t8-matrix-run-r1.md | rule |
+| B-pipeline-ablation/TASK-B06-t27-n-expansion-r4r6.md | rule |
+| B-pipeline-ablation/TASK-B07-t26-prompt-style-research.md | rule |
+| B-pipeline-ablation/TASK-B07-t52-prompt-decomp-collision.md | rule |
+| B-pipeline-ablation/TASK-B08-t28-criteria-implementation.md | rule |
+| B-pipeline-ablation/TASK-B08-t53-objective-form-ablation.md | rule |
+| B-pipeline-ablation/TASK-B09-t29-blank-nopua-validation.md | rule |
+| B-pipeline-ablation/TASK-B10-t30-emotion-manipulation-research.md | rule |
+| B-pipeline-ablation/stage-ablation/D2-judge-audit.md | rule |
+| B-pipeline-ablation/stage-ablation/T-PR-17-decomp.md | rule |
+| B-pipeline-ablation/stage-ablation/T-PR-17-result.md | rule |
+| B-pipeline-ablation/stage-ablation/T-PR-17-task.md | rule |
+| B-pipeline-ablation/stage-ablation/T26-hetero-judge-s6s7-task.md | rule |
+| B-pipeline-ablation/stage-ablation/T27-paper-finalize-decomposition.md | rule |
+| B-pipeline-ablation/stage-ablation/T29-report-sync-decomposition.md | rule |
+| B-pipeline-ablation/stage-ablation/T30-tool-access-decomposition.md | rule |
+| B-pipeline-ablation/stage-ablation/T31-source-filtering-decomposition.md | rule |
+| B-pipeline-ablation/stage-ablation/T32-claim-verification-decomposition.md | rule |
+| B-pipeline-ablation/stage-ablation/T38-task-card.md | rule |
+| B-pipeline-ablation/stage-ablation/T54-reasoning-activation-survey.md | rule |
+| B-pipeline-ablation/stage-ablation/TASK-A2A3-matched-batch.md | rule |
+| B-pipeline-ablation/stage-ablation/TASK-D2-gold-skeleton-arena.md | rule |
+| B-pipeline-ablation/stage-ablation/TASK-E-SYNTH-S1-curves.md | rule |
+| B-pipeline-ablation/stage-ablation/TASK-E-SYNTH-S2-synthesis.md | rule |
+| B-pipeline-ablation/stage-ablation/TASK-E-SYNTH-pareto.md | rule |
+| B-pipeline-ablation/stage-ablation/ai-dialogue-chatgpt-l4-challenge-20261125.md | rule |
+| B-pipeline-ablation/stage-ablation/budget-control-experiment-design-20261128.md | rule |
+| B-pipeline-ablation/stage-ablation/claim-inventory-20261124.md | rule |
+| B-pipeline-ablation/stage-ablation/compression-plan-20261124.md | rule |
+| B-pipeline-ablation/stage-ablation/decomposition-T37.md | rule |
+| B-pipeline-ablation/stage-ablation/decomposition-T38.md | rule |
+| B-pipeline-ablation/stage-ablation/decomposition-goal-v3.md | rule |
+| B-pipeline-ablation/stage-ablation/e-synth-salvage-20261126.md | rule |
+| B-pipeline-ablation/stage-ablation/fix-719-r2r3-verdict.md | rule |
+| B-pipeline-ablation/stage-ablation/goal-pfb-full-run.md | rule |
+| B-pipeline-ablation/stage-ablation/goal-pfb-hardening-v2.md | rule |
+| B-pipeline-ablation/stage-ablation/l4-audit-design-20261125.md | rule |
+| B-pipeline-ablation/stage-ablation/l4-audit-regex-coverage.md | rule |
+| B-pipeline-ablation/stage-ablation/l4-disambig-judgement-20261125.md | rule |
+| B-pipeline-ablation/stage-ablation/l4-disambig-prereg-20261125.md | rule |
+| B-pipeline-ablation/stage-ablation/new-goal-criteria-2026-11-06.md | rule |
+| B-pipeline-ablation/stage-ablation/pipeline-checklist.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-agi-question-d1-lead-derivation-20261126.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-agi-question-v0.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-e-experiment-design-20261124.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-gold-skeleton-A.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-gold-skeleton-AB-comparison.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-gold-skeleton-B.md | rule |
+| B-pipeline-ablation/stage-ablation/q9-gold-skeleton-arena-taskcard.md | rule |
+| B-pipeline-ablation/stage-ablation/repair-loop-design-20261124.md | rule |
+| B-pipeline-ablation/stage-ablation/repair-loop-diff-prep-20261124.md | rule |
+| B-pipeline-ablation/stage-ablation/s0-gpu-baseline.md | rule |
+| B-pipeline-ablation/stage-ablation/soc-cov-metric-discrepancy-20261116.md | rule |
+| B-pipeline-ablation/stage-ablation/symbolization-prompt-draft.md | rule |
+| B-pipeline-ablation/stage-ablation/v15-smoke-result.md | rule |
+| B-pipeline-ablation/stage-ablation/v16-smoke-result.md | rule |
+| B-pipeline-ablation/stage-ablation/v16-state-machine-design.md | rule |
+
+### → modules/C-objective-goodhart/data/（2 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| C-objective-goodhart/TASK-C03-t52-c1c3-paired-test.md | explicit |
+| C-objective-goodhart/TASK-C04-c1c3-decomposition.md | explicit |
+
+### → modules/C-objective-goodhart/taste-boundary/data/（3 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| C-objective-goodhart/TASK-C01-tp15-text-objective-goodhart.md | explicit |
+| C-objective-goodhart/TASK-C02-tp16-collision-backlog.md | explicit |
+| C-objective-goodhart/TASK-C05-t53-taste-sop-decomp.md | explicit |
+
+### → modules/D-decomp-state-machine/data/（14 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| D-decomp-state-machine/T-nat-synth-verify-20261116.md | explicit |
+| D-decomp-state-machine/T-soc-arena-20261116.md | explicit |
+| D-decomp-state-machine/T-soc-ckpt-team-20261116.md | explicit |
+| D-decomp-state-machine/T-soc-pending77-team-20261116.md | explicit |
+| D-decomp-state-machine/T-soc-upperbound-thinking-20261116.md | explicit |
+| D-decomp-state-machine/decomposition.md | explicit |
+| D-decomp-state-machine/fullrun-remeasure-20261126.md | explicit |
+| D-decomp-state-machine/obj-inject-probe-20261126.md | explicit |
+| D-decomp-state-machine/objective-inject-fix-20261126.md | explicit |
+| D-decomp-state-machine/p4-caliber-fix-20261126.md | explicit |
+| D-decomp-state-machine/p4-recall-fix-20261126.md | explicit |
+| D-decomp-state-machine/p4-synth-probe-20261126.md | explicit |
+| D-decomp-state-machine/q5-scoring-sm-mechanism-20261126.md | explicit |
+| D-decomp-state-machine/variable-substitution-probe-20261126.md | explicit |
+
+### → modules/D-decomp-state-machine/T53-bus/data/（17 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| D-decomp-state-machine/TASK-D01-t53-decomp-state-machine-main.md | explicit |
+| D-decomp-state-machine/TASK-D02-t53-teamer-goal-brief.md | explicit |
+| D-decomp-state-machine/TASK-D03-t53-r8-monitor-loop.md | explicit |
+| D-decomp-state-machine/TASK-D04-t53-icl-mechanism-decomp.md | explicit |
+| D-decomp-state-machine/TASK-D05-t53-cc-subagent-audit.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/CC-EXPERIMENTALIST-BRIEF.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/HANDOFF-2026-11-12.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/NIGHT-PROTOCOL.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/PROTOCOL.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/arena-drb-taskcard.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/cc-to-lead.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/lead-to-cc.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/lead-to-teamer.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/lead-todo.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/taste-audit-log.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/taste-audit-prompt.md | explicit |
+| D-decomp-state-machine/TASK-D06-t53-file-bus/teamer-to-lead.md | explicit |
+
+### → modules/D-decomp-state-machine/lg-pilot/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| D-decomp-state-machine/lg-gap-retrieve-loop-20261203.md | explicit |
+
+### → modules/E-sota-benchmark/data/（5 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| E-sota-benchmark/TASK-E11-t37-related-work-research.md | explicit |
+| E-sota-benchmark/TASK-E12-t44-related-work-update.md | explicit |
+| E-sota-benchmark/TASK-E13-t8-lit-research-interpretability.md | explicit |
+| E-sota-benchmark/TASK-E14-t8-partb-pipeline-lit-survey.md | explicit |
+| E-sota-benchmark/TASK-E15-t24-decomp-prereq-lit-survey.md | explicit |
+
+### → modules/E-sota-benchmark/drb-bench/data/（9 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| B-pipeline-ablation/TASK-B09-t53-drb-three-arm.md | explicit |
+| B-pipeline-ablation/TASK-B10-t53-drb-c-arm-design.md | explicit |
+| B-pipeline-ablation/TASK-B11-t53-drb-arena-run.md | explicit |
+| B-pipeline-ablation/TASK-B12-t53-deepresearch-bench-spec.md | explicit |
+| B-pipeline-ablation/TASK-B13-t53c-bench-dispatch.md | explicit |
+| E-sota-benchmark/TASK-E01-t53c-dr-sota-research.md | explicit |
+| E-sota-benchmark/TASK-E16-t53d35-realworld-vs-analytic-arena.md | explicit |
+| E-sota-benchmark/TASK-E17-t53d35-realworld-vs-analytic-decomp.md | explicit |
+| E-sota-benchmark/TASK-E18-t53-longterm-vision-survey.md | explicit |
+
+### → modules/E-sota-benchmark/gpu-gold-tree-completion/data/（9 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| E-sota-benchmark/TASK-E02-t39-gold-replication-method.md | explicit |
+| E-sota-benchmark/TASK-E03-t40-gold-replication-arena.md | explicit |
+| E-sota-benchmark/TASK-E04-t41-gold-replication-generalize.md | explicit |
+| E-sota-benchmark/TASK-E05-t42-gold-replication-q4q5.md | explicit |
+| E-sota-benchmark/TASK-E06-t43-pricing-enhanced-q3.md | explicit |
+| E-sota-benchmark/TASK-E07-t48-dual-gold-construction.md | explicit |
+| E-sota-benchmark/TASK-E08-t49-new-question-gold-trees.md | explicit |
+| E-sota-benchmark/TASK-E09-t50-b1-gold-trees.md | explicit |
+| E-sota-benchmark/TASK-E10-b1-new-questions-selection.md | explicit |
+
+### → modules/F-theory/data/（10 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| F-theory/T-PR-16-task.md | explicit |
+| F-theory/TASK-F01-v3-hardening.md | explicit |
+| F-theory/TASK-F02-v3-gold-gap.md | explicit |
+| F-theory/TASK-F03-v3-gold-gap-decomposition.md | explicit |
+| F-theory/TASK-F07-t6-effect-verify-r1.md | explicit |
+| F-theory/TASK-F08-t6-sync-verify-r1.md | explicit |
+| F-theory/TASK-F09-t71-meeting-system-r1.md | explicit |
+| F-theory/TASK-F10-27b-hw-costperf-stage02.md | explicit |
+| F-theory/TASK-F11-r6-arena-token-optimization.md | explicit |
+| F-theory/TASK-F12-r7-rule-compression.md | explicit |
+
+### → modules/F-theory/agi-budget-paper/data/（6 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| B-pipeline-ablation/stage-ablation/decomposition-research-agi-budget.md | explicit |
+| B-pipeline-ablation/stage-ablation/design-research-agi-budget.md | explicit |
+| B-pipeline-ablation/stage-ablation/gpu-mainline-status-20261127.md | explicit |
+| B-pipeline-ablation/stage-ablation/morning-collection-checklist-20261126.md | explicit |
+| research-agi-budget/paper/t18-pernode-receipt-20261203.md | explicit |
+| research-agi-budget/paper/t18-pernode-verdict-20261203.md | explicit |
+
+### → modules/F-theory/agi-budget-paper/research/redteam-external-20261203.md/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| research-agi-budget/paper/redteam-external-20261203.md | explicit |
+
+### → modules/F-theory/agi-budget-paper/research/verify-t18-integration-20261203.md/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| research-agi-budget/paper/verify-t18-integration-20261203.md | explicit |
+
+### → modules/F-theory/idea53-goal/data/（4 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| F-theory/TASK-F04-paper-t17-section-decomposition.md | explicit |
+| F-theory/TASK-F05-paper-t17-section-stage01.md | explicit |
+| F-theory/TASK-F06-t46-paper-t17-section-exec.md | explicit |
+| F-theory/metacog-main-conference-skeleton-20261123.md | explicit |
+
+### → modules/G-think-mechanism/autoresearch-sm/data/（1 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| G-think-mechanism/T-arena-autoresearch-20261117.md | explicit |
+
+### → modules/G-think-mechanism/think-mechanism-paper/data/（12 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| G-think-mechanism/think-mechanism-paper/GOAL.md | explicit |
+| G-think-mechanism/think-mechanism-paper/TASK-T4a-revision.md | explicit |
+| G-think-mechanism/think-mechanism-paper/TASK-T4b-pilot.md | explicit |
+| G-think-mechanism/think-mechanism-paper/TASK-arena-review.md | explicit |
+| G-think-mechanism/think-mechanism-paper/arena-review-report-raw-20261126.md | explicit |
+| G-think-mechanism/think-mechanism-paper/decomposition.md | explicit |
+| G-think-mechanism/think-mechanism-paper/draft/number-trace.md | explicit |
+| G-think-mechanism/think-mechanism-paper/draft/revision-log.md | explicit |
+| G-think-mechanism/think-mechanism-paper/draft/titles.md | explicit |
+| G-think-mechanism/think-mechanism-paper/pilot/audit-rubric.md | explicit |
+| G-think-mechanism/think-mechanism-paper/pilot/mechanism-note.md | explicit |
+| G-think-mechanism/think-mechanism-paper/pilot/results.md | explicit |
+
+### → modules/G-think-mechanism/think-trigger/data/（2 卡）
+
+| 源（tasks/ 下） | 判据 |
+|---|---|
+| G-think-mechanism/think-trigger/decomposition.md | explicit |
+| G-think-mechanism/think-trigger/trigger-coverage/cc-to-lead.md | explicit |
 
