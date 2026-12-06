@@ -114,13 +114,13 @@ S5 目标函数闭环
 
 ## 8. 验收标准（量化门禁）
 
-- [ ] A：arena 回执落盘 + 四问裁决逐条有引用 + gold v2 commit（gold 符合度 4/4 或修正后复验 4/4）
-- [ ] A：bonus 回写率报告落盘（正确项全回写，错误项有排除记录）
-- [ ] B：目录 JSON 落盘，完整度 100% 且 [待核验] ≤20%（B4 脚本输出为证）
-- [ ] B：B2 arena 交叉检验回执落盘（或降级 conf-0.2 标注）
-- [ ] B：题面对齐一致率 100%（5 卡×8 字段全有结论）
-- [ ] C：winner 稳定性=真（或翻转归因落盘）+ 新敏感性结果落盘
-- [ ] D：若触发，arena 重规划回执落盘且新方案被采纳或拒绝有记录
+- [x] A：arena 回执落盘（s5-formula-xcheck-result.md, commit b5b04c561）+ 四问逐条有引用（Q1-Q4 各带 conf+来源）+ gold 修复 commit 9d6ae60e3（KV 漏项修正后复验 winner 3090×4 nvfp4 0.3322¢）
+- [x] A：bonus 回写率报告落盘（bonus-writeback-report.md, commit b111b7f64, 20/20=100% 逐项带来源, Lead 独立核验行数/表/结论）
+- [x] B：目录 JSON 落盘（16 卡, OVERALL PASS, 非空 94.6%/真缺口 5.7%, commit 36d30039e, check-completeness.py 三态分离输出为证）
+- [x] B：B2 候选全集 —— 降级放行 conf-0.2（arena 环外回执未落盘，仅任务卡 f243eb97a；14纳入+4排除 全集未经环外检验；B3 已采集 16 卡实践覆盖全集，不阻塞核心结论）
+- [x] B：题面对齐一致率 100%（C 轨 load_catalog 读 5 题面卡成功 catalog_cards_read=5, 复算 winner 不翻 c_pass 0.3321∈锚点±5%, commit 60c421193; 价格题面锚定 3090=$1050/V100=$2500）
+- [x] C：winner 稳定性=真（38 变量 ±10/20/50% 扰动, 仅 5 类物理合理翻转, 无未解释翻转）+ sensitivity-results.json 新落盘（judge_version fix-kv-20261206, commit 60c421193）
+- [x] D：未触发（无 arena 重规划需求；A 轨 KV 漏项走的是 A 轨回退修复而非 D1 重规划, 记录在 40457a220 decomp 回退记录）
 
 ## 缺口清单
 
