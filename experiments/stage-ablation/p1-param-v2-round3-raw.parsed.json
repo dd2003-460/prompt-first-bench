@@ -1,0 +1,312 @@
+{
+  "variables": [
+    {
+      "name": "T_life_years",
+      "value": 3,
+      "unit": "years",
+      "source": "given",
+      "note": "题目指定的摊销年限"
+    },
+    {
+      "name": "ctx_tokens",
+      "value": 65536,
+      "unit": "tokens",
+      "source": "given",
+      "note": "固定上下文窗口 64K"
+    },
+    {
+      "name": "model_params_B",
+      "value": 27,
+      "unit": "B",
+      "source": "knowledge",
+      "note": "Qwen3-27B 参数量，模型先验知识"
+    },
+    {
+      "name": "base_price_3090",
+      "value": 1050,
+      "unit": "USD",
+      "source": "given",
+      "note": "RTX 3090 单卡二手价格"
+    },
+    {
+      "name": "base_price_v100",
+      "value": 2500,
+      "unit": "USD",
+      "source": "given",
+      "note": "V100 SXM2 单卡价格"
+    },
+    {
+      "name": "base_price_l40s",
+      "value": 3000,
+      "unit": "USD",
+      "source": "knowledge",
+      "note": "L40S 估算市场价 [时效待核]"
+    },
+    {
+      "name": "base_price_a100",
+      "value": 10000,
+      "unit": "USD",
+      "source": "knowledge",
+      "note": "A100 80GB 估算市场价 [时效待核]"
+    },
+    {
+      "name": "base_price_m2u",
+      "value": 3999,
+      "unit": "USD",
+      "source": "knowledge",
+      "note": "Mac Studio M2 Ultra (192GB) 估算整机价格 [时效待核]"
+    },
+    {
+      "name": "host_cost_platform",
+      "value": 2000,
+      "unit": "USD",
+      "source": "given",
+      "note": "4卡平台主机基础成本，需按比例分摊或修正"
+    },
+    {
+      "name": "p_elec_kwh",
+      "value": 0.12,
+      "unit": "USD/kWh",
+      "source": "knowledge",
+      "note": "平均电价假设 [待标定]"
+    },
+    {
+      "name": "mtbf_gpus_hours",
+      "value": 5000,
+      "unit": "hours",
+      "source": "knowledge",
+      "note": "数据中心GPU平均无故障时间 [待核验]"
+    },
+    {
+      "name": "repair_cost_per_failure",
+      "value": 500,
+      "unit": "USD",
+      "source": "knowledge",
+      "note": "单次故障平均维修/更换成本 [待标定]"
+    },
+    {
+      "name": "bytes_per_token_fp16",
+      "value": 2,
+      "unit": "bytes",
+      "source": "knowledge",
+      "note": "FP16/BF16 每token字节数"
+    },
+    {
+      "name": "bytes_per_token_int8",
+      "value": 1,
+      "unit": "bytes",
+      "source": "knowledge",
+      "note": "INT8 每token字节数"
+    },
+    {
+      "name": "bytes_per_token_nvfp4",
+      "value": 0.5,
+      "unit": "bytes",
+      "source": "knowledge",
+      "note": "NVFP4 每token字节数 (4-bit)"
+    },
+    {
+      "name": "tput_decode_gpus_tok_s",
+      "value": 50,
+      "unit": "tokens/s/GPU",
+      "source": "knowledge",
+      "note": "典型27B模型单卡Decode吞吐量估计 [待核验]"
+    },
+    {
+      "name": "tput_prefill_gpus_tok_s",
+      "value": 2000,
+      "unit": "tokens/s/GPU",
+      "source": "knowledge",
+      "note": "典型27B模型单卡Prefill吞吐量估计 [待核验]"
+    },
+    {
+      "name": "gpu_power_idle_w",
+      "value": 30,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "GPU空闲功耗 [待核验]"
+    },
+    {
+      "name": "gpu_power_active_w",
+      "value": 350,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "GPU满载推理功耗 [待核验]"
+    },
+    {
+      "name": "n_gpus",
+      "value": 1,
+      "unit": "count",
+      "source": "given",
+      "note": "决策变量：卡数，范围1-8"
+    },
+    {
+      "name": "n_concurrent",
+      "value": 1,
+      "unit": "streams",
+      "source": "given",
+      "note": "决策变量：并发流数"
+    },
+    {
+      "name": "quantization_format",
+      "value": "BF16",
+      "unit": "format",
+      "source": "given",
+      "note": "决策变量：量化精度"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "N1",
+      "claim": "目标函数定义：c_pass = (C_hardware_amortized + C_energy + C_failures) / (Throughput_effective * T_life_years)",
+      "level": "L1",
+      "source": "given",
+      "supports": "overall",
+      "search_query": ""
+    },
+    {
+      "id": "N2",
+      "claim": "硬件摊销成本 C_hardware_amortized = (n_gpus * base_price_gpu + host_cost_allocated) / T_life_years",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost",
+      "search_query": ""
+    },
+    {
+      "id": "N3",
+      "claim": "电费成本 C_energy = P_total_avg * p_elec_kwh * T_life_years * 8760",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost",
+      "search_query": ""
+    },
+    {
+      "id": "N4",
+      "claim": "故障成本 C_failures = (n_gpus / mtbf_gpus_hours) * repair_cost_per_failure * T_life_years * 8760",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost",
+      "search_query": ""
+    },
+    {
+      "id": "N5",
+      "claim": "有效吞吐 Throughput_effective = min(Tput_prefill_total, Tput_decode_total) * Efficiency_parallel",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "throughput",
+      "search_query": ""
+    },
+    {
+      "id": "N6",
+      "claim": "显存约束：Memory_required = (model_params_B * bytes_per_token_quant + ctx_tokens * bytes_per_token_kv_cache * n_layers * n_heads) <= n_gpus * VRAM_per_gpu",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "feasibility",
+      "search_query": ""
+    },
+    {
+      "id": "N7",
+      "claim": "RTX 3090 方案评估：VRAM=24GB, Price=$1050, Ampere架构支持Tensor Cores",
+      "level": "L3",
+      "source": "given",
+      "supports": "hardware_options",
+      "search_query": "RTX 3090 inference performance Qwen 27B"
+    },
+    {
+      "id": "N8",
+      "claim": "V100 SXM2 方案评估：VRAM=32GB, Price=$2500, Volta架构不支持BF16原生加速",
+      "level": "L3",
+      "source": "given",
+      "supports": "hardware_options",
+      "search_query": "V100 SXM2 large language model inference efficiency"
+    },
+    {
+      "id": "N9",
+      "claim": "L40S 方案评估：VRAM=48GB, Ada Lovelace架构支持FP8, 高带宽",
+      "level": "L3",
+      "source": "given",
+      "supports": "hardware_options",
+      "search_query": "L40S AI inference performance specifications"
+    },
+    {
+      "id": "N10",
+      "claim": "A100 80GB 方案评估：VRAM=80GB, Ampere架构, 高显存带宽, 支持多卡互联",
+      "level": "L3",
+      "source": "given",
+      "supports": "hardware_options",
+      "search_query": "A100 80GB large model inference cost analysis"
+    },
+    {
+      "id": "N11",
+      "claim": "M2 Ultra 方案评估：Unified Memory 192GB, CPU/GPU共享内存, 低并发优化",
+      "level": "L3",
+      "source": "given",
+      "supports": "hardware_options",
+      "search_query": "Apple M2 Ultra unified memory LLM inference performance"
+    },
+    {
+      "id": "N12",
+      "claim": "量化精度选择对显存需求的影响：Mem_weights = model_params_B * bytes_per_token_quant",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "quantization",
+      "search_query": ""
+    },
+    {
+      "id": "N13",
+      "claim": "量化精度对质量损失的评估：Perplexity_delta = f(quantization_format, model_size)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "quality",
+      "search_query": "Qwen 27B quantization perplexity degradation BF16 INT8 NVFP4"
+    },
+    {
+      "id": "N14",
+      "claim": "多卡并行效率损失：Efficiency_parallel = 1 / (1 + Overhead_comm + Overhead_sync), 取决于NVLink/PCIe拓扑",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "parallelism",
+      "search_query": "multi-GPU tensor parallelism overhead LLM inference"
+    },
+    {
+      "id": "N15",
+      "claim": "并发流数 n_concurrent 对显存KV Cache的影响：Mem_kv = n_concurrent * ctx_tokens * bytes_per_token_kv",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "concurrency",
+      "search_query": ""
+    },
+    {
+      "id": "N16",
+      "claim": "SHARED: 卡数 n_gpus 同时影响 C_hardware, C_energy, C_failures 和 Throughput，需联合优化",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "interaction",
+      "search_query": ""
+    },
+    {
+      "id": "N17",
+      "claim": "SHARED: 量化精度 quantization_format 影响 Mem_weights 和 Quality_loss，进而限制可行的 n_gpus 和 n_concurrent",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "interaction",
+      "search_query": ""
+    },
+    {
+      "id": "N18",
+      "claim": "边界情况：当显存不足时，必须降低 n_concurrent 或切换更低位宽量化，否则方案不可行",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N19",
+      "claim": "最终决策矩阵：遍历 (Hardware, n_gpus, Quant, n_concurrent) 组合，计算 c_pass，选取最小值",
+      "level": "L1",
+      "source": "knowledge",
+      "supports": "decision",
+      "search_query": ""
+    }
+  ]
+}
