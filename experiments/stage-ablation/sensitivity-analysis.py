@@ -104,7 +104,8 @@ def compute_matrix(V, gate_scale=1.0, loss_scale=1.0):
                     out[(hw, n, prec)] = {"feasible": False, "reason": "memory_infeasible"}
                     continue
                 thr_pre = n * tf * 1e12 * eff_pre / (2 * params)
-                thr_dec = n * bw * eff_dec / w
+                kv_gb = ctx * kv_mb / 1024  # 每流 KV [GB]; kv_mb=0.0625 MB/tok = 65536 B/tok (HF Qwen3.8-27B config 一手: 16 full-attn 层×4 KV头×256 head_dim×2B)
+                thr_dec = n * bw * eff_dec / (w + kv_gb)  # KV 进 decode 带宽分母 (T0 形式 t_decode=T_out*(W+n_s*KV)/(n_g*bw*u), 此处 n_s=1)
                 thr_tok = min(thr_pre, thr_dec)
                 if thr_tok <= 0 or cost_sum < 0:
                     out[(hw, n, prec)] = {"feasible": False, "reason": "nonpositive_or_invalid"}
@@ -289,6 +290,9 @@ def main():
             "generated_at": datetime.datetime.now().astimezone().isoformat(),
             "variable_source": "p1-param-v4-round1-raw.parsed.json (41 vars)",
             "formula_source": "gold/S5.md L0 (C_* 均 3 年累计; thr = min(prefill,decode)/tok_gen × n_streams=1)",
+            "judge_version": "fix-kv-20261206",
+            "kv_source": "HF Qwen/Qwen3.8-27B config.json (hybrid 16/64 full-attn, 4 KV heads, head_dim 256, bf16)",
+            "kv_bytes_tok": 65536,
             "assumptions": {
                 "power_w": POWER, "duty_cycle": 0.5, "cost_downtime_per_hour_usd": 10.0,
                 "utilization_factor": 1.0, "activation_overhead_gb": 2.0, "mem_gpu_gb": MEM_GPU,
