@@ -188,7 +188,8 @@ def main():
                     if mem_req > n * MEM_GPU[hw]:
                         out[(hw, n, prec)] = {"feasible": False, "reason": "memory_infeasible"}
                         continue
-                    thr = min(n * tf * 1e12 * eff_pre / (2 * 27e9), n * bw_ * eff_dec / w)
+                    kv_gb = ctx * kv_mb / 1024  # 每流 KV [GB]，与主公式同步 (KV 进 decode 分母)
+                    thr = min(n * tf * 1e12 * eff_pre / (2 * 27e9), n * bw_ * eff_dec / (w + kv_gb))
                     if thr <= 0 or cost_sum < 0:
                         out[(hw, n, prec)] = {"feasible": False, "reason": "invalid"}
                         continue

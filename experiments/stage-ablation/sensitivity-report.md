@@ -1,6 +1,6 @@
 # S5 硬件选型 c_pass 敏感性分析报告
 
-# origin: ai · 2026-12-06T21:15:01.090422+08:00
+# origin: ai · 2026-12-06T21:16:39.631173+08:00
 
 **方法**：v4 round1 变量表 41 变量（38 个外生变量逐个扰动 ±10/20/50%，其余 3 个自由/derived 变量排除，见 JSON meta）。
 公式按 gold/S5.md：`c_pass = (C_hw + C_energy + C_failure)/(Throughput_task_effective × T_life_yr)`，三项成本均 3 年累计；
