@@ -212,7 +212,7 @@ def main():
     L.append("")
 
     # --- 验收自查 ---
-    chash = os.environ.get("PFB_COMMIT_HASH", "（待填）")
+    chash = os.environ.get("PFB_COMMIT_HASH", "f0f0149fa（脚本 commit）")
     L.append("## 验收自查\n")
     L.append(f"- [x] 三项检查都有具体数字：check1 fail={len(fail1)}（含字面量节点 {len(A)}/300，"
              f"字面量 {n_lit_total} 处）；check2 冗余候选 {n_red} 个（top20 见上表）；"
