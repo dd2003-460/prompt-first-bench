@@ -1,0 +1,255 @@
+```json
+{
+  "variables": [
+    {"name": "T_life_yr", "value": 3, "unit": "year", "source": "given", "note": "题面指定的摊销年限"},
+    {"name": "C_host_4gpu", "value": 2000, "unit": "USD", "source": "given", "note": "4卡平台主机基础成本（不含显卡）"},
+    {"name": "P_gpu_3090", "value": 1050, "unit": "USD", "source": "given", "note": "RTX 3090 二手单价"},
+    {"name": "P_gpu_v100", "value": 2500, "unit": "USD", "source": "given", "note": "V100 SXM2 单价"},
+    {"name": "P_gpu_m2u", "value": 3999, "unit": "USD", "source": "search", "note": "Mac Studio M2 Ultra 基础机型价格 [时效待核]"},
+    {"name": "P_gpu_l40s", "value": 8500, "unit": "USD", "source": "search", "note": "L40S 48GB 单卡市场价 [时效待核]"},
+    {"name": "P_gpu_a100", "value": 12000, "unit": "USD", "source": "search", "note": "A100 80GB SXM 单卡市场价 [时效待核]"},
+    {"name": "M_3090", "value": 24, "unit": "GB", "source": "given", "note": "RTX 3090 显存容量"},
+    {"name": "M_v100", "value": 32, "unit": "GB", "source": "given", "note": "V100 SXM2 显存容量"},
+    {"name": "M_m2u", "value": 128, "unit": "GB", "source": "knowledge", "note": "M2 Ultra 最大统一内存配置（需确认具体SKU，此处取高配以评估可行性，若低配则需调整）"},
+    {"name": "M_l40s", "value": 48, "unit": "GB", "source": "given", "note": "L40S 显存容量"},
+    {"name": "M_a100", "value": 80, "unit": "GB", "source": "given", "note": "A100 显存容量"},
+    {"name": "ctx_len", "value": 64000, "unit": "tokens", "source": "given", "note": "固定上下文窗口长度"},
+    {"name": "n_gpus", "value": 1, "unit": "count", "source": "given", "note": "决策变量：GPU数量，范围1-8"},
+    {"name": "n_streams", "value": 1, "unit": "count", "source": "given", "note": "决策变量：并发流数"},
+    {"name": "Q_precision", "value": "BF16", "unit": "type", "source": "knowledge", "note": "决策变量：量化精度，初始假设为BF16作为基准"},
+    {"name": "size_model_b", "value": 27, "unit": "B", "source": "knowledge", "note": "Qwen3-27B 参数量"},
+    {"name": "bytes_per_param_bf16", "value": 2, "unit": "bytes", "source": "knowledge", "note": "BF16 每参数字节数"},
+    {"name": "bytes_per_param_fp8", "value": 1, "unit": "bytes", "source": "knowledge", "note": "FP8 每参数字节数"},
+    {"name": "bytes_per_param_int4", "value": 0.5, "unit": "bytes", "source": "knowledge", "note": "INT4/W4 每参数字节数（估算，含缩放因子开销略高）"},
+    {"name": "kv_cache_bytes_tok", "value": 262144, "unit": "bytes/token", "source": "knowledge", "note": "KV Cache 每 token 字节数估算：2 * n_layers * hidden_dim * dtype_size。Qwen3-27B 约 60层, hidden 4096, BF16: 2*60*4096*2 ≈ 1MB/tok。此处取保守值 256KB 需根据具体架构修正 [待核验]"},
+    {"name": "pwr_3090_idle", "value": 30, "unit": "W", "source": "knowledge", "note": "RTX 3090 空闲功耗 [模型先验知识]"},
+    {"name": "pwr_3090_load", "value": 350, "unit": "W", "source": "knowledge", "note": "RTX 3090 满载功耗 [模型先验知识]"},
+    {"name": "pwr_v100_idle", "value": 40, "unit": "W", "source": "knowledge", "note": "V100 SXM2 空闲功耗 [模型先验知识]"},
+    {"name": "pwr_v100_load", "value": 250, "unit": "W", "source": "knowledge", "note": "V100 SXM2 满载功耗 [模型先验知识]"},
+    {"name": "pwr_m2u_idle", "value": 10, "unit": "W", "source": "knowledge", "note": "M2 Ultra 系统空闲功耗估算 [模型先验知识]"},
+    {"name": "pwr_m2u_load", "value": 150, "unit": "W", "source": "knowledge", "note": "M2 Ultra 系统满载功耗估算 [模型先验知识]"},
+    {"name": "pwr_l40s_idle", "value": 50, "unit": "W", "source": "knowledge", "note": "L40S 空闲功耗 [模型先验知识]"},
+    {"name": "pwr_l40s_load", "value": 350, "unit": "W", "source": "knowledge", "note": "L40S 满载功耗 [模型先验知识]"},
+    {"name": "pwr_a100_idle", "value": 60, "unit": "W", "source": "knowledge", "note": "A100 空闲功耗 [模型先验知识]"},
+    {"name": "pwr_a100_load", "value": 400, "unit": "W", "source": "knowledge", "note": "A100 满载功耗 [模型先验知识]"},
+    {"name": "elec_rate_usd_kwh", "value": 0.15, "unit": "USD/kWh", "source": "knowledge", "note": "平均商业用电价格估算 [待标定]"},
+    {"name": "mtbf_hours", "value": 50000, "unit": "hours", "source": "knowledge", "note": "通用GPU平均无故障时间 [模型先验知识]", "note_alt": "不同硬件差异大，二手卡可能更低"},
+    {"name": "cost_repair_frac", "value": 0.5, "unit": "ratio", "source": "knowledge", "note": "故障维修/更换成本占硬件原值比例估算 [待标定]"},
+    {"name": "duty_cycle", "value": 0.5, "unit": "ratio", "source": "knowledge", "note": "系统负载占空比，即满载时间占总运行时间的比例 [待标定]"},
+    {"name": "thr_prefill_tps", "value": 1000, "unit": "tokens/s", "source": "search", "note": "特定硬件配置下的 Prefill 吞吐量，需针对每种硬件/精度/卡数组合查询或测算 [待核验]"},
+    {"name": "thr_decode_tps", "value": 50, "unit": "tokens/s", "source": "search", "note": "特定硬件配置下的 Decode 吞吐量，需针对每种硬件/精度/卡数组合查询或测算 [待核验]"},
+    {"name": "efficiency_loss_quant", "value": 0.05, "unit": "ratio", "source": "knowledge", "note": "量化导致的性能/质量损失系数，用于调整有效吞吐或判断质量阈值 [待标定]"},
+    {"name": "quality_threshold", "value": 0.95, "unit": "score", "source": "knowledge", "note": "可接受的质量下限分数（相对于BF16基准） [待标定]"}
+  ],
+  "nodes": [
+    {
+      "id": "N1",
+      "claim": "目标函数: c_pass = (C_hardware_amortized + C_energy + C_failure) / (Throughput_effective * T_time_horizon)",
+      "level": "L1",
+      "source": "knowledge",
+      "supports": "main_decision",
+      "search_query": ""
+    },
+    {
+      "id": "N2",
+      "claim": "C_hardware_amortized = (Sum(P_gpu_i * n_gpus_i) + C_host) / T_life_yr",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost_component",
+      "search_query": ""
+    },
+    {
+      "id": "N3",
+      "claim": "C_energy = Sum(P_load_i * n_gpus_i * duty_cycle + P_idle_i * n_gpus_i * (1-duty_cycle)) * elec_rate_usd_kwh * T_life_yr",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost_component",
+      "search_query": ""
+    },
+    {
+      "id": "N4",
+      "claim": "C_failure = Sum(P_gpu_i * n_gpus_i) * (T_life_yr * 24 * 365 / mtbf_hours) * cost_repair_frac",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "cost_component",
+      "search_query": ""
+    },
+    {
+      "id": "N5",
+      "claim": "Throughput_effective = Min(Thr_prefill_total, Thr_decode_total) * n_streams * Efficiency_factor",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "performance_component",
+      "search_query": ""
+    },
+    {
+      "id": "N6",
+      "claim": "Memory_Constraint: n_gpus * M_gpu + KV_Cache_Size(ctx_len, n_streams) <= Total_Memory_Available",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "feasibility_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N7",
+      "claim": "KV_Cache_Size = ctx_len * kv_cache_bytes_tok * n_streams",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "memory_calculation",
+      "search_query": ""
+    },
+    {
+      "id": "N8",
+      "claim": "Model_Weight_Size = size_model_b * bytes_per_param_precision",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "memory_calculation",
+      "search_query": ""
+    },
+    {
+      "id": "N9",
+      "claim": "Quality_Check: Quality_Score(Q_precision) >= quality_threshold",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "quality_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N10",
+      "claim": "Hardware_3090_Evaluation: P_gpu_3090, M_3090, pwr_3090_load, thr_3090_{precision}",
+      "level": "L2",
+      "source": "search",
+      "supports": "hardware_specific",
+      "search_query": "RTX 3090 Qwen3-27B inference throughput BF16 FP8"
+    },
+    {
+      "id": "N11",
+      "claim": "Hardware_V100_Evaluation: P_gpu_v100, M_v100, pwr_v100_load, thr_v100_{precision}",
+      "level": "L2",
+      "source": "search",
+      "supports": "hardware_specific",
+      "search_query": "V100 SXM2 Qwen3-27B inference throughput BF16 FP8"
+    },
+    {
+      "id": "N12",
+      "claim": "Hardware_M2U_Evaluation: P_gpu_m2u, M_m2u, pwr_m2u_load, thr_m2u_{precision}",
+      "level": "L2",
+      "source": "search",
+      "supports": "hardware_specific",
+      "search_query": "Mac Studio M2 Ultra 128GB Qwen3-27B inference speed llama.cpp mlx"
+    },
+    {
+      "id": "N13",
+      "claim": "Hardware_L40S_Evaluation: P_gpu_l40s, M_l40s, pwr_l40s_load, thr_l40s_{precision}",
+      "level": "L2",
+      "source": "search",
+      "supports": "hardware_specific",
+      "search_query": "NVIDIA L40S Qwen3-27B inference throughput tensorrt llm"
+    },
+    {
+      "id": "N14",
+      "claim": "Hardware_A100_Evaluation: P_gpu_a100, M_a100, pwr_a100_load, thr_a100_{precision}",
+      "level": "L2",
+      "source": "search",
+      "supports": "hardware_specific",
+      "search_query": "A100 80GB Qwen3-27B inference throughput tensorrt llm"
+    },
+    {
+      "id": "N15",
+      "claim": "Multi-GPU_Scaling_Law: Thr_total(n_gpus) = Thr_single * Parallelism_Efficiency(n_gpus)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "scaling_analysis",
+      "search_query": ""
+    },
+    {
+      "id": "N16",
+      "claim": "Parallelism_Efficiency(n_gpus) = 1 - Communication_Overhead(n_gpus, Interconnect_Bandwidth)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "scaling_analysis",
+      "search_query": ""
+    },
+    {
+      "id": "N17",
+      "claim": "Interconnect_Bandwidth_3090 = PCIe_4.0_x16 (approx 32 GB/s bidirectional effective ~16 GB/s)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "hardware_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N18",
+      "claim": "Interconnect_Bandwidth_V100 = NVLink_3.0 (approx 300 GB/s)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "hardware_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N19",
+      "claim": "Interconnect_Bandwidth_M2U = Unified_Memory_Bus (High bandwidth, no inter-GPU comm overhead for single node)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "hardware_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N20",
+      "claim": "Interconnect_Bandwidth_L40S = PCIe_4.0_x16 or NVLink (depending on config, assume PCIe for workstation context unless specified)",
+      "level": "L4",
+      "source": "search",
+      "supports": "hardware_constraint",
+      "search_query": "L40S NVLink support workstation multi-gpu"
+    },
+    {
+      "id": "N21",
+      "claim": "Interconnect_Bandwidth_A100 = NVLink_3.0 (approx 600 GB/s)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "hardware_constraint",
+      "search_query": ""
+    },
+    {
+      "id": "N22",
+      "claim": "Optimization_Problem: Minimize c_pass subject to Memory_Constraint and Quality_Check, over variables {Hardware_Type, n_gpus, Q_precision, n_streams}",
+      "level": "L1",
+      "source": "knowledge",
+      "supports": "decision_framework",
+      "search_query": ""
+    },
+    {
+      "id": "N23",
+      "claim": "Feasibility_Filter_1: If Model_Weight_Size + KV_Cache_Size > Total_Memory_Available(Hardware, n_gpus), then Config is Infeasible",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "feasibility_check",
+      "search_query": ""
+    },
+    {
+      "id": "N24",
+      "claim": "Feasibility_Filter_2: If Quality_Score(Q_precision) < quality_threshold, then Precision is Rejected",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "quality_filter",
+      "search_query": ""
+    },
+    {
+      "id": "N25",
+      "claim": "Cost_Recalculation_for_Excluded_Configs: For infeasible configs, determine minimal relaxation (e.g., reduce ctx_len or increase n_gpus) and re-evaluate c_pass_delta",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "relaxation_analysis",
+      "search_query": ""
+    },
+    {
+      "id": "N26",
+      "claim": "Sensitivity_Analysis: Derivative of c_pass w.r.t. n_streams and duty_cycle to identify optimal operating point",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "optimization",
+      "search_query": ""
+    }
+  ]
+}
+```
