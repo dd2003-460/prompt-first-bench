@@ -148,7 +148,18 @@ def check2(obj: dict) -> dict:
 
 
 def main():
-    rounds = [int(a) for a in sys.argv[1:]] or [1, 2, 3, 4]
+    args = sys.argv[1:]
+    # 文件覆盖模式: --file <parsed.json> --tag <name>（v3 等新轮次复用本脚本，不改默认 v2 行为）
+    file_override = tag = None
+    if "--file" in args:
+        i = args.index("--file")
+        file_override = args[i + 1]
+        if "--tag" in args:
+            tag = args[args.index("--tag") + 1]
+        rounds = [tag] if tag else ["custom"]
+    else:
+        rounds = [int(a) for a in args] or [1, 2, 3, 4]
+    out_name = f"{tag}-gate-result.json" if file_override else "gate-results.json"
     out = {
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "script": "param-output-gate.py",
@@ -159,10 +170,13 @@ def main():
         "rounds": {},
     }
     for r in rounds:
-        path = HERE / f"p1-param-v2-round{r}-raw.parsed.json"
+        if file_override:
+            path = Path(file_override)
+        else:
+            path = HERE / f"p1-param-v2-round{r}-raw.parsed.json"
         obj = json.loads(path.read_text(encoding="utf-8"))
         c1, c2 = check1(obj), check2(obj)
-        out["rounds"][f"round{r}"] = {
+        out["rounds"][str(r) if file_override else f"round{r}"] = {
             "file": path.name,
             "check1": {"pass": c1["pass"], "undeclared": c1["undeclared"]},
             "check2": {"pass": c2["pass"], "node": c2["node"],
@@ -171,9 +185,9 @@ def main():
         print(f"round{r}: check1 {'PASS' if c1['pass'] else 'FAIL'} "
               f"({len(c1['undeclared'])} 未声明符号) | "
               f"check2 {'PASS' if c2['pass'] else 'FAIL'} (节点 {c2['node']})")
-    (HERE / "gate-results.json").write_text(
+    (HERE / out_name).write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"-> gate-results.json")
+    print(f"-> {out_name}")
 
 
 if __name__ == "__main__":

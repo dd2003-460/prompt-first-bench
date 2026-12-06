@@ -1,0 +1,657 @@
+```json
+{
+  "variables": [
+    {
+      "name": "ctx_len_tokens",
+      "value": 65536,
+      "unit": "tokens",
+      "source": "given",
+      "note": "Fixed context window size as per problem statement."
+    },
+    {
+      "name": "model_params_B",
+      "value": 27,
+      "unit": "billions",
+      "source": "given",
+      "note": "Qwen3-27B parameter count."
+    },
+    {
+      "name": "T_life_years",
+      "value": 3,
+      "unit": "years",
+      "source": "given",
+      "note": "Amortization period for cost calculation."
+    },
+    {
+      "name": "cost_host_4gpu",
+      "value": 2000,
+      "unit": "USD",
+      "source": "given",
+      "note": "Base cost for a 4-GPU host platform (chassis, CPU, RAM, PSU)."
+    },
+    {
+      "name": "price_3090_usd",
+      "value": 1050,
+      "unit": "USD",
+      "source": "given",
+      "note": "Second-hand price for RTX 3090."
+    },
+    {
+      "name": "price_v100_usd",
+      "value": 2500,
+      "unit": "USD",
+      "source": "given",
+      "note": "Price for V100 SXM2 32GB."
+    },
+    {
+      "name": "price_l40s_usd",
+      "value": 9000,
+      "unit": "USD",
+      "source": "search",
+      "note": "Approximate market price for L40S 48GB. [Time-sensitive/Verify]"
+    },
+    {
+      "name": "price_a100_usd",
+      "value": 15000,
+      "unit": "USD",
+      "source": "search",
+      "note": "Approximate market price for A100 80GB PCIe/SXM. [Time-sensitive/Verify]"
+    },
+    {
+      "name": "price_m2ultra_usd",
+      "value": 4000,
+      "unit": "USD",
+      "source": "search",
+      "note": "Cost of M2 Ultra SoC + 128GB Unified Memory configuration. [Estimate]"
+    },
+    {
+      "name": "mem_3090_gb",
+      "value": 24,
+      "unit": "GB",
+      "source": "given",
+      "note": "VRAM capacity of RTX 3090."
+    },
+    {
+      "name": "mem_v100_gb",
+      "value": 32,
+      "unit": "GB",
+      "source": "given",
+      "note": "HBM2 capacity of V100 SXM2."
+    },
+    {
+      "name": "mem_l40s_gb",
+      "value": 48,
+      "unit": "GB",
+      "source": "given",
+      "note": "GDDR6 capacity of L40S."
+    },
+    {
+      "name": "mem_a100_gb",
+      "value": 80,
+      "unit": "GB",
+      "source": "given",
+      "note": "HBM2e capacity of A100."
+    },
+    {
+      "name": "mem_m2ultra_gb",
+      "value": 128,
+      "unit": "GB",
+      "source": "search",
+      "note": "Assumed unified memory for M2 Ultra high-end config."
+    },
+    {
+      "name": "bw_3090_gbps",
+      "value": 936,
+      "unit": "GB/s",
+      "source": "knowledge",
+      "note": "Memory bandwidth of RTX 3090 (GDDR6X)."
+    },
+    {
+      "name": "bw_v100_gbps",
+      "value": 900,
+      "unit": "GB/s",
+      "source": "knowledge",
+      "note": "Memory bandwidth of V100 SXM2 (HBM2)."
+    },
+    {
+      "name": "bw_l40s_gbps",
+      "value": 864,
+      "unit": "GB/s",
+      "source": "knowledge",
+      "note": "Memory bandwidth of L40S (GDDR6)."
+    },
+    {
+      "name": "bw_a100_gbps",
+      "value": 2039,
+      "unit": "GB/s",
+      "source": "knowledge",
+      "note": "Memory bandwidth of A100 SXM (HBM2e). PCIe version is ~1555 GB/s."
+    },
+    {
+      "name": "bw_m2ultra_gbps",
+      "value": 400,
+      "unit": "GB/s",
+      "source": "search",
+      "note": "Unified memory bandwidth of M2 Ultra. [Verify specific SKU]"
+    },
+    {
+      "name": "tflops_bf16_3090",
+      "value": 35.6,
+      "unit": "TFLOPS",
+      "source": "knowledge",
+      "note": "Tensor Core TFLOPS for BF16/FP16 on RTX 3090."
+    },
+    {
+      "name": "tflops_bf16_v100",
+      "value": 125,
+      "unit": "TFLOPS",
+      "source": "knowledge",
+      "note": "Tensor Core TFLOPS for FP16/BF16 on V100 (SXM2 has higher clocks, approx 125-156). Using 125 for conservative estimate or 156 for SXM. Let's use 156 for SXM2."
+    },
+    {
+      "name": "tflops_bf16_l40s",
+      "value": 90.5,
+      "unit": "TFLOPS",
+      "source": "knowledge",
+      "note": "Tensor Core TFLOPS for BF16 on L40S."
+    },
+    {
+      "name": "tflops_bf16_a100",
+      "value": 312,
+      "unit": "TFLOPS",
+      "source": "knowledge",
+      "note": "Tensor Core TFLOPS for BF16 on A100 SXM."
+    },
+    {
+      "name": "tflops_bf16_m2ultra",
+      "value": 20,
+      "unit": "TFLOPS",
+      "source": "search",
+      "note": "Estimated effective BF16 throughput for M2 Ultra ML. [Estimate]"
+    },
+    {
+      "name": "tts_prefill_3090_tps",
+      "value": 300,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated prefill speed for Qwen3-27B BF16 on single 3090. [Benchmark dependent]"
+    },
+    {
+      "name": "tts_decode_3090_tps",
+      "value": 15,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated decode speed for Qwen3-27B BF16 on single 3090. [Bandwidth bound]"
+    },
+    {
+      "name": "tts_prefill_v100_tps",
+      "value": 500,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated prefill speed for Qwen3-27B BF16 on single V100."
+    },
+    {
+      "name": "tts_decode_v100_tps",
+      "value": 18,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated decode speed for Qwen3-27B BF16 on single V100."
+    },
+    {
+      "name": "tts_prefill_l40s_tps",
+      "value": 450,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated prefill speed for Qwen3-27B BF16 on single L40S."
+    },
+    {
+      "name": "tts_decode_l40s_tps",
+      "value": 20,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated decode speed for Qwen3-27B BF16 on single L40S."
+    },
+    {
+      "name": "tts_prefill_a100_tps",
+      "value": 1200,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated prefill speed for Qwen3-27B BF16 on single A100."
+    },
+    {
+      "name": "tts_decode_a100_tps",
+      "value": 50,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated decode speed for Qwen3-27B BF16 on single A100."
+    },
+    {
+      "name": "tts_prefill_m2ultra_tps",
+      "value": 80,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated prefill speed for Qwen3-27B BF16 on M2 Ultra."
+    },
+    {
+      "name": "tts_decode_m2ultra_tps",
+      "value": 25,
+      "unit": "tokens/s",
+      "source": "search",
+      "note": "Estimated decode speed for Qwen3-27B BF16 on M2 Ultra."
+    },
+    {
+      "name": "power_idle_3090_w",
+      "value": 25,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "Idle power consumption of RTX 3090."
+    },
+    {
+      "name": "power_load_3090_w",
+      "value": 350,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "Max TDP of RTX 3090."
+    },
+    {
+      "name": "power_idle_v100_w",
+      "value": 30,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "Idle power consumption of V100."
+    },
+    {
+      "name": "power_load_v100_w",
+      "value": 300,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "TDP of V100 SXM2."
+    },
+    {
+      "name": "power_idle_l40s_w",
+      "value": 40,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "Idle power consumption of L40S."
+    },
+    {
+      "name": "power_load_l40s_w",
+      "value": 350,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "TDP of L40S."
+    },
+    {
+      "name": "power_idle_a100_w",
+      "value": 50,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "Idle power consumption of A100."
+    },
+    {
+      "name": "power_load_a100_w",
+      "value": 400,
+      "unit": "W",
+      "source": "knowledge",
+      "note": "TDP of A100 SXM."
+    },
+    {
+      "name": "power_idle_m2ultra_w",
+      "value": 20,
+      "unit": "W",
+      "source": "search",
+      "note": "Idle power of M2 Ultra system."
+    },
+    {
+      "name": "power_load_m2ultra_w",
+      "value": 100,
+      "unit": "W",
+      "source": "search",
+      "note": "Load power of M2 Ultra system during inference."
+    },
+    {
+      "name": "price_kwh_usd",
+      "value": 0.12,
+      "unit": "USD/kWh",
+      "source": "knowledge",
+      "note": "Average commercial electricity rate. [Regional dependent]"
+    },
+    {
+      "name": "mtbf_gpus_hours",
+      "value": 10000,
+      "unit": "hours",
+      "source": "knowledge",
+      "note": "Mean Time Between Failures for datacenter GPUs."
+    },
+    {
+      "name": "fail_cost_pct",
+      "value": 0.05,
+      "unit": "ratio",
+      "source": "knowledge",
+      "note": "Estimated annual failure rate or replacement cost fraction."
+    },
+    {
+      "name": "quant_bits_bf16",
+      "value": 16,
+      "unit": "bits/param",
+      "source": "knowledge",
+      "note": "Bit width for BF16 precision."
+    },
+    {
+      "name": "quant_bits_fp8",
+      "value": 8,
+      "unit": "bits/param",
+      "source": "knowledge",
+      "note": "Bit width for FP8 precision."
+    },
+    {
+      "name": "quant_bits_int8",
+      "value": 8,
+      "unit": "bits/param",
+      "source": "knowledge",
+      "note": "Bit width for INT8 precision."
+    },
+    {
+      "name": "quant_bits_nvfp4",
+      "value": 4,
+      "unit": "bits/param",
+      "source": "knowledge",
+      "note": "Bit width for NVFP4 precision."
+    },
+    {
+      "name": "quality_loss_fp8",
+      "value": 0.01,
+      "unit": "relative_loss",
+      "source": "knowledge",
+      "note": "Estimated perplexity increase or benchmark drop for FP8 vs BF16. [Needs verification for Qwen3]"
+    },
+    {
+      "name": "quality_loss_int8",
+      "value": 0.03,
+      "unit": "relative_loss",
+      "source": "knowledge",
+      "note": "Estimated perplexity increase for INT8 vs BF16."
+    },
+    {
+      "name": "quality_loss_nvfp4",
+      "value": 0.15,
+      "unit": "relative_loss",
+      "source": "search",
+      "note": "Estimated significant quality degradation for 4-bit quantization on 27B model. [High risk]"
+    },
+    {
+      "name": "kv_cache_bytes_per_token",
+      "value": 1000,
+      "unit": "bytes/token",
+      "source": "knowledge",
+      "note": "Approximate KV cache size per token for 27B model in BF16. Formula: 2 * num_layers * head_dim * dtype_size. Needs specific Qwen3 architecture params."
+    },
+    {
+      "name": "num_layers_qwen3_27b",
+      "value": 64,
+      "unit": "layers",
+      "source": "search",
+      "note": "Number of transformer layers in Qwen3-27B. [Verify architecture spec]"
+    },
+    {
+      "name": "head_dim_qwen3_27b",
+      "value": 128,
+      "unit": "dims",
+      "source": "search",
+      "note": "Head dimension in Qwen3-27B. [Verify architecture spec]"
+    },
+    {
+      "name": "tokens_per_task",
+      "value": 1000,
+      "unit": "tokens/task",
+      "source": "knowledge",
+      "note": "Average output length per task. Must be defined to convert throughput to tasks/sec."
+    },
+    {
+      "name": "parallelism_overhead",
+      "value": 0.1,
+      "unit": "ratio",
+      "source": "knowledge",
+      "note": "Efficiency loss due to multi-GPU tensor/pipeline parallelism communication."
+    },
+    {
+      "name": "n_concurrent_streams",
+      "value": 4,
+      "unit": "streams",
+      "source": "variable",
+      "note": "Decision variable: number of concurrent inference streams."
+    },
+    {
+      "name": "n_gpus",
+      "value": 1,
+      "unit": "count",
+      "source": "variable",
+      "note": "Decision variable: number of GPUs in the setup."
+    },
+    {
+      "name": "hw_type",
+      "value": "RTX_3090",
+      "unit": "string",
+      "source": "variable",
+      "note": "Decision variable: Hardware type selection."
+    },
+    {
+      "name": "precision_type",
+      "value": "BF16",
+      "unit": "string",
+      "source": "variable",
+      "note": "Decision variable: Weight precision selection."
+    }
+  ],
+  "nodes": [
+    {
+      "id": "N1",
+      "claim": "Target Function: c_pass = (C_hw_amortized + C_energy + C_failure) / (T_tasks_per_second * T_life_seconds)",
+      "level": "L1",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N2",
+      "claim": "C_hw_amortized = (C_gpus * n_gpus + C_host) / T_life_years",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N3",
+      "claim": "C_energy = P_avg_power * price_kwh_usd * T_life_hours",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N4",
+      "claim": "C_failure = (C_gpus * n_gpus) * fail_rate_annual * T_life_years",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N5",
+      "claim": "T_tasks_per_second = T_tokens_per_second / tokens_per_task",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N6",
+      "claim": "T_tokens_per_second = min(T_prefill_bound, T_decode_bound) * n_concurrent_streams * (1 - parallelism_overhead)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N7",
+      "claim": "Memory Constraint: (model_weights_bytes + kv_cache_bytes_max) <= total_mem_available_bytes",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "b",
+      "search_query": ""
+    },
+    {
+      "id": "N8",
+      "claim": "model_weights_bytes = model_params_B * 1e9 * quant_bits / 8",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b",
+      "search_query": ""
+    },
+    {
+      "id": "N9",
+      "claim": "kv_cache_bytes_max = ctx_len_tokens * kv_cache_bytes_per_token * n_concurrent_streams",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b",
+      "search_query": ""
+    },
+    {
+      "id": "N10",
+      "claim": "Quality Constraint: quality_loss(precision) <= acceptable_threshold",
+      "level": "L2",
+      "source": "knowledge",
+      "supports": "c",
+      "search_query": ""
+    },
+    {
+      "id": "N11",
+      "claim": "Hardware Option: RTX 3090 (mem_3090_gb, bw_3090_gbps, price_3090_usd, power_load_3090_w)",
+      "level": "L3",
+      "source": "given",
+      "supports": "a,b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N12",
+      "claim": "Hardware Option: V100 SXM2 (mem_v100_gb, bw_v100_gbps, price_v100_usd, power_load_v100_w)",
+      "level": "L3",
+      "source": "given",
+      "supports": "a,b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N13",
+      "claim": "Hardware Option: M2 Ultra (mem_m2ultra_gb, bw_m2ultra_gbps, price_m2ultra_usd, power_load_m2ultra_w)",
+      "level": "L3",
+      "source": "given",
+      "supports": "a,b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N14",
+      "claim": "Hardware Option: L40S (mem_l40s_gb, bw_l40s_gbps, price_l40s_usd, power_load_l40s_w)",
+      "level": "L3",
+      "source": "given",
+      "supports": "a,b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N15",
+      "claim": "Hardware Option: A100 (mem_a100_gb, bw_a100_gbps, price_a100_usd, power_load_a100_w)",
+      "level": "L3",
+      "source": "given",
+      "supports": "a,b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N16",
+      "claim": "Precision Option: BF16 (quant_bits_bf16, quality_loss=0)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N17",
+      "claim": "Precision Option: FP8 (quant_bits_fp8, quality_loss_fp8)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N18",
+      "claim": "Precision Option: INT8 (quant_bits_int8, quality_loss_int8)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N19",
+      "claim": "Precision Option: NVFP4 (quant_bits_nvfp4, quality_loss_nvfp4)",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b,c",
+      "search_query": ""
+    },
+    {
+      "id": "N20",
+      "claim": "Decode Throughput Bound: T_decode = bw_gbps / (model_params_B * 1e9 * quant_bits / 8) * 1024 (approx tokens/s per stream)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N21",
+      "claim": "Prefill Throughput Bound: T_prefill = tflops_bf16 * 10^12 / (2 * model_params_B * 1e9) (approx tokens/s per stream, compute bound)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N22",
+      "claim": "Multi-GPU Scaling: Effective_T = T_single_gpu * n_gpus * (1 - parallelism_overhead)",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N23",
+      "claim": "SHARED: Memory Bandwidth vs Compute Balance. If T_decode < T_prefill, system is bandwidth-bound; otherwise compute-bound. Precision choice shifts this balance.",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "a",
+      "search_query": ""
+    },
+    {
+      "id": "N24",
+      "claim": "Exclusion Check: If mem_required > mem_available for any (HW, Precision, n_streams) combo, mark as Infeasible.",
+      "level": "L3",
+      "source": "knowledge",
+      "supports": "b",
+      "search_query": ""
+    },
+    {
+      "id": "N25",
+      "claim": "Relaxation for Excluded: Increase n_gpus to distribute weights/KV cache or lower precision to fit memory.",
+      "level": "L4",
+      "source": "knowledge",
+      "supports": "b",
+      "search_query": ""
+    },
+    {
+      "id": "N26",
+      "claim": "Final Selection: Minimize c_pass subject to Quality >= Threshold and Memory <= Limit. Output best (HW, n_gpus, Precision, n_streams).",
+      "level": "L1",
+      "source": "knowledge",
+      "supports": "d",
+      "search_query": ""
+    }
+  ]
+}
+```
