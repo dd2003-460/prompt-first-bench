@@ -89,6 +89,7 @@ S5 目标函数闭环
 | 目录发现新候选（B2/B3） | B2 | 补候选+过 schema | 来源+时间 |
 | 题面 5 卡对齐发现现有变量表值错（B5） | 变量表 | 改 parsed.json 对应值（标修正来源）→ C 复算 | 旧值/新值/来源 |
 | winner 翻转（C2） | 不重拆，先归因 | 定位翻转变量→若值错回 B5，若公式错回 A2 | 归因报告 |
+| **arena 判公式漏 KV（12-06 触发）** | **A 轨重拆** | **改 L0: thr_decode=n×bw×η/(w+n_streams×KV), KV=ctx×kv_bytes_tok → gold 重生成受影响节 → C 轨公式同步复算** | **arena 回执 b5b04c561 + 独立复算 1+KV/w=3.37** |
 
 ## 6. 量化定义
 
@@ -129,6 +130,8 @@ S5 目标函数闭环
 - [待核验] AMD MI300X 对 vLLM 27B 的实际吞吐（目录只收规格，吞吐在 C 轨才用）
 - [进行中] A1 arena 公式核验回执（T-S5-FORMULA-XCHECK sub 在跑）
 - [待核验] tok_per_task（gold T2 口径遗留，任务画像未定，影响 C 轨绝对值不影响排序）
+- [待核验·arena 触发 12-06] KV 值口径: arena 32GB/流(0.5MB/tok×65536) vs T0 reference/calc.py 24.7GB/流(46层/16KV头)，差 1.3×，需定 kv_bytes_tok 权威口径
+- [必改·arena 触发 12-06] S5 分母 thr_decode 漏 KV cache 读取（3.37× 吞吐高估，winner 不翻但精度相对优势扭曲 2.1× 偏 nvfp4）→ 触发 A 轨回退
 
 ## ROI 排序（性价比责任）
 
