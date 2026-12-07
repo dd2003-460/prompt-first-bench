@@ -36,6 +36,27 @@ REPOS = [
 ]
 
 
+def file_sha256_or_missing(path: Path) -> str:
+    """指纹用文件 sha256；文件不存在记 missing（不崩）。"""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except Exception:
+        return "missing"
+
+
+def gap_registry_open_count() -> str:
+    """缺口台账当前 open 数（status ∈ open/partially_resolved/frontier）。"""
+    f = WS / "pfb/modules/G-think-mechanism/rsi-pilot/gap-registry.yaml"
+    try:
+        import yaml
+        data = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        n = sum(1 for g in (data.get("gaps") or [])
+                if g.get("status") in ("open", "partially_resolved", "frontier"))
+        return str(n)
+    except Exception:
+        return "unknown"
+
+
 def board_fingerprint():
     parts = []
     active = WS / "projects/ACTIVE.md"
@@ -50,6 +71,11 @@ def board_fingerprint():
             parts.append(f"{name}:{head}")
         except Exception:
             parts.append(f"{name}:unknown")
+    # 闭环接线（2026-12-07）：缺口台账 + 记忆 lineage 进指纹，台账/lineage 变化也能事件驱动唤醒
+    parts.append("gap-registry:" + file_sha256_or_missing(
+        WS / "pfb/modules/G-think-mechanism/rsi-pilot/gap-registry.yaml"))
+    parts.append("lineage:" + file_sha256_or_missing(
+        WS / "pfb/tasks/closed-loop-agent/registry/lineage.jsonl"))
     return "|".join(parts)
 
 
@@ -171,6 +197,7 @@ def main():
         f"## 盘面：ACTIVE.md（执行者维护的全局面板）\n{active}\n\n"
         f"## 执行者最近 24h 动作（commit 记录，事实非自述）\n{commits}\n\n"
         f"## 执行者自停事件流（每次 agent 停下的工作结果，事件驱动唤醒源）\n{evblock}\n\n"
+        f"附：缺口台账（rsi-pilot/gap-registry.yaml）当前 open 数={gap_registry_open_count()}\n\n"
         f"## 你上一轮的判断（保持连续性；盘面未变的判断不重复）\n{prev}\n\n"
         f"按章程的输出契约输出本轮监督判断（四段，≤60 行）。"
     )
