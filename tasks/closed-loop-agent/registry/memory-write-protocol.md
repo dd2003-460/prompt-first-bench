@@ -2,14 +2,11 @@
 
 # origin: ai · 2026-12-07 · closed-loop-agent 阶段 02-design
 
-## 1. 长期记忆边界
+## 1. 长期记忆边界（D 12-07 定义：记忆 = 过程 note，放在对应项目）
 
-可被本协议裁决的"长期记忆"写入目标 = 以下两处（边界暂定，**[D 可裁]**——D 可随时收窄/扩大）：
+可被本协议裁决的"长期记忆"写入目标 = **对应项目的 memory/ 目录**（过程 note 落所属项目，如 `projects/<项目>/memory/`、`pfb/modules/*/` 的项目 memory 区）。全局 `~/.hermes/memories/MEMORY.md` 仅作薄指针层（指向项目内 note），不作为过程记忆主体。
 
-1. pfb 仓 `memory/` 目录（`/Users/a1-6/Desktop/workspace/pfb/memory/`）
-2. 全局 `~/.hermes/memories/MEMORY.md`
-
-边界外（如 `loop-events.md`、`runs/` 留痕、`state.json`）不属于"长期记忆"，不走本裁决。
+边界外（如 `loop-events.md`、`runs/` 留痕、`state.json`、各项目 `tasks/` 临时状态）不属于"长期记忆"，不走本裁决。
 
 ## 2. 裁决输入 / 输出格式
 
