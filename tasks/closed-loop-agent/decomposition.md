@@ -61,8 +61,11 @@ closed-loop-agent-system
 | A2 | 台账单文件 vs 分片的规模阈值 | [待核验] 按 A2 统计结果定 |
 | B1 | "长期记忆"的边界=pfb 哪些文件算长期记忆（memory/ vs 项目 tasks/ vs 全局 MEMORY.md） | 需 D 裁或 Lead 按现有目录约定定 [待核验] |
 | B3 | CPB lineage 的"暴露"事件在本地系统对应什么（=写入后哪轮 run 的 prompt 里出现了该记忆） | [待核验] 读 CPB arXiv:2609.30813 原文核定义 |
-| C2 | arena 计划（TASK-PLAN-CLOSEDLOOP, 12-07 13:10 派发）是否已交付 | plan/ 目录空=未交付, 需重查 arena 会话或重派 |
+| C2 | arena 计划（TASK-PLAN-CLOSEDLOOP, 12-07 13:10 派发）是否已交付 | 已处置：不等 arena，Lead 自写任务卡（3bb04f1f7）直接派 cc ralph，3 阶段全过（12-07 收口） |
 | D | 军师输入加 registry 指纹的改动量 | 小（wake 脚本加 1 个文件到指纹+prompt）, 可逆 |
+| D | 事件流主驱动仍断：advisor_tap 未挂 pre_verify 链，军师只靠 cron（5min/30min）醒来，非设计中的事件驱动 | 残留（12-07 诊断, 修=pre_verify 链加 advisor_tap 一行, 可逆）；cron 兜底在跑, 不阻塞 |
+| B1 | 记忆写入边界=pfb memory/ + ~/.hermes/memories/MEMORY.md 暂定 | 待 D 裁（protocol.md 已标 [D 可裁]） |
+| B2 | adjudicate.py 异族模型复核（防同族 leniency drift） | 显式降级：本地仅 Qwen 一族端点, register 维持手动确认, 异族解锁后放自动回写（军师 12-07 停级建议） |
 
 ## 地基事实（12-07 已核）
 
