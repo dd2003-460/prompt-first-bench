@@ -9,3 +9,4 @@
 | ../research/scoring-v2.md / scoring-v3-gatefixed.md / scoring-v4-m2m5fixed.md / scoring-v4-m7.md | 各版本口径与全量表 |
 | ../reports/scoring-v3-gatefixed.md / scoring-v4-m7.md / scoring.md | 报告侧副本（同名文件双注册） |
 | ../scripts/score.py / score_arena_v33.py / score_m7.py / score_single.py | 判分脚本 |
+| ../research/M7-design.md / ../reports/M7-design.md | M7 维度设计（双注册） |
