@@ -78,7 +78,7 @@ def main():
                     errors.append(f"显存理由与目录矛盾: {r['card']}/{q} 需 {need:.2f} <= {c['vram_gb']}")
             if "速度不足" in reason:
                 bps = BPS[q]
-                tok_s_1 = c["vram_bw_tbps"] * 1e12 / (P["params_b"] * bps + (P["tok_new"] + P["tok_out"]) * kvb[q])
+                tok_s_1 = c["vram_bw_tbps"] * 1e12 / (P["params_b"] * bps + P["tok_hit"] * kvb[q] + (P["tok_new"] + P["tok_out"]) * kvb[q])
                 if tok_s_1 >= P["min_tok_s"]:
                     errors.append(f"速度理由与目录矛盾: {r['card']}/{q} 单流 {tok_s_1:.1f} >= {P['min_tok_s']}")
             continue
@@ -100,12 +100,12 @@ def main():
         bw_bytes = c["vram_bw_tbps"] * 1e12
         w_bytes = P["params_b"] * bps
         kv_s_bytes = (P["tok_new"] + P["tok_out"]) * kvb[q]
-        n_speed = int(bw_bytes // (w_bytes + P["min_tok_s"] * kv_s_bytes))
+        n_speed = int(max(0, (bw_bytes // P["min_tok_s"] - w_bytes - P["tok_hit"] * kvb[q]) // kv_s_bytes))
         n_vram = int((c["vram_gb"] * 1e9 - w_bytes - P["tok_hit"] * kvb[q] - P["workspace_gb"] * 1e9) // kv_s_bytes)
         n_max = max(0, min(n_speed, n_vram))
         if n_max != r["n_max"]:
             errors.append(f"n_max 复算不符 {r['card']}/{q}: {n_max} vs {r['n_max']}")
-        tok_s = bw_bytes / (w_bytes + n_max * kv_s_bytes)
+        tok_s = bw_bytes / (w_bytes + P["tok_hit"] * kvb[q] + n_max * kv_s_bytes)
         if abs(tok_s - r["tok_s_single"]) / tok_s > 0.01:
             errors.append(f"tok_s 复算不符 {r['card']}/{q}: {tok_s} vs {r['tok_s_single']}")
         vram_need_gb = (w_bytes + P["tok_hit"] * kvb[q] + n_max * kv_s_bytes + P["workspace_gb"] * 1e9) / 1e9
@@ -114,7 +114,7 @@ def main():
         if abs(vram_need_gb - r["vram_need_gb"]) > 0.01:
             errors.append(f"vram_need 复算不符 {r['card']}/{q}: {vram_need_gb:.2f} vs {r['vram_need_gb']}")
         # prefill (Linear + Attention)
-        flops = 2 * P["params_b"] * P["tok_new"] + 4 * P["n_layers"] * P["head_dim"] * P["tok_new"] * (P["tok_hit"] + P["tok_new"] / 2)
+        flops = 2 * P["params_b"] * P["tok_new"] + 4 * P["n_layers"] * P["n_heads"] * P["head_dim"] * P["tok_new"] * (P["tok_hit"] + P["tok_new"] / 2)
         if abs(flops - cand["meta"]["prefill_flops"]) > 1e-6:
             errors.append(f"prefill_flops meta 不符: {flops} vs {cand['meta']['prefill_flops']}")
         t_prefill = flops / (r["tops_used"] * 1e12)

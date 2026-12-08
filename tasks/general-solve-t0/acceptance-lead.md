@@ -26,6 +26,13 @@ judge-structure 的 0.9 线在"禁读 gold"约束下**只能走 supergold 加分
 
 ## 遗留（不阻塞验收）
 
-1. **外部独立审核未做**：D 要求"到我、Gemini、arena 独立审核都找不出 general 问题再结束"——本验收是 Lead 单源核验，Gemini/arena 对 v4 交付物的独立审核待补
-2. N-20x 节点语义正确性：Lead 抽查通过（真分解非凑数），但属同源核验
-3. cc-state.json 被 .gitignore 排除（从未入库），如需入库要 -f
+1. ~~外部独立审核未做~~ → **已完成一轮**：Gemini Q3 独立审计（consult.md 回执）指出 8 条，Lead 逐条独立核验：4 条真问题（#1/#2 文档层 + #3/#4/#5 代码层）已修（v5 commit），2 条对代码不成立（#6 负值保护代码里有），2 条轻量（#7 已并、#8 已标注）。**剩 arena 独立审计未做**（D 要求"我、Gemini、arena 独立审核都找不出 general 问题"——Gemini 已出 v5 修订，需再审一轮 v5 + arena 补位）。
+2. N-20x 节点语义正确性：Lead 抽查通过（真分解非凑数），但属同源核验。
+3. cc-state.json 被 .gitignore 排除（从未入库），如需入库要 -f。
+
+## v5 修订记录（Gemini Q3 审计驱动, 2026-12-09）
+
+- 4 修：①attention 补 n_heads=32（低估 32×，但 prefill 只占 t_attempt 0.7%）②decode 每步读共享前缀 KV（bytes_per_step=W+P+n·KV_s，tok_s 49.1→46.1）③n_speed 正确代数反解（v2 变形对小带宽卡偏松）④N-208 量纲错改激活字节推导
+- 数值：top5 组合不变（B200-INT8 6.205e-5 top1），绝对值 +6~7%
+- verify.py 全链 PASS（48/48 + 12 可行行独立复算一致 + tree/run-formulas 34 节点一致）
+- 敏感性重跑：top3 对电价/折旧稳健；workspace=5GB 时 top3 变（已如实标注）
