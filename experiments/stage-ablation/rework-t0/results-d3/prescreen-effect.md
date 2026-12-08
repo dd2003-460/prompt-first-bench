@@ -97,7 +97,7 @@ winner 未系统性向 oracle 靠拢：q4 的 0.635¢ 数值贴近 0.627¢ 但 w
 - [x] B 臂 prompt 与 prompt-retrieval-V0.txt diff 为空（脚本直接引用原件，md5 一致，git diff 0 行）
 - [x] A 臂数字直接引自 results-d1/（§4 表标注引用路径，零新调用）
 - [x] V100 候选树判定贴了原文上下文（§3 表 + §3 模型回应原文）
-- [x] commit hash：见下方（commit 后回填）
+- [x] commit hash：`7f1ca57ee`（pathspec commit，仅 results-d3/）
 
 ## 7. FAILED 清单
 
