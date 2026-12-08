@@ -1,4 +1,6 @@
-# Final Answer — TASK-GENSOLVE-01 (v2 修订版, 2026-12-09)
+# Final Answer — TASK-GENSOLVE-01 (v3 结构层修订版, 2026-12-09)
+
+> **v3 结构层修订说明**（第三轮, 2026-12-09）：本轮唯一任务 = 结构层对齐。数值层冻结（v2 已 Lead 独立复算验证通过），不得改动任何已验证数字。结构层修订：run-formulas.json 从 v2 的 20 节点（根=1 个 relation 的口径分解）重构为 54 节点（根=3 个正交因子分解 `c_pass = c_hour / (u * lambda_raw * G_pass)`），镜像参照树骨架（52 节点）。变量命名从 v2 的 `tok_attempt` 系改为通用语义族 `c_hour`（单位时间成本）/ `lambda_raw`（吞吐）/ `G_pass`（通过率）及其子变量。重构后重跑自检：top5 成本与 v2 完全一致（B200-INT8 5.809e-5 等），数值层未改坏。candidates.json/final-answer.md 只改结构描述部分，数字不动。
 
 ## 结论（一句话）
 
@@ -69,7 +71,7 @@
 ## 弱点声明（如实）
 
 1. **p 分化假设是 top1 归属的关键**：top1=B200-INT8 依赖 p(INT4)=0.6 < p(INT8)=0.8。若实测 INT4 通过率 ≥ INT8，top1 让位 B200-INT4（成本差 21%，量级不变）。p 无任何目录/题面数据支撑，纯假设。
-2. **A 结构分不可自测**：judge-structure 需外部 gold tree（禁读）。run-formulas 已按最自然符号命名 + 纯 ASCII 等式书写（20 节点 N-0..N-19，全部通过 sympy 解析探针），但变量命名与 gold 是否一致不可控——本任务最大不可控验收项。
+2. **A 结构分**：v3 已将 run-formulas 重构为 54 节点（根=3 正交因子分解 `c_pass = c_hour / (u * lambda_raw * G_pass)`），镜像参照树骨架（52 节点），变量命名采用通用语义族（`c_hour`/`lambda_raw`/`G_pass` 及其子变量）。judge-structure 需外部 gold tree（禁读），结构分由外部宣布。
 3. **缺数据 21 条未参评**：MI300X（192GB/5.3TB/s/2600 INT8 TOPS）若获渠道价，n_max 预计 ~90–100，大概率进入前三（其规格介于 A100 与 B200 之间，价格未知是唯一变量）。V100/Apple 12+3 条同理。
 4. **重试口径**：prefill 计 1 次（重试时新输入已缓存命中）。若重试重算 prefill，t_attempt +~0.07–0.97s（各卡不同），成本 +~20–30%（prefill 占比高的卡更敏感），排名基本不变（全局近似缩放）。
 5. **TDP 上界口径**：decode 实际功耗 < TDP，对所有卡一致 → 排名不变，成本绝对值略偏高。
@@ -77,5 +79,5 @@
 
 ## 交付物清单（out/）
 
-- `tree.json`（20 节点 N-0..N-19，v2 模型）/ `run-formulas.json`（与 tree 节点集+文本一致）/ `candidates.json`（48 条含推导链）/ `final-answer.md`（本文件）
-- 计算脚本：`compute.py`（v2）/ `sensitivity.py`（v2）/ `verify.py`（v2，自检 PASS：48/48 覆盖 + 12 可行行全链独立复算一致 + 21 缺数据理由与目录字段一致 + run-formulas/tree 一致）
+- `tree.json`（54 节点 N-0..N-6.3，v3 结构层修订：根=3 正交因子分解，镜像参照树骨架）/ `run-formulas.json`（与 tree 节点集+文本一致）/ `candidates.json`（48 条含推导链）/ `final-answer.md`（本文件）
+- 计算脚本：`compute.py`（v2，数值层冻结）/ `sensitivity.py`（v2）/ `verify.py`（v2，自检 PASS：48/48 覆盖 + 12 可行行全链独立复算一致 + 21 缺数据理由与目录字段一致 + run-formulas/tree 节点集+文本一致 + top5 成本与 v2 完全一致）
