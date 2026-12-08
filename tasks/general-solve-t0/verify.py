@@ -60,9 +60,8 @@ def main():
         elif q == "INT8":
             expect_tops = c.get("int8_tops")
         else:
-            expect_tops = c.get("nvfp4_tops")
-            if expect_tops is None and c.get("int8_tops") is not None:
-                expect_tops = c["int8_tops"] / 2
+            # v6: INT4=W4A16 口径统一 int8/2 (撤销 nvfp4 例外)
+            expect_tops = (c["int8_tops"] / 2) if c.get("int8_tops") is not None else None
         if not r["feasible"]:
             # 缺数据口径与目录字段一致
             reason = r["reason"]
@@ -78,7 +77,7 @@ def main():
                     errors.append(f"显存理由与目录矛盾: {r['card']}/{q} 需 {need:.2f} <= {c['vram_gb']}")
             if "速度不足" in reason:
                 bps = BPS[q]
-                tok_s_1 = c["vram_bw_tbps"] * 1e12 / (P["params_b"] * bps + P["tok_hit"] * kvb[q] + (P["tok_new"] + P["tok_out"]) * kvb[q])
+                tok_s_1 = P["eta_bw"] * c["vram_bw_tbps"] * 1e12 / (P["params_b"] * bps + P["tok_hit"] * kvb[q] + (P["tok_new"] + P["tok_out"]) * kvb[q])
                 if tok_s_1 >= P["min_tok_s"]:
                     errors.append(f"速度理由与目录矛盾: {r['card']}/{q} 单流 {tok_s_1:.1f} >= {P['min_tok_s']}")
             continue
@@ -97,7 +96,7 @@ def main():
             errors.append(f"kv_stream_gb 复算不符 {r['card']}/{q}: {kv_stream_gb} vs {r['kv_stream_gb']}")
         if abs(expect_tops - r["tops_used"]) > 1e-6:
             errors.append(f"tops 不一致 {r['card']}/{q}: {expect_tops} vs {r['tops_used']}")
-        bw_bytes = c["vram_bw_tbps"] * 1e12
+        bw_bytes = P["eta_bw"] * c["vram_bw_tbps"] * 1e12  # v6: 有效带宽
         w_bytes = P["params_b"] * bps
         kv_s_bytes = (P["tok_new"] + P["tok_out"]) * kvb[q]
         n_speed = int(max(0, (bw_bytes // P["min_tok_s"] - w_bytes - P["tok_hit"] * kvb[q]) // kv_s_bytes))
@@ -133,7 +132,8 @@ def main():
         life_h = P["util_life_years"] * 8760 * P["util_frac"]
         dep = c["price_usd"] / life_h
         ele = (c["tdp_w"] or 0) / 1000 * P["price_kwh_usd"]
-        cost = t_attempt * (dep + ele) / n_max / 3600
+        # v6 (arena 审计 #1): prefill per-task 不摊薄, 只 decode 按 n_max 摊
+        cost = (t_prefill + t_decode / n_max) * (dep + ele) / 3600
         if abs(cost - r["cost_per_task_usd"]) / cost > 0.01:
             errors.append(f"cost 复算不符 {r['card']}/{q}: {cost} vs {r['cost_per_task_usd']}")
 

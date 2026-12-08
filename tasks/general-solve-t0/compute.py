@@ -40,6 +40,9 @@ PARAMS = {
     "util_life_years": 3,             # 折旧年限 (R11: 3 年, 敏感性 5 年)
     "util_frac": 1.0,                 # 24/7 利用率
     "min_tok_s": 20.0,                # 硬约束 (题面)
+    # v6 (arena 审计 #2): 带宽效率系数 (100% 峰值 HBM 不可达; 读写混合+控制器开销,
+    # 工程口径 0.85-0.9; 敏感性 0.85/0.95)
+    "eta_bw": 0.9,
     # R9: p 按精度档分化 (差异化假设, 标注为假设; 敏感性: 全档同 p / p 翻转阈值)
     # 取值依据: FP16 无损 -> 0.8 (题面基准); INT8 轻度量化 -> 0.8; INT4 重度量化 -> 0.6 (假设, 非数据)
     "pass_rate": {"FP16": 0.8, "INT8": 0.8, "INT4": 0.6},
@@ -74,7 +77,9 @@ def load_cards():
 def tops_for(card, quant):
     """该卡该档的算力 TOPS (目录字段); 无字段返回 None.
     R8: INT4 档按 W4A16 口径走 FP16 算力 (int8_tops/2), 不要求 nvfp4_tops.
-    例外: B200 有原生 nvfp4_tops 字段, 采用 (目录字段优先)."""
+    v6 (arena 审计 #3): 撤销 B200 nvfp4_tops 例外 —— 题面 INT4=W4A16 (激活 16bit),
+    NVFP4 张量核要求 FP4 激活, W4A16 反量化后只能走 FP16 速率;
+    原例外恰好给最优候选 B200 INT4 的 prefill 开了 4x 口子."""
     if quant == "FP16":
         # 目录无 fp16 字段; int8:fp16 = 2:1 (Ampere 起公开规格关系) -> fp16 = int8/2
         i8 = card.get("int8_tops")
@@ -82,16 +87,13 @@ def tops_for(card, quant):
     if quant == "INT8":
         return card.get("int8_tops")
     if quant == "INT4":
-        nv = card.get("nvfp4_tops")
-        if nv is not None:
-            return nv
         i8 = card.get("int8_tops")
         return (i8 / 2.0) if i8 is not None else None
     raise ValueError(quant)
 
 def tops_basis(quant):
     return {"FP16": "int8_tops/2", "INT8": "int8_tops",
-            "INT4": "nvfp4_tops(有值卡) 否则 int8_tops/2 (W4A16 口径)"}[quant]
+            "INT4": "int8_tops/2 (W4A16 口径, v6 撤销 nvfp4 例外)"}[quant]
 
 def evaluate(card, quant, P=PARAMS):
     """返回 (feasible, info). info 含推导链数字."""
@@ -120,6 +122,8 @@ def evaluate(card, quant, P=PARAMS):
     p = P["pass_rate"][quant]                        # R9
 
     bw_bytes = bw * 1e12
+    # v6 (arena 审计 #2): 有效带宽 = eta_bw × 峰值 (100% 峰值 HBM 不可达, 读写混合+控制器开销)
+    bw_eff = P["eta_bw"] * bw_bytes
     w_bytes = P["params_b"] * bps
     kv_stream_bytes = (P["tok_new"] + P["tok_out"]) * kvb
     # v5 (Q3 审计 #4): 共享前缀 KV 每 decode 步从显存读 1 次 (n 条流共享同一前缀,
@@ -131,13 +135,13 @@ def evaluate(card, quant, P=PARAMS):
     # v5 (Q3 审计 #5): 速度约束 BW/(W+P+n*KV)>=min_tok_s 的正确代数反解
     # n_speed = floor((BW/min_tok_s - W - P)/KV_s) (v2 的 BW/(W+m*KV) 是错误变形,
     # 对小带宽卡方向偏松: 会放行违反 min_tok_s 约束的并发)
-    n_speed = int(max(0, (bw_bytes // P["min_tok_s"] - w_bytes - kv_prefix_bytes) // kv_stream_bytes))
+    n_speed = int(max(0, (bw_eff // P["min_tok_s"] - w_bytes - kv_prefix_bytes) // kv_stream_bytes))
     n_vram = int((vram * 1e9 - w_bytes - P["tok_hit"] * kvb - P["workspace_gb"] * 1e9)
                  // kv_stream_bytes)
     n_max = max(0, min(n_speed, n_vram))
     if n_max < 1:
         # 区分: 速度不满足 (物理不可行) vs 仅显存不满足 (n=1 速度够但显存不够)
-        tok_s_1 = bw_bytes / (w_bytes + kv_prefix_bytes + kv_stream_bytes)  # v5: 含前缀
+        tok_s_1 = bw_eff / (w_bytes + kv_prefix_bytes + kv_stream_bytes)  # v6: 有效带宽+含前缀
         if tok_s_1 >= P["min_tok_s"]:
             need = (w_bytes + P["tok_hit"] * kvb + kv_stream_bytes + P["workspace_gb"] * 1e9) / 1e9
             return False, {"status": "不可行",
@@ -149,7 +153,7 @@ def evaluate(card, quant, P=PARAMS):
                        "reason": f"速度不足: 单流 {tok_s_1:.1f} tok/s < {P['min_tok_s']} tok/s (memory-bound 上界)",
                        "tok_s_single": round(tok_s_1, 2), "n_speed": n_speed, "n_vram": n_vram}
 
-    tok_s = bw_bytes / (w_bytes + kv_prefix_bytes + n_max * kv_stream_bytes)  # v5: 每步读全前缀
+    tok_s = bw_eff / (w_bytes + kv_prefix_bytes + n_max * kv_stream_bytes)  # v6: 有效带宽+每步读全前缀
     vram_need_gb = (w_bytes + P["tok_hit"] * kvb + n_max * kv_stream_bytes
                     + P["workspace_gb"] * 1e9) / 1e9
 
@@ -163,7 +167,13 @@ def evaluate(card, quant, P=PARAMS):
     life_h = P["util_life_years"] * 8760 * P["util_frac"]
     dep_per_h = price / life_h
     e_per_h = (tdp if tdp is not None else 0.0) / 1000.0 * P["price_kwh_usd"]
-    cost_task = t_attempt * (dep_per_h + e_per_h) / n_max / 3600.0
+    # v6 (arena 审计 #1): prefill 是 per-task 的 (每条流有自己的 5760 新 token,
+    # 共享前缀 57600 已缓存只算 1 次) -> prefill 不按 n_max 摊薄;
+    # 只有 batched decode 按 n_max 摊薄. 原式 (t_prefill+t_decode)/n_max 把
+    # "只发生 1 次的 prefill" 错摊给 n_max 个任务, 低估 ~1.8-1.9x.
+    # 正确: 每任务 GPU 时间 = t_prefill + t_decode/n_max.
+    R_per_h = dep_per_h + e_per_h
+    cost_task = (t_prefill_s + t_decode_s / n_max) * R_per_h / 3600.0
     return True, {
         "feasible": True, "status": "可行", "n_max": n_max,
         "tok_s_single": round(tok_s, 2),
