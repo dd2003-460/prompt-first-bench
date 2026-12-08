@@ -56,8 +56,44 @@ def norm_hw(s):
     return None
 
 
+# D2a 修复（2026-12-09）：winner 锚定模型显式声明最终选择的行，而非结论区"最后提及"。
+# 背景：ret-q4 round-5 声明行（"### Winner：A100…"）之后还有附录区（次优选择表/
+# 敏感性自检），旧规则取尾部最后提及 → 抽到 MI300 + 次优表 L40S 行的 1.007¢。
+DECL_LINE = re.compile(r"(winner\s*[:：=]|最终选择\s*[:：=]|最优硬件|推荐|首选|最划算)", re.I)
+DECL_NEG = re.compile(r"不推荐|排除|弃用|不建议")
+_TABLE_ROW = re.compile(r"^\s*\|")
+_MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
+
+
+def _hw_first(line):
+    """行内第一个出现的硬件（左起最靠前的命中；同起点取更长名字）。"""
+    low = line.lower()
+    best = None
+    for h in HW:
+        m = re.search(re.escape(h.lower()), low)
+        if m and (best is None or (m.start(), -len(h)) < (best[0], best[1])):
+            best = (m.start(), -len(h), h)
+    return best[2] if best else None
+
+
+def _decl_lines(text):
+    """自底向上的强声明行（含硬件名的 winner/最终选择/最优硬件/推荐/首选/最划算 行）。"""
+    out = []
+    for i, ln in enumerate(text.split("\n")):
+        if re.search(DECL_LINE, ln) and not re.search(DECL_NEG, ln):
+            hw = _hw_first(ln)
+            if hw:
+                out.append((i, ln, hw))
+    return out
+
+
 def extract_winner(text):
-    """从结论区（最后 25% 文本 + 含 WIN_WORDS 的句子）提取硬件。"""
+    """锚定最后一条显式声明行（模型宣告最终选择的位置）；无声明行时退回旧规则
+    （结论区最后 25% + 含 WIN_WORDS 的句子）。"""
+    decls = _decl_lines(text)
+    if decls:
+        i, ln, hw = decls[-1]
+        return hw, [hw]
     tail = text[int(len(text) * 0.75):]
     cands = []
     for seg in [tail] + [ln for ln in text.split("\n") if re.search(WIN_WORDS, ln, re.I)]:
@@ -67,14 +103,51 @@ def extract_winner(text):
     return cands[-1] if cands else None, cands
 
 
-def extract_point_value(text):
-    cents = CENT.findall(text[int(len(text) * 0.6):])
+def _cost_hits(line):
+    hits = [(m.start(), float(m.group(1)), "cent") for m in CENT.finditer(line)]
+    hits += [(m.start(), float(m.group(1)) * 100, "usd*100") for m in USD_TASK.finditer(line)]
+    return hits
+
+
+def extract_point_value(text, winner=None):
+    """结论区（最后 40%）最后一个成本值（¢/cent 优先，$/task 折算）。
+    D2a：若该值出处是一行 Markdown 表格且该行命名的硬件 ≠ winner（典型：
+    "次优选择"表里非 winner 配置的行），判为误归属，重锚到 winner 声明行之后至
+    下一个标题之间的第一个成本值；否则保留旧值。"""
+    tail40 = text[int(len(text) * 0.6):]
+    cents = CENT.findall(tail40)
+    usd = USD_TASK.findall(tail40)
     if cents:
-        return float(cents[-1]), "cent"
-    usd = USD_TASK.findall(text[int(len(text) * 0.6):])
-    if usd:
-        return float(usd[-1]) * 100, "usd*100"
-    return None, None
+        val, unit = float(cents[-1]), "cent"
+    elif usd:
+        val, unit = float(usd[-1]) * 100, "usd*100"
+    else:
+        return None, None
+    misattributed = False
+    if winner is not None:
+        for ln in reversed(text.split("\n")):
+            vals = [float(m.group(1)) for m in CENT.finditer(ln)] + \
+                   [float(m.group(1)) * 100 for m in USD_TASK.finditer(ln)]
+            if val in vals:
+                if _TABLE_ROW.match(ln):
+                    hw_src = _hw_first(ln)
+                    misattributed = hw_src is not None and hw_src != winner
+                break
+    if not misattributed:
+        return val, unit
+    lines = text.split("\n")
+    for i, ln, hw in _decl_lines(text):
+        if hw != winner:
+            continue
+        for nxt in lines[i + 1:]:
+            if _MD_HEAD.match(nxt):
+                break
+            hits = _cost_hits(nxt)
+            if hits:
+                hits.sort(key=lambda t: t[0])
+                return hits[0][1], hits[0][2]
+        break
+    return val, unit
 
 
 def check_round(text, rnd):
@@ -82,7 +155,7 @@ def check_round(text, rnd):
     winner, cands = extract_winner(text)
     v["winner"] = winner
     v["winner_cands_tail"] = cands[-5:]
-    pv, unit = extract_point_value(text)
+    pv, unit = extract_point_value(text, winner)
     v["point_value_cent"] = pv
     v["pv_unit"] = unit
     # C3: 硬约束——结论区自报速度
