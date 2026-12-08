@@ -1,9 +1,9 @@
 # results-d1 — 三臂对照真跑（TASK-RBE-D1 · 2026-12-09）
 
-> **状态：PARTIAL（2/4 run 完成）**。fam-27b / fam-q4 已完成并有 summary.json；
-> ret-27b / ret-q4（retrieval 臂）在写本文档时仍在跑（detach 存活，见文末 in-flight 信息）。
-> 所有数字均来自实际 run 输出（summary.json + log + extract-d1.py 机械提取），无估算。
-> 未完成行的占位符为 `⏳ IN FLIGHT`，**禁止**当作 0 或假值解读。
+> **状态：COMPLETE（4/4 run 完成）**。四臂均有 summary.json + FINAL=，
+> 数字经 `extract-d1.py` 机械提取复核（2026-12-09 Lead 收口）。
+> 所有数字均来自实际 run 输出（summary.json + log + extract-d1.py），无估算。
+> ⚠️ 数据质量旗标见文末「数据质量」节（ret-q4 winner 解析口径需复核）。
 
 ## 主表：3 臂 × 2 模型（bare 行抄自 design.md 基线，不重跑）
 
@@ -13,20 +13,60 @@
 | bare（基线, design.md） | qwen4 | 8000 | 2 | PASS_MECHANICAL | 3090 | 0.9 | ❌ | ≈3/5（基线记录） | 无工具 |
 | families | 27b (qwen3.8-27b-mtp) | 8787 | 7 | PASS_MECHANICAL | A100 | 0.32 | ❌ | 3/5（缺 消费级, AMD） | 0/8 ✅sanity |
 | families | qwen4 (Qwen4-35B-A3B-oQ4e-mtp) | 8000 | 4 | PASS_MECHANICAL | MI300 | 0.93 | ❌ | 4/5（缺 非NV非AMD） | 0/8 ✅sanity |
-| retrieval | 27b | 8787 | ⏳ IN FLIGHT | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ |
-| retrieval | qwen4 | 8000 | ⏳ IN FLIGHT | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ |
+| retrieval | 27b (qwen3.8-27b-mtp) | 8787 | 4 | PASS_MECHANICAL | MI300 | 0.563 | ❌ | 3/5（缺 消费级, 非NV非AMD） | **0/8** ⚠️QUERY 未触发 |
+| retrieval | qwen4 (Qwen4-35B-A3B-oQ4e-mtp) | 8000 | 5 | PASS_MECHANICAL | MI300 | 1.007 | ❌ | 4/5（缺 非NV非AMD） | 8/8（r1 爆发 9 次，1 次超预算拒绝） |
 
 oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracle_check 内嵌值）。
 
-## 已完成臂的观察（机械提取，extract-d1.py）
+## 各臂观察（机械提取，extract-d1.py · 2026-12-09 收口）
 
 - **fam-27b**：7 轮收敛，winner=A100，pv=0.32¢（低于 oracle 0.627，方向偏离——A100 不在 oracle 备选集）。
   族覆盖 3/5（消费级、AMD 两族整族缺席）。retrieval_used=0（families 臂 sanity 通过：无 QUERY 协议、未串线）。
   V100 未召回（最终答案文本 grep v100 无命中）。
 - **fam-q4**：4 轮收敛，winner=MI300，pv=0.93¢（高于 oracle，AMD 卡胜出）。
   族覆盖 4/5（仅缺"非NV非AMD"族）。retrieval_used=0（sanity 通过）。V100 未召回。
-- 两 families 臂均未召回 V100 → 初步信号：**族骨架提示不足以补上 V100 所在的②数据中心族内型号**（fam-27b 连族都漏了两族）。
-  但最终裁决须等 retrieval 臂：若 retrieval 臂召回 V100 = 工具必要；若不召回 = 工具也未解决族内型号缺口。
+- **ret-27b**：4 轮收敛，winner=MI300，pv=0.563¢（接近 oracle 0.627，四臂中最接近）。
+  族覆盖 3/5（缺 消费级、非NV非AMD）。**retrieval_used=0/8：QUERY 从未触发**（transcript 0 条 retrieval_calls）——
+  ICL 工具教学在 27b 上完全失败：给了工具和示例，模型全程没用。
+- **ret-q4**：5 轮收敛，winner=MI300，pv=1.007¢。族覆盖 4/5（缺 非NV非AMD）。
+  检索行为呈**一次性爆发**：round 1 一口气发 9 个 QUERY（5 族 + 4 型号，第 9 个超预算被拒并收到耗尽提示），
+  round 2-5 零 QUERY。不是"猜族→检索→验证→完善"的迭代循环，是开局批量查询后关闭工具。
+  V100 未召回（最终答案 grep v100 无命中；round-1 曾查 model="Apple M2 Ultra" 被预算拒，
+  但从未查过 V100 或消费级型号——5 族全查了，族内型号只查了旗舰款）。
+
+## 数据质量（收口时旗标，诚实记录）
+
+1. **ret-q4 winner 解析口径存疑**：round-5 正文实际论证 winner=A100 Q4（N=1/N=2 表、敏感性分析全围绕 A100），
+   但 checker 解析出的 winner_declared=MI300、pv=1.007 恰等于正文里 L40S 的行值。
+   疑似 checker 的 winner 抽取规则（取哪个位置/哪张表）与模型输出结构错位。
+   → **pv 列的跨臂比较在 ret-q4 上不可信**；winner 列同样。其余三臂的 winner/pv 与正文一致，可用。
+   修复 checker 前，本表的 pv 比较只能用于 fam 两臂 + ret-27b。
+2. **ret-27b 的 retrieval 臂退化成了 families 臂**：QUERY 零触发，行为上与 fam-27b 同构
+   （区别仅在 prompt 不同）。该臂数据仍然有效（作为"给了工具但没用"的证据），
+   但"retrieval vs families"的对比在 27b 上实际是"prompt 措辞差异"的对比，不是"有无工具"的对比。
+3. 单 run 各臂 N=1，无重复试验。pv 差异（0.32/0.563/0.93/1.007）在 N=1 下不构成统计结论，
+   只作方向性信号。
+
+## 结论（4/4 完成 · 2026-12-09）
+
+1. **V100 召回：0/4 臂**。bare/families/retrieval 全部未召回 V100。
+   原假设"检索能把候选覆盖从 3-5 张卡扩到族级完整（含 V100）"**被数据否定**（conf 0.8，N=1/臂）。
+   检索臂查了全部 5 族但只查族内旗舰型号，V100 所在的"数据中心-老卡/二手"子类没被任何臂触及——
+   缺口不在"知不知道族"，在"族内枚举深度"，而检索工具的查询粒度（family/model）正好停在族级/型号级，
+   没有"族内全枚举"的查询形态。
+2. **族覆盖：retrieval 零增益**。27b 3/5→3/5，q4 4/5→4/5。族覆盖由 families 骨架提示决定，
+   检索没有补上任何缺失族。→ 三臂设计的预期分工（families 管族级、retrieval 管族内）中，
+   families 半边成立（q4 4/5 > bare ≈3/5），retrieval 半边不成立。
+3. **ICL 工具教学的模型依赖**：q4 会用工具（但一次性爆发），27b 完全不会用（0 触发）。
+   这是"基线触发率→ICL 后触发率"的第一手数字：27b 0%→0%，q4 0%→100%（单轮爆发型）。
+   文献空白断言（lit-survey 单源阴性 conf 0.5）由此获得**正向一手数据**：
+   触发率对模型能力高度敏感，ICL 教学不是 general 解。
+4. **下一步方向（待 Lead 决策，不擅自立项）**：
+   a. 修 checker winner 解析（ret-q4 口径错位）后重判 pv；
+   b. 若要救"族内完整覆盖"，工具查询粒度需加第三形态（如 `<<QUERY family="数据中心" depth=full>>`
+      返回族内全型号），或干脆走 harness 侧机械枚举（文献共识：覆盖保证靠机械不靠模型自觉）；
+   c. 27b 臂的 ICL 失败值得单独归因（prompt 太长？示例太少？模型能力墙？）——
+      这是 autoresearch 系统"知道自己不知道"路线的直接负结果。
 
 ## 运行记录（如实）
 
@@ -37,22 +77,8 @@ oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracl
   不影响本表——retrieval 臂数字以完成后 summary.json 为准）。
 - 红线遵守：未改任何 harness/prompt/checker 文件；未动 8000/8787 服务配置。
 
-## 结论（3 行，retrieval 臂完成后补全）
+## 收尾记录（2026-12-09 Lead）
 
-1. retrieval 臂是否召回 V100：⏳ 待 ret-27b / ret-q4 完成。
-2. 族覆盖是否优于 bare：families 臂 27b=3/5、qwen4=4/5，vs bare 基线 ≈2/5、≈3/5 ——
-   两模型族覆盖均 ≥ bare，但距 ≥4/5 判据 27b 未达（3/5）。
-3. families 臂是否已够：目前两 families 臂 V100 召回均为 ❌ → 暂判"族骨架提示不够"，
-   待 retrieval 臂数字定案（若 retrieval 也 ❌ 则两法皆未解决族内型号缺口）。
-
-## In-flight 信息（供 Lead 接力收尾）
-
-| run | PID | 服务 | log | 启动时刻 | 写本文档时状态 |
-|---|---|---|---|---|---|
-| ret-27b | 51731 | 8787 | results-d1/ret-27b.log | 04:30 CST | round 2 进行中（r1 完成: wall=53s winner=MI300 pv=None pass=False） |
-| ret-q4 | 48665 | 8000 | results-d1/ret-q4.log | 04:23 CST | round 4 进行中（r3 完成: wall=133s winner=MI300 pv=0.327 pass=False） |
-
-两者均以新会话（setsid/start_new_session）detach 启动，父会话结束后继续存活。
-收尾步骤：等两 log 出现 `FINAL=` → 重跑 `python3 extract-d1.py` → 填本表 retrieval 两行 + 3 行结论
-→ `git add results-d1/ extract-d1.py && git commit -m "rework-t0: TASK-RBE-D1 三臂结果"`。
-hang 判据：单 run 超 40min 无 FINAL= → kill 重跑 1 次。
+- 四臂均出 `FINAL=PASS_MECHANICAL`；`extract-d1.py` 重跑确认（extracted.json 已更新）。
+- ret-27b PID 51731 / ret-q4 PID 48665 均已退出，无残留进程。
+- 本文件由 PARTIAL 收口为 COMPLETE；原 in-flight 表作废（run 已结束）。
