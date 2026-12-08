@@ -1,0 +1,86 @@
+{
+  "_meta": {
+    "origin": "ai",
+    "task": "defgate-batch2-K6 三层探针 L3",
+    "carrier": "T0 原题逐字: bench/rubric-v3/ablation/formal-matrix/prompt-V0-baseline.txt (sha256_16=cf2f82cf9ad9c5cf)",
+    "layer": "L3 测量接口终止 (每叶子 definition=测量协议, 带 measurement_protocol 字段)",
+    "parent": "L2 有效decode吞吐之BW四因子 (l2-bw-factors.json)",
+    "termination_rule": "叶子不再向下分解; definition 本身即测量协议('用X工具查Y字段'级别), measurement_protocol 给出工具/字段/输出三要素"
+  },
+  "name": "BW因子测量接口",
+  "definition": "L2十个BW因子的测量接口终止层: 每个叶子的definition即测量协议, measurement_protocol字段固化'工具+被查字段+期望输出'; 用下列协议逐一执行即可完成全部数据采集",
+  "children": [
+    {
+      "name": "峰值带宽读数",
+      "definition": "用厂商datasheet查显存带宽: 打开目标卡型PDF规格书, 读'Memory Bandwidth'字段, 输出GB/s数值并注明卡型与文档版本号",
+      "measurement_protocol": {"tool": "厂商datasheet(PDF规格书)", "field": "Memory Bandwidth", "output": "GB/s 数值 + 卡型 + 文档版本"},
+      "children": []
+    },
+    {
+      "name": "权重字节读数",
+      "definition": "用量化库文档查位宽: 打开所选量化方案(如AWQ/GPTQ)文档, 读bit-width字段, 按 W_bytes=27e9×bits/8 计算, 输出GB",
+      "measurement_protocol": {"tool": "量化库文档(AWQ/GPTQ README)", "field": "bit-width", "output": "GB (由bits换算)"},
+      "children": []
+    },
+    {
+      "name": "KV字节读数",
+      "definition": "用模型config查KV几何: 读HF config.json的num_hidden_layers/num_key_value_heads/head_dim字段, 按 KV=2×层数×KV头数×头维×64K×dtype字节 计算, 输出GB/流并注明口径",
+      "measurement_protocol": {"tool": "HF config.json", "field": "num_hidden_layers, num_key_value_heads, head_dim", "output": "GB/流 @64K + 口径标注"},
+      "children": []
+    },
+    {
+      "name": "卡数分摊读数",
+      "definition": "用部署配置算分摊: 读部署脚本中n_cards与n并发, 按 (W_bytes+n×KV_GB)/n_cards 计算, 输出每卡GB并与显存容量(查datasheet)比较得可行性",
+      "measurement_protocol": {"tool": "部署脚本(config)", "field": "n_cards, n_concurrent", "output": "每卡GB + 可行性布尔"},
+      "children": []
+    },
+    {
+      "name": "互联拓扑读数",
+      "definition": "用系统命令查链路: 运行 nvidia-smi nvlink -s 读每卡NVLink数量与状态; 无NVLink机用 lspci -vv 读PCIe LnkSta协商速率, 输出链路型号+标称/协商GB/s",
+      "measurement_protocol": {"tool": "nvidia-smi nvlink -s / lspci -vv", "field": "NVLink count, PCIe LnkSta Speed/Width", "output": "链路型号 + 协商GB/s"},
+      "children": []
+    },
+    {
+      "name": "访存效率η_bw读数",
+      "definition": "用带宽基准实测: 运行 triton/nccl-tests 的 all_reduce_perf 或显存拷贝基准, 读实测带宽列, 除以datasheet峰值带宽, 输出0~1系数并注明基准版本与数据量档位",
+      "measurement_protocol": {"tool": "nccl-tests(all_reduce_perf) / triton copy benchmark", "field": "实测bus bandwidth", "output": "η_bw∈[0,1] + 基准版本"},
+      "children": []
+    },
+    {
+      "name": "多卡效率tp_eff读数",
+      "definition": "用端到端计时反推: 同模型分别以1卡和N卡TP跑同一64K上下文decode 500 token, 读总耗时, tp_eff=(N×t_1card)/(t_Ncard)×(N-1)/N 的等效折减, 输出系数并注明token数与warmup次数",
+      "measurement_protocol": {"tool": "vLLM/SGLang serve + 计时脚本", "field": "wall-clock of 500-token decode (1卡 vs N卡)", "output": "tp_eff∈(0,1] + 试验参数"},
+      "children": []
+    },
+    {
+      "name": "并发极限读数",
+      "definition": "用阶梯压测实测: 以1,2,4,8...并发逐级跑同一任务, 每级读单流tok/s(生成计时÷token数), 取满足≥20 tok/s的最大并发, 输出n_max与各级速度曲线表",
+      "measurement_protocol": {"tool": "压测脚本(vLLM continuous batching)", "field": "per-stream tok/s at each concurrency", "output": "n_max + 速度-并发曲线"},
+      "children": []
+    },
+    {
+      "name": "通过率读数",
+      "definition": "用固定评测集实测: 跑≥200个标注任务的首次执行, 读判定器输出的pass/fail, 统计测量通过占比, 输出G与判定器版本号(保证跨硬件可比)",
+      "measurement_protocol": {"tool": "评测集runner + 任务判定器", "field": "pass/fail per task (first attempt)", "output": "G∈(0,1] + 判定器版本 + n_tasks"},
+      "children": []
+    },
+    {
+      "name": "利用率读数",
+      "definition": "用调度日志实测: 采集一周的GPU任务调度日志, 读每任务的start/end时间戳, 忙时合计÷观察窗总时长, 测量输出u并注明观察窗起止与日志来源",
+      "measurement_protocol": {"tool": "任务调度日志(SLURM/K8s events)", "field": "job start/end timestamps", "output": "u∈[0,1] + 观察窗区间"},
+      "children": []
+    },
+    {
+      "name": "满载功率读数",
+      "definition": "用电工钳形表实测: 持续满载负载下夹表读整机输入电流, 乘以市电电压得kW, 连续10分钟取均值, 输出kW与电表型号",
+      "measurement_protocol": {"tool": "电工钳形电流表", "field": "input current (A) @ sustained load", "output": "kW + 电表型号 + 采样时长"},
+      "children": []
+    },
+    {
+      "name": "价格快照读数",
+      "definition": "用二手市场行情查价: 在至少2个二手平台查目标卡型成交价, 记录各报价与快照日期, 取中位数, 输出$/卡+日期+平台列表(价格随时间漂移必须带日期)",
+      "measurement_protocol": {"tool": "二手交易平台(≥2家)", "field": "recent transaction prices", "output": "$/卡 + 快照日期 + 平台"},
+      "children": []
+    }
+  ]
+}
