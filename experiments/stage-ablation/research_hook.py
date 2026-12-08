@@ -475,10 +475,9 @@ _LOCAL_CORPUS_DIRS = [
     # 2026-11-19: 本地硬件知识库（17 卡/19 变体，含 TPU/Groq/Cerebras/Apple Silicon）。
     # 放最前：grep 取前 8 文件，KB 必须优先否则被 D1-gpu 大目录占满。
     # 硬件规格 query 先命中 KB（~0.1s，零网络），减少公网检索依赖。
-    # NOTE 2026-12-08: 旧硬件库已退役归档至 pfb/archive/knowledge-base-hardware-20261128/，
-    # 数据已迁至 knowledgebase/hardware/（独立仓，扁平 schema）。下方路径已悬空（git mv 后目录不复存在），
-    # 按任务红线未改引用逻辑；如需恢复本地语料通道，应改为 knowledgebase/hardware 路径。
-    "/Users/a1-6/Desktop/workspace/pfb/knowledge-base/hardware",
+    # 2026-12-08: 旧库退役归档至 pfb/archive/knowledge-base-hardware-20261128/，
+    # 数据迁至 knowledgebase/hardware/（独立仓，扁平 schema，66 卡）。本地语料通道已指向新库。
+    "/Users/a1-6/Desktop/workspace/knowledgebase/hardware",
     "/Users/a1-6/Desktop/workspace/projects/decomp/archive/D1-gpu-research-2026",
 ]
 
