@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..")))  # experiments/st
 import research_hook  # noqa: E402  (纯 stdlib 依赖，系统 python3 可直接 import)
 
 WIKI = "l4-metrics-concepts.md"
-KB = "/Users/a1-6/Desktop/workspace/pfb/knowledge-base/hardware"  # _LOCAL_CORPUS_DIRS[0]
+KB = "/Users/a1-6/Desktop/workspace/pfb/knowledge-base/hardware"  # _LOCAL_CORPUS_DIRS[0]; NOTE 2026-12-08: 旧库已退役归档至 pfb/archive/knowledge-base-hardware-20261128/，数据已迁 knowledgebase/hardware/
 MAX_RESULTS = 2  # 生产签名: research_hook.py L1067 _local_corpus_search(question, max_results=2, qid=qid)
 STOP = {'the', 'and', 'for', 'with', 'from', 'this', 'that', 'what', 'how',
         'which', 'were', 'will', 'can', 'not', 'but', 'are', 'was', 'you',

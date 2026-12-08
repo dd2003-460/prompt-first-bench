@@ -1,5 +1,7 @@
 # origin: ai · 2026-12-02 · L4 微架构指标概念词典（R6 检索臂本地 wiki）
 
+> 迁移说明（2026-12-08）：本文档正本已迁至 knowledgebase/hardware/research/l4-metrics-concepts.md（独立仓）；此处为旧库归档存档（随 pfb/knowledge-base/hardware 退役移入 archive/）。
+
 > 用途: L4（微架构测量维度）概念定义 + 公式 + 典型量级，供 _local_corpus_search 的 grep 命中（任务卡 r6pre-wiki-taskcard.md）。
 > 格式纪律: 每行含该维度至少一个别名（grep 按行取 snippet，术语稀疏 = snippet 没信息）。
 > 数字纪律: 典型量级给区间不给假精确值; 公式均可从第一性原理推出; 拿不准的值标 [待核验]，不编。
