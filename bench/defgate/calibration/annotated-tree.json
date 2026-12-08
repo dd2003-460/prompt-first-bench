@@ -1,0 +1,318 @@
+{
+  "name": "defgate 校准标注树 (control+V2)",
+  "definition": "校准标注树(K4)：合并 bench/defgate/tests/control.json(6 节点)与 V2 探针树 md2tree 转换产物(35 节点)；每节点带 label∈{valid_leaf,tautology,missing_def,algebra_expansion}+label_reason，用于测量 decomp-gate-counter.py 的四类精度，详见 calibration/precision-receipt.json",
+  "children": [
+    {
+      "name": "性价比选型",
+      "definition": "本地 7x24 跑 27B 的高性价比硬件选型；主评分 = 显存带宽 BW / TCO，TCO 由整机价格与功耗经电费实测折算，价格数据查表 knowledgebase/hardware/datacenter-cards.json",
+      "children": [
+        {
+          "name": "分子：有效 decode 吞吐 S",
+          "definition": "decode 阶段内存带宽受限，S 用显存带宽 BW 代理；BW 取自 knowledgebase 查表值并经实测吞吐验证",
+          "children": [
+            {
+              "name": "带宽代理有效性",
+              "definition": "同模型同量化下比例常数抵消；以 6 并发实测 tok/s 与 BW 排序的一致性作为检验",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出检验协议：6 并发实测 tok/s 与 BW 排序的一致性，可测量"
+            }
+          ],
+          "label": "valid_leaf",
+          "label_reason": "写明 S 以 BW 代理、BW 取自 knowledgebase 查表并经实测吞吐验证，数据源与验证方式兼备"
+        },
+        {
+          "name": "分母：TCO",
+          "definition": "TCO = 整机价格 + 功耗×8760×电价×年限÷1000；价格查表 knowledgebase，电价为假设值需实测校准",
+          "children": [
+            {
+              "name": "价格数据源",
+              "definition": "knowledgebase/hardware 查表 + 市场实测询价；缺失时标待核验",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "指明查表路径(knowledgebase/hardware)与市场实测询价兜底，缺失标待核验"
+            }
+          ],
+          "label": "valid_leaf",
+          "label_reason": "给出 TCO 代数公式与价格查表源，电价标明假设值需实测校准"
+        },
+        {
+          "name": "硬门槛",
+          "definition": "VRAM≥24GB / 并发≥6 / NVFP4 生态；以规格查表 knowledgebase 与实测兼容性核验",
+          "children": [],
+          "label": "valid_leaf",
+          "label_reason": "三门槛(VRAM≥24GB/并发≥6/NVFP4)以规格查表与实测兼容性核验，可执行"
+        }
+      ],
+      "label": "valid_leaf",
+      "label_reason": "主评分公式(BW/TCO)与价格查表源(knowledgebase/hardware/datacenter-cards.json)写明，TCO含电费实测折算，操作性定义完整"
+    },
+    {
+      "name": "后验推导探针：本地部署 qwen3.8-27b 的高性价比硬件选型",
+      "definition": "- 日期：2026-12-08 - origin: ai - 输入约束：模型 qwen3.8-27b，NVFP4 量化，权重 ~15GB；目标 = 本地 7x24 推理服务，decode 并发 ≥6；预算维度 = 整机价格 / 功耗 / 噪音。 - 数据来源：knowledgebase/hardware/ 下 JSON（datacenter-cards.json, amd-datacenter.json, consumer-cards.json, techpowerup-supplement.json, roofline-analysis.json, tpu.json, sram-systems.json）。**价格与噪音无本地数据，本文全部标 [待核验]**（来源三分法③）。",
+      "children": [
+        {
+          "name": "性价比推导过程（从文字到公式）",
+          "definition": "",
+          "children": [
+            {
+              "name": "起点：把\"性价比\"当作一个待定义的模糊词",
+              "definition": "\"性价比\"（value-for-money）不是物理量，是价值判断。直接拿它排序 = 没有排序标准。第一步不是找硬件，而是把\"性价比\"翻译成可计算的表达式。翻译过程本身就是要落盘的推导。",
+              "children": [],
+              "label": "tautology",
+              "label_reason": "definition 仅重申节点标题命题（模糊词待定义/需翻译），未给测量接口或新约束"
+            },
+            {
+              "name": "拆词：性价比 = 价值 / 成本",
+              "definition": "最朴素的恒等式：性价比 = 你得到的 ÷ 你付出的。分子是\"价值\"，分母是\"成本\"。下面分别把两端从自然语言压成数。",
+              "children": [],
+              "label": "algebra_expansion",
+              "label_reason": "纯恒等式分解（得到÷付出），未引入新测量或数据源"
+            },
+            {
+              "name": "分子：价值到底是什么？——拒绝 FLOPS",
+              "definition": "第一反应是把\"价值\"等同于算力（FLOPS）。这是错的，原因是任务特定的： - 任务是 **decode 为主的推理服务**（自回归逐 token 生成），不是训练，也不是 prefill-heavy 场景。 - Decode 阶段算术强度（arithmetic intensity）很低：每生成 1 个 token，几乎要把整个模型权重从显存读一遍（batch 较小时权重不摊薄）。所以 decode 是 **内存带宽受限（bandwidth-bound）**，不是算力受限。 - 推论：一张\"FLOPS 很高但显存带宽一般\"的卡，decode 吞吐并不比 FLOPS 低的卡快多少。用 FLOPS 当分子会给这类卡虚高价值，与真实服务能力脱钩。 所以分子的操作性定义改为：**系统在满足任务约束前提下，可持续提供的有效 decode 吞吐**（记作 S，单位 req/s 或 tok/s）。这是\"",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出分子操作性定义（有效 decode 吞吐 S，单位 tok/s，限定 decode 主导场景），测量实现在下游节点"
+            },
+            {
+              "name": "分母：成本有三个量纲不同的分量",
+              "definition": "任务点名三个预算维度：整机价格、功耗、噪音。量纲完全不同： 三者不能直接相加（¥ + W + dB 无意义）。强行加权求和会把\"没有共识的权重\"伪装成客观——这正是\"性价比\"一词含糊的根源之一。",
+              "children": [],
+              "label": "algebra_expansion",
+              "label_reason": "枚举三个成本量（价格/功耗/噪音）并论证量纲不相容，纯结构拆解未引入测量接口"
+            },
+            {
+              "name": "合并 CAPEX 与 OPEX —— 引入 TCO",
+              "definition": "价格和功耗虽一个是钱一个是瓦，但功耗可换算成钱：7x24 = 8760 h/年，电费 = 功耗(W) × 8760(h) × 电价(¥/kWh) ÷ 1000。于是把两者加进\"总拥有成本 TCO\"，量纲统一为 ¥： 这一步是关键转折：把\"价格 vs 功耗\"的竞争变成单一货币分母。低价高耗 vs 高价低耗的权衡，在 TCO 下按使用年限 Y 自动结算（Y 越大越利好低功耗方案）。",
+              "children": [],
+              "label": "algebra_expansion",
+              "label_reason": "代数公式把功耗货币化（8760h×电价），未引入新测量或查表源"
+            },
+            {
+              "name": "噪音单独处理：第二排序键（tie-breaker）",
+              "definition": "噪音无法可靠折成钱（对不同使用者价值不同，且缺标定曲线）。塞进 TCO 需要拍脑袋汇率，反而降低客观性。故降噪为**并列第二排序键**：当两候选 TCO 主评分差距 < 容差带（取 15%，理由见 §2），用噪音(dB) 破平局，越低越好；否则噪音仅作报告项不影响名次。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "建立可执行二级排序规则（主评分差<15%→按噪音 dB 升序破平局），引入新约束（容差带）"
+            },
+            {
+              "name": "分子 S 的工程近似：用内存带宽代理",
+              "definition": "精确算 S 需模拟 continuous batching、KV cache 分配、prefill/decode 切换，超出本次范围。用有物理依据的近似代替： - 已过可行性门槛（见 1.7）的卡，decode 吞吐主要由显存带宽决定（1.2 的 bandwidth-bound 论证）。 - 故在可行集内令 S ∝ 显存带宽 BW（GB/s）。比例常数对所有候选近似相同（同模型、同量化、同并发目标），排序时抵消。 于是主评分坍缩为极简量：**BW / TCO**（(GB/s)/¥）。",
+              "children": [],
+              "label": "algebra_expansion",
+              "label_reason": "以显存带宽 BW 的比例代理替换分子 S（S∝BW），纯代数约减，BW 测量源不在本节点"
+            },
+            {
+              "name": "可行性门槛（hard gates）：VRAM 与并发不进比值",
+              "definition": "有些属性不是\"越多越好\"的连续价值项，而是\"达不到直接出局\"的门槛。混进比分会犯两类错：奖励\"刚好够用却多买了\"的浪费；让\"勉强装下\"的烂方案排前。故单列门槛： - Gate A（容量）：显存 ≥ NVFP4 权重(~15GB) + 6 并发所需 KV cache + 激活/碎片余量。经验下限取 **≥24GB**（15 + ~9 余量）。低于者淘汰。 - Gate B（并发）：能支撑 decode 并发 ≥6。过 A 的卡只要带宽非极端偏低即满足；作复核项。 - Gate C（生态）：支持 NVFP4 / 主流推理栈（vLLM 等）。V100/A100 等老卡不支持 NVFP4 → 直接不可行，淘汰。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出三个硬门槛数值(VRAM≥24GB/并发≥6/NVFP4生态)与淘汰规则，属新约束，未引查表/测量源"
+            },
+            {
+              "name": "被排除的候选因子（及排除理由）",
+              "definition": "任务要求显式交代\"哪些候选因子被我排除\"。逐一列出，区分\"同义反复/重复计数\"与\"与本任务无关\"：",
+              "children": [],
+              "label": "tautology",
+              "label_reason": "definition 仅重申节点标题意图（列出被排除因子），原枚举内容为表格被 md2tree 剥离，无实质",
+              "disputed": true
+            },
+            {
+              "name": "小结：推导链",
+              "definition": "性价比（模糊词）→ 价值/成本（恒等式）→ 价值=decode吞吐S（拒绝FLOPS）→ 成本=价格+功耗+噪音（三量纲）→ TCO 合并价格与功耗（货币化）→ 噪音独立为 tie-breaker → S 用 BW 代理（bandwidth-bound）→ VRAM/并发/生态降为硬门槛 → 排除重复计数的上游因子 → 主评分 = BW / TCO。",
+              "children": [],
+              "label": "tautology",
+              "label_reason": "回顾性复述上游推导链结论，纯重述未引入新测量或约束"
+            }
+          ],
+          "label": "missing_def",
+          "label_reason": "中间节点 definition 空（md2tree 转换：标题间无正文）"
+        },
+        {
+          "name": "最终性价比公式 / 指标 + 定义域与适用条件",
+          "definition": "",
+          "children": [
+            {
+              "name": "主评分（feasibility-filtered bandwidth-per-cost）",
+              "definition": "- BW：显存带宽 GB/s（本地文件已核） - Price：整机价 ¥（[待核验]，见 §3 来源标注） - P_W：整机满载功耗 W（GPU TDP 本地已核；整机另加 CPU/风扇/主板，估算） - E：电价 ¥/kWh（取 0.6，居民/小型商用档，[假设]） - Y：使用年限（基准 5 年，做 3/5/10 敏感性）",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "逐字段指明数据来源（BW/Price/P_W 本地文件已核、E/Y 标假设），字段级操作性定义"
+            },
+            {
+              "name": "硬门槛（不过则 Score 置 0 / 淘汰）",
+              "definition": "- Gate A：VRAM ≥ 24 GB（15GB 权重 + KV/激活余量） - Gate B：decode 并发 ≥ 6（带宽复核） - Gate C：支持 NVFP4 + vLLM/SGLang 主流推理栈",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出三个可执行 gate 数值(VRAM≥24GB/并发≥6/NVFP4+推理栈)，不过即淘汰"
+            },
+            {
+              "name": "第二排序键（tie-breaker）",
+              "definition": "主评分差距 < 15%（容差带）时，按噪音 dB(A) 升序破平局；否则噪音仅报告。 （15% 取值理由：覆盖\"价格 [待核验]\"带来的不确定区间，避免在噪声内做虚假精确排名。）",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "可执行平局规则（差<15%→噪音 dB 升序），含 15% 容差带取值理由"
+            },
+            {
+              "name": "定义域与适用条件（何时该用 / 不该用）",
+              "definition": "**适用**： - decode 为主、中等并发（≈6）、单卡或单节点、内存带宽受限 regime； - 模型已选定且量化格式固定（NVFP4）； - 候选卡均过 Gate A/C（否则门槛先行）。 **失效 / 不适用**： - prefill-heavy 或超长上下文（算术强度上升 → 算力重新重要，BW 代理失真）； - 超高并发使权重被完全摊薄（compute-bound，FLOPS 重回分子）； - 多卡张量并行（此时 interconnect/NVLink 成为瓶颈，需加入通信项）； - 训练 / RLHF（需要算力与互连，本公式完全不适用）； - 价格/噪音数据未核验时（当前状态！），排序只在\"相对量级\"层面稳健，不构成购买决策依据。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "固定公式适用域与失效条件（prefill-heavy/高并发/多卡/训练均失效），可证伪边界"
+            },
+            {
+              "name": "敏感性声明",
+              "definition": "Score 对 Price 线性敏感、对 BW 线性敏感、对 Y 单调（Y↑ 利好低功耗）。因 Price 全为 [待核验]，§4 排名应理解为\"在合理价格假设下的相对量级比较\"，非精确结论。 ---",
+              "children": [],
+              "label": "algebra_expansion",
+              "label_reason": "推导 Score 对各参数的敏感性性质（Price/BW 线性、Y 单调），纯分析结论未引入测量"
+            }
+          ],
+          "label": "missing_def",
+          "label_reason": "中间节点 definition 空（同上）"
+        },
+        {
+          "name": "候选硬件清单（厂商 × 代 × 层级）",
+          "definition": "",
+          "children": [
+            {
+              "name": "NVIDIA",
+              "definition": "\\* 消费卡在 consumer-cards.json 中 mem_bw/tdp 字段为空（TPUP 静态抓取未覆盖 Performance 区块），此处数值为凭记忆 [待核验]，仅作量级参考。RTX 5090 32GB 是本清单中\"消费级能买到的最大显存\"，恰好过 Gate A。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "指明具体文件字段(consumer-cards.json mem_bw/tdp 为空)并标数值待核验，数据缺口位置可查"
+            },
+            {
+              "name": "AMD",
+              "definition": "\\* 同上，consumer 卡带宽/TDP 本地未填，凭记忆 [待核验]。RX 系列 ROCm 对 vLLM 的支持晚于 CUDA（Gate C 风险项）。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "同上指明本地数据缺口（consumer 卡带宽/TDP 未填）与 Gate C 生态风险，可核验"
+            },
+            {
+              "name": "Intel",
+              "definition": "**本地知识库无任何 Intel GPU 规格数据**（info-gate 核查：grep Intel/Arc/Xe2/Battlemage/Falcon 在 knowledgebase/hardware 下 0 命中硬件条目；11 个\"intel\"命中均为 pfb-research 散文，非规格）。 - Arc B580 12GB / B570 / Arc Pro B60 24GB 等：凭记忆 [待核验]，本地无数据，**不纳入定量排序**，仅列为\"本地盲区\"。 - Intel 消费/专业卡在本任务的竞争力判断需外查（ego-browser/arena），本轮未做 → 标 [待核验]，不影响下文 top-3（top-3 由本地有据候选得出）。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "明示本地 knowledgebase 无 Intel 规格（附 grep 核验方式）与外查路径(ego-browser/arena)，否定性存在断言带验证痕迹"
+            },
+            {
+              "name": "特殊架构（SRAM / TPU）—— 不适配本地 7x24",
+              "definition": "结论：SRAM/TPU 系不在\"本地 7x24 单机\"定义域内，全部出局。",
+              "children": [],
+              "label": "tautology",
+              "label_reason": "definition 近乎逐字重述节点标题（不适配本地 7x24→域外全部出局），无新约束或测量"
+            }
+          ],
+          "label": "missing_def",
+          "label_reason": "中间节点 definition 空（同上）"
+        },
+        {
+          "name": "量化对比表 + Top-3 推荐",
+          "definition": "",
+          "children": [
+            {
+              "name": "过门槛筛选（Gate A: VRAM≥24GB / Gate C: NVFP4+vLLM）",
+              "definition": "先剔除： - **出局（VRAM<24GB，Gate A 不过）**：RTX 5080 16GB、RTX 5070 Ti 16GB、RX 9070 XT 16GB、RX 9060 XT 16GB、V100 32GB(过A但Gate C不过)、A100(过A但Gate C边缘)。 - **出局（Gate C 生态）**：V100/Volta、A100/Ampere 对 NVFP4 无原生支持（NVFP4 是 Blackwell/Hopper 时代格式），vLLM 对老卡 FP4 路径不成熟 → 淘汰。 - **出局（本地不可售/非本地场景）**：TPU/Groq/Cerebras/SambaNova（§3.4）。 - **出局（噪音/形态不适合本地 7x24）**：OAM 形态 MI300X/MI325X/MI355X 需专用服务器机箱+液冷/大风道，本地家用机房噪音与占地不现实；H100/",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "逐模型列出 gate 通过/淘汰判定(Gate A/C)与理由，可执行筛选清单"
+            },
+            {
+              "name": "排序（主评分 BW/TCO，降序）",
+              "definition": "1. **RTX 5090 32GB 单卡** — 0.0467 2. **2×RTX 5090 (TP)** — 0.0427（聚合带宽翻倍，但双卡+双槽主机价格/功耗上升，TCO 增长快于带宽 → 略低于单卡） 3. **A100 80GB 二手** — 0.0222（Gate C 边缘，NVFP4 支持存疑，实际可能不可行 → 名义第3） 4. **H100 PCIe 80GB** — 0.0092（性能最强但价格是 5090 的 ~17 倍，性价比垫底）",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出具体主评分排序（含数值分数），可执行排序结果"
+            },
+            {
+              "name": "Top-3 推荐",
+              "definition": "**Top-1：NVIDIA GeForce RTX 5090 32GB（消费级，单卡）** - 理由：唯一同时满足「本地可落地 + VRAM 32GB 过 Gate A + Blackwell 原生 NVFP4 + vLLM 一等公民生态 + 价格量级 ~20k」的卡。Score 0.0467，比数据中心卡高一个数量级。 - 代价：整机 ~700W、噪音 ~40dB [待核验]，需良好机箱风道；32GB 在 6 并发下 KV 余量适中（长上下文需控制 max_len）。 - 适配度：decode 并发 6 @ NVFP4 27B，单卡足够。 **Top-2：2× RTX 5090（Tensor Parallel，64GB 聚合）** - 理由：需要更高并发 / 更长上下文时的升级路径。Score 0.0427 紧随单卡，64GB 聚合显存显著放宽 KV 余量。 - 代价：双卡 TP 引入",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出 Top-3 具体推荐及理由/代价/适配度，可执行决策输出"
+            },
+            {
+              "name": "一句话结论",
+              "definition": "**本地 7x24 跑 qwen3.8-27b@NVFP4、并发 6，性价比之王是消费级 RTX 5090 32GB**——数据中心卡在此任务上是\"用 17 倍的钱买 1.9 倍的带宽\"，TCO 主导下全面落败。真正的分水岭不是算力而是「本地可落地性 + 价格量级」，这把 DC 卡天然挤出 top 梯队。 ---",
+              "children": [],
+              "label": "tautology",
+              "label_reason": "总结性结论复述上游排序结果（5090 胜出），无新操作性内容"
+            }
+          ],
+          "label": "missing_def",
+          "label_reason": "中间节点 definition 空（同上）"
+        },
+        {
+          "name": "诚实标注（未验证 / 硬凑 / 概念不清）",
+          "definition": "",
+          "children": [
+            {
+              "name": "未验证（凭记忆，来源三分法③，本轮未联网核验）",
+              "definition": "- **所有整机价格**（§3/§4 的 ¥ 数字）：市场常识量级，未查实时行情。这是 Score 的最大不确定源——价格 ±50% 会让排名在临界候选间翻转。 - **RTX 5090/5080/5070Ti / RX 9070XT/9060XT 的带宽与 TDP**：consumer-cards.json 中 mem_bw/tdp 字段为空（TPUP 静态抓取未覆盖 Performance 区块），表中 1792/960/896/644/512 GB/s 与 575/300/340/170 W 均凭记忆 [待核验]。 - **噪音 dB 值**：全部为典型量级估计，无实测。 - **Intel 全系**：本地知识库 0 数据（info-gate 已核查），Arc 系列竞争力完全未评估。 - **MI430X 带宽/TDP/价格**：techpowerup-supplement.json",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "逐项列出未验证项及其数据缺口位置(consumer-cards.json mem_bw/tdp 空等)，可核验清单"
+            },
+            {
+              "name": "硬凑 / 人为设定的参数（非数据驱动）",
+              "definition": "- **Gate A 阈值 24GB**：15GB 权重 + 经验余量拍的，未做 KV cache 精确核算（取决于 max_seq_len、head_dim、层数）。 - **容差带 15%**：为覆盖价格不确定性人为设定，非统计推导。 - **整机功耗估算**（GPU TDP + ~150-200W 平台开销）：粗估，未针对具体 CPU/主板型号。 - **Y=5 年**：基准年限假设。 - **S ∝ BW 的线性代理**：忽略了 KV cache 命中率、continuous batching 调度效率、prefill 占比，是 bandwidth-bound 理想化。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "逐项列出人为设定参数(24GB/15%/功耗估算/Y=5/S∝BW)及其来历，敏感性分析输入"
+            },
+            {
+              "name": "「性价比」一词本身定义不清的地方（多种理解并存）",
+              "definition": "1. **\"性价比 = 单价性能\" vs \"= TCO 性能\"**：本文取 TCO（含 5 年电费）。若 D 只关心**首年现金流出**（CAPEX 优先），则低价高耗的 5090 优势更大；若关注 **10 年持有**，低功耗方案的电费优势扩大，排名可能微调。→ 不同 Y 取值 = 不同\"性价比\"。 2. **\"价值 = 吞吐\" vs \"= 延迟\" vs \"= 可用性\"**：本文把价值定义为吞吐(req/s)。但若 D 的真实诉求是**低延迟交互**（单请求 TTFT/TPOT），那分子应是延迟倒数而非吞吐，结论可能反转（高带宽单卡延迟更低，但多卡 TP 延迟也低）。 3. **\"性价比\"是否含噪音/空间/维护成本**：本文把噪音降为 tie-breaker。若 D 极度在意静音（书房 7x24），噪音应升级为硬门槛（如 ≤35dB），这会直接把 5090 双卡甚至单卡挤下去，转向被动散",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "固定所选口径（TCO 性能、Y=5）并列出备选口径的影响，操作性可复现"
+            },
+            {
+              "name": "最大的认识论警告",
+              "definition": "**本排序的真正瓶颈不是公式，是价格数据的缺失。** 由于所有 Price 都是 [待核验]，§4 的排名只能在\"合理价格假设下\"解读为相对量级比较。一旦拿到真实报价（尤其 5090 现货价波动极大），必须重跑 §4。在此之前，**Top-1 的定性结论（消费级 5090 量级碾压 DC 卡）是稳健的**——因为它依赖的是\"价格相差一个数量级\"这一结构性事实，而非精确数字；但 **Top-2/Top-3 的名次在价格核验前不可信**。",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "明示排序效力边界（价格核验前仅相对量级可信）与重触发条件（拿到报价重跑§4），可执行约束"
+            },
+            {
+              "name": "推导链的可证伪点（供后续探针/核验）",
+              "definition": "- 若实测 5090 在 27B@NVFP4 6 并发下 decode 吞吐 < 预期（KV 不足被迫降并发），则\"S ∝ BW\"代理在该工况失效 → 推翻 Top-1。 - 若 vLLM 对 5090 的 NVFP4 路径存在 bug/性能塌陷，Gate C 实质不过 → 需外查 vLLM release notes 核验。 - 若真实 5090 价格 >30k（溢价），与 A100 二手价差缩小，Top-3 格局改变。 ---",
+              "children": [],
+              "label": "valid_leaf",
+              "label_reason": "给出三个具体证伪试验（实测吞吐塌陷→推翻 Top-1 等），测量协议级"
+            }
+          ],
+          "label": "missing_def",
+          "label_reason": "中间节点 definition 空（同上）"
+        },
+        {
+          "name": "附录：来源索引",
+          "definition": "",
+          "children": [],
+          "label": "missing_def",
+          "label_reason": "叶子节点 definition 空（来源索引原文为表格/列表，md2tree 转换剥离）"
+        }
+      ],
+      "label": "valid_leaf",
+      "label_reason": "根节点 definition 固定任务约束(模型/量化/并发/预算)与数据源(knowledgebase/hardware 表群)，操作性入口"
+    }
+  ],
+  "label": "valid_leaf",
+  "label_reason": "合成根（容器节点）：definition 说明树的构造与用途，含'测量'锚点，无 flags；按操作性入口标 valid_leaf",
+  "calibration_meta": {
+    "k4_sources": [
+      "bench/defgate/tests/control.json",
+      "knowledgebase/hardware/research/posterior-derivation-probe-20261208.md (md2tree 转换, 35 节点)"
+    ],
+    "label_scheme": {
+      "valid_leaf": "带操作性定义（怎么测量/查哪个表）",
+      "tautology": "definition 只是重述节点名或拆成无定义的子词",
+      "missing_def": "definition 空",
+      "algebra_expansion": "纯代数展开（拆细但未引入新约束/新测量）"
+    },
+    "note": "V2 侧 definition 为 md2tree 转换产物（表格/代码块剥离、400 字符截断），标注针对转换后文本"
+  }
+}
