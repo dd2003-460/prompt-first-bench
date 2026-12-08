@@ -21,4 +21,4 @@
 
 - 实验产物/判分/日志：`experiments/stage-ablation/oood-probe/`（r6-result.md = R6 报告, 含 12-03 载体错位纠正注记——"L4 悬崖非检索缺失"主结论作废, 有效残留限 Q2 整体覆盖率口径）
 - 生产检索器：`experiments/stage-ablation/research_hook.py`（term-density 重排 @571317dc9）
-- L4 概念词典：`knowledge-base/hardware/l4-metrics-concepts.md`
+- L4 概念词典：`knowledge-base/hardware/l4-metrics-concepts.md`（2026-12-08 旧库退役：正本迁至 `knowledgebase/hardware/research/l4-metrics-concepts.md`，旧路径现为 `pfb/archive/knowledge-base-hardware-20261128/` 存档）
