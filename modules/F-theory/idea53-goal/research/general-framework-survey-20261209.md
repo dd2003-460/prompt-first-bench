@@ -220,7 +220,7 @@ EVPI（完美信息的价值，上界）≥ EVSI（这一次检查的价值）�
 
 上一轮（2026-12-08）已核验的 15 篇见 `prior-work-voi-llm-20261208.md`，本文件沿用，不重复。
 
-**未在摘要层逐字核验的二手细节**（诚实边界）：Callahan & Catanach AISTATS 2026 的 EGIG 公理、~~Ghrist-Hiraoka 的同调定理原文~~（**12-09 勘误：查无此文，正确出处 Curry 博士论文 arXiv 1303.3255 van Kampen 定理，导师 Ghrist；详见 verdict 引用勘误行**）、LANO 的 180× 数字、蚜虫实验的拓扑对比细节——均为调研转述，引用前读原文。
+**未在摘要层逐字核验的二手细节**（诚实边界）：Callahan & Catanach AISTATS 2026 的 EGIG 公理、Ghrist-Hiraoka 的同调定理原文（**12-09 深夜 IEICE 一手核验：真实存在——Ghrist & Hiraoka, NOLTA 2011, pp.266-269, DOI 10.34385/proc.45.A4L-C3；当日 arXiv 单源"查无此文"系假阴性，详见 verdict"引用勘误的勘误"行**）、LANO 的 180× 数字、蚜虫实验的拓扑对比细节——均为调研转述，引用前读原文。
 
 ---
 

@@ -47,11 +47,11 @@
 
 ### 节点 A（理论，首选）：sheaf 上的 EIG
 - **定义**：设计 ξ 的效用 = sheaf 截面上的后验 KL 缩减。
-- **为什么最干净**：Curry van Kampen 定理（cellular sheaf/cosheaf 的 van Kampen 定理，把层上同调与网络编码/传感网络连接起来）给定理级支撑；块拉普拉斯核空间维数=H⁰ 给可计算载体；discourse sheaf 的可控性/可观测性给现成设计抓手；"局部一致但全局不可拼"（H¹≠0 带环传感网络）的信息价值结构性变化是可证伪命题。
-- **引用勘误（12-09 一手核验，arXiv API 直查）**：调研初稿引用的"Ghrist-Hiraoka 定理"**查无此文**——arXiv 上 Ghrist 与 Hiraoka 零合著。Hiraoka 的传感网络工作是 Hiraoka & Kusano 2014（arXiv 1409.7483，覆盖判据扰动稳定性），与本定理无关。正确出处：**Justin Curry 博士论文《Sheaves, Cosheaves and Applications》，arXiv 1303.3255（2016，导师 Robert Ghrist）**，van Kampen 定理 + 全局截面将 sheaf 空间分为连通分支。相关支撑：Curry-Ghrist 1202.0275（Euler calculus for signals and sensing）、Yegnesh-Curry 1612.03522（network coding sheaves 的 persistent sheaf cohomology）、Curry-Ghrist 1312.6454（离散 Morse 算 sheaf 上同调）。
+- **为什么最干净**：Ghrist-Hiraoka 2011 主定理（0 阶网络编码 sheaf 上同调 ≅ 合法全局信息流）给定理级支撑；Curry 1303.3255 van Kampen 定理（cellular sheaf/cosheaf，全局截面连通分支结构）+ 可计算化给载体；块拉普拉斯核空间维数=H⁰ 给可计算抓手；discourse sheaf 的可控性/可观测性给现成设计抓手；"局部一致但全局不可拼"（H¹≠0 带环传感网络）的信息价值结构性变化是可证伪命题。
+- **引用勘误的勘误（12-09 深夜，IEICE 一手核验，推翻当日 arXiv 单源裁决）**：调研初稿引用的"Ghrist-Hiraoka 定理"**是真实的**——Robert Ghrist & Yasuaki Hiraoka, *Network Codings and Sheaf Cohomology*, NOLTA 2011（IEICE 2011 International Symposium on Nonlinear Theory and Its Applications）, pp.266-269, DOI: 10.34385/proc.45.A4L-C3, https://www.ieice.org/publications/proceedings/summary.php?iconf=NOLTA&session_num=A4L-C&number=A4L-C3&year=2011 。摘要原文（IEICE 一手页）："The main theorem states that 0-th network coding sheaf cohomology is equivalent to information flows for the network coding"，应用于 maxflow bounds/global extendability/network robustness/data merging。**当日"查无此文"的裁决是 arXiv API 单源假阴性**（该文只在 IEICE，不在 arXiv）——教训：负面存在断言必须跨库（arXiv+IEICE/DBLP/Google Scholar）穷尽，单库 0 命中 ≠ 不存在。Curry 1303.3255 仍是有效的支撑文献（van Kampen 定理 + 可计算化），但与 Ghrist-Hiraoka 2011 是**两条独立贡献**，不是同一件事的"正确出处"。
 - **双源确认（crossval 回执）**：Perplexity 44 源独立检索确认 4 个子贡献全部 "Appears open"，novelty conf 0.85。精确声明措辞："We define EIG/VoI on the space of sheaf sections and relate its variation to sheaf cohomology, especially H¹-obstructions to global consistency."
 - **与 D 原话的对接**：D 说"矩阵的并且中间有空洞的方程"——sheaf 的"洞"（H¹≠0）就是这个的严格代数版本，且块拉普拉斯奇异=信息矩阵不满秩=参数不可辨识，跟 Fisher 退化是同一类现象。
-- **风险**：~~Ghrist-Hiraoka 定理原文未逐字核验~~ **已勘误+一手核验（12-09，arXiv API 直查，见上"引用勘误"行）**；剩余前置=先解决"sheaf 截面上怎么定义后验"。
+- **风险**：~~Ghrist-Hiraoka 定理原文未逐字核验~~ **已一手核验（12-09 深夜，IEICE 摘要页原文确认，见上"引用勘误的勘误"行）**；剩余前置=先解决"sheaf 截面上怎么定义后验"。
 - **流形深化新增前置（D 12-09）**：框架本体是"流形协变展开 + 收敛域 + sheaf 拼合障碍"三层，不是单参数 Taylor。需确定**信息度量 F 在哪个流形、用什么黎曼度量**（候选：Fisher-Rao 统计流形，信息几何标准）——调研没给现成答案，要自己定。sheaf 拼合层（H¹）在非凸下比 Taylor 层鲁棒，是框架地基。
 - **工作量**：1-2 个月理论推导 + 小规模数值验证（带环传感网络玩具模型）。
 
@@ -77,13 +77,13 @@
 ## 五、诚实边界
 
 1. "sheaf-EIG 无人定义"经**双源独立收敛**（Gemini 单源 + Perplexity 44 源独立检索，见 crossval 回执），不是单源孤证；但仍基于检索范围（arXiv/OpenReview/教材/综述/知识库 + Perplexity 44 源），不是穷尽证明；投稿前按 sheaf+information value 关键词人工重跑。
-2. ~~Ghrist-Hiraoka 定理原文~~ **已勘误（12-09 一手核验：查无此文，正确出处 Curry 1303.3255，见节点 A 引用勘误行）**；Callahan&Catanach EGIG 公理、LANO 180× 仍为二手转述，引用前读原文。
-3. 本裁决是**方向裁决**，不是立项书。节点 A 立项前需：①~~Ghrist-Hiraoka 原文核验~~（已完成，勘误为 Curry 1303.3255）②sheaf 截面上后验定义的形式化草案 ③D 确认是否接受"收缩到专项而非大统一"。
+2. ~~Ghrist-Hiraoka 定理原文~~ **已一手核验（12-09 深夜，IEICE 摘要页：Ghrist & Hiraoka, NOLTA 2011, DOI 10.34385/proc.45.A4L-C3，"0-th network coding sheaf cohomology is equivalent to information flows"——当日"查无此文"系 arXiv 单源假阴性，见节点 A"引用勘误的勘误"行）**；Callahan&Catanach EGIG 公理、LANO 180× 仍为二手转述，引用前读原文。
+3. 本裁决是**方向裁决**，不是立项书。节点 A 立项前需：①~~Ghrist-Hiraoka 原文核验~~（已完成，IEICE 一手确认该文真实存在）②sheaf 截面上后验定义的形式化草案 ③D 确认是否接受"收缩到专项而非大统一"。
 4. idea53 的否决不因本调研改变。
 
 ## 六、下一步（待 D 裁决优先级）
 
-- [x] 节点 A 立项前置①：~~Ghrist-Hiraoka 原文核验~~ 已完成（12-09 一手核验：查无此文，勘误为 Curry 1303.3255 van Kampen 定理）
+- [x] 节点 A 立项前置①：~~Ghrist-Hiraoka 原文核验~~ 已完成（12-09 深夜 IEICE 一手核验：Ghrist & Hiraoka, NOLTA 2011, DOI 10.34385/proc.45.A4L-C3，该文真实存在；当日 arXiv 单源"查无此文"系假阴性）
 - [ ] 节点 A 立项前置②：sheaf-EIG 形式化草案（sheaf 截面上后验定义 + 信息度量 F 的流形/黎曼度量选型，可派 arena）
 - [ ] "NTK 分叉=收敛域边界" novelty 查新（节点 C 强角度，未验证）
 - [ ] D 裁决：A/B/C 三节点的优先级与资源分配
