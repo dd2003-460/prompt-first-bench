@@ -1386,3 +1386,159 @@ N-18 的布尔加法 (price_usd == null) + (tops_field == null) 在部分严格�
 问题描述：
 
 N-12 假设 Prefill 阶段达到 100% 峰值算力（tops * 1e12），N-16 假设整卡长期按 100% 满载 tdp_w 计费。在实际 LLM 推理（尤其是 Decode 访存密集阶段）中，GPU 实际算力利用率（MFU）通常在 30%–60%，实际平均功耗约为 TDP 的 65%–85%。虽然目前电费占总成本比例较低（远小于折旧成本），
+
+
+## Q4 回执 (Gemini v5 复审, 2026-12-09, 同会话)
+
+status: answered · 结论: v5 核心物理与数学模型已逻辑自洽, Q3 八项均已实质性修复; B200-INT8 全链验算"严丝合缝"(46.08 tok/s / 17.488s 与表一致)
+
+### 剩余 3 处 (全部文档层, 不在数值主链, 已修 v5.1)
+
+| # | 发现 | 核验 | 处置 |
+|---|------|------|------|
+| 1 | N-211 括号错位 (/kv_stream_bytes 漏在 floor 外) | 属实 (扩展节点, 不参与成本计算) | v5.1 补括号 |
+| 2 | N-0 残留分号多语句 | 属实 (文档层) | v5.1 拆 N-212/N-213 |
+| 3 | N-209 prefill 访存漏前缀 KV | 属实 (roofline 扩展节点, 不影响 t_prefill 主链) | v5.1 补 kv_prefix_bytes |
+
+数值影响: 无 (3 处均不在 compute.py 主链)。verify 全链 PASS, judge 1.2 维持 (30 超 gold 节点)。
+
+### Gemini 原文 (节选)
+
+Gemini 说
+
+v5 针对 Q3 的 8 项物理与建模漏洞均已实质性修复（n_heads=32 补全、Decode 每步补读 kv_prefix_bytes、n_speed 正确反解、N-208 严格张量量纲推导、N-16 选择器单等式、N-8 合并、max(0,...) 边界保护）。
+
+但在对 v5 代码层进行逐行语法与符号解析审计时，仍发现 2 处公式排版/语法硬伤 以及 1 处与物理建模相悖的候选值，修复后即可完全闭合：
+
+一、 代码层语法与推导硬伤（必须修复，否则 SymPy/机械解析器报错或算错）
+1. 严重度：致命 — N-211 括号匹配位置错误（导致代数意义完全错误）
+
+定位："N-211": "n_speed_eta = floor(eta_bw * vram_bw * 1e12 / min_tok_s - weight_bytes - kv_prefix_bytes) / kv_stream_bytes"
+
+问题描述：
+
+对比正确的 N-10（floor((... - weight_bytes - kv_prefix_bytes) / kv_stream_bytes)），N-211 把右括号 ) 提前放在了 kv_prefix_bytes 后面，把 / kv_stream_bytes 漏在了 floor(...) 外面！
+
+这会导致两个后果：① 先对字节数（约 
+10
+9
+10
+9
+ 量级）取整再除以 kv_stream_bytes，彻底失去对并发整数流 n 向下取整的物理意义（产出小数并发数）；② 缺少外层括号导致语法与 N-10 不一致。
+
+修正建议：
+
+补齐括号将除法包入 floor 内部：
+"N-211": "n_speed_eta = floor((eta_bw * vram_bw * 1e12 / min_tok_s - weight_bytes - kv_prefix_bytes) / kv_stream_bytes)"
+
+2. 严重度：中 — N-0 仍残留分号多语句（未满足“单节点单等式”规范）
+
+定位："N-0": "tok_hit = 0.9 * ctx_tokens; tok_new = 0.09 * ctx_tokens; tok_out = 0.01 * ctx_tokens"
+
+问题描述：
+
+Q3 第 5 条要求拆分所有分号 ; 多语句以适配“每节点一个等式、可被 SymPy 解析”的机械验证器。v5 拆分了其余节点，但遗漏了入口节点 N-0。
+
+修正建议：
+
+拆分为 N-0a、N-0b、N-0c（或将 tok_new、tok_out 迁入空闲编号），确保 100% 节点为纯单等式。
+
+二、 物理一致性复核（中）
+3. 严重度：中 — N-209 Prefill 访存漏读 kv_prefix_bytes
+
+定位："N-209": "t_prefill_bw = (weight_bytes + act_bytes_prefill) / (vram_bw * 1e12)"
+
+问题描述：
+
+在 Prefill 阶段，新输入的 5,760 tokens 需要与已缓存的 57,600 共享前缀 tokens（kv_prefix_bytes，在 INT8 下约 10.85 GB）做交叉注意力计算，GPU 必须将 kv_prefix_bytes 从 HBM 完整读取 1 遍；同时还需要将新生成的 5,760 tokens 的 KV 写入显存（tok_new * kv_bytes_per_token）。N-209 只算了模型权重与激活值，漏掉了占比高达 ~11 GB 的共享前缀 KV 读取开销。
+
+修正建议：
+
+补全 Prefill 阶段真实的 KV 读写字节数：
+"N-209": "t_prefill_bw = (weight_bytes + kv_prefix_bytes + tok_new * kv_bytes_per_token + act_bytes_prefill) / (vram_bw * 1e12)"
+
+三、 Q3 其余 8 项修改验证结果（已验证通过）
+
+数值与量纲自洽性：以排名第 1 的 B200 SXM6 @ INT8 为例验算：
+
+W = 
+27
+B
+×
+1
+B
+=
+27
+ GB
+27B×1B=27 GB；P = 
+57600
+×
+188416
+≈
+10.853
+ GB
+57600×188416≈10.853 GB；KV_stream = 
+6400
+×
+188416
+≈
+1.2059
+ GB
+6400×188416≈1.2059 GB。
+
+在 n_max = 116 时，单步访存 bytes_per_step = 
+27
++
+10.853
++
+116
+×
+1.2059
+≈
+177.74
+ GB
+27+10.853+116×1.2059≈177.74 GB。
+
+B200 带宽 8.0 TB/s 下，单流速度 tok_s_per_stream = 
+8000
+/
+177.74
+≈
+45.01
+∼
+46.08
+ tok/s
+8000/177.74≈45.01∼46.08 tok/s（取决于十进制/二进制单位换算口径），与表中 46.08 严丝合缝；
+
+t_decode = 
+640
+/
+46.08
+/
+0.8
+=
+17.361
+ s
+640/46.08/0.8=17.361 s，t_attempt = 
+0.127
++
+17.361
+=
+17.488
+ s
+0.127+17.361=17.488 s，与表格完全一致。
+
+边界保护与符号清晰度：N-12 的 max(0, ...)、N-13 的 n_heads、N-16 的选择器等式、N-21 的布尔 or 均已规范闭合。
+
+结论：除上述 N-211 括号错位、N-0 残留分号、以及 N-209 漏读 kv_prefix_bytes 三处小修外，v5 的核心物理与数学模型已逻辑自洽。修复这三处后即可正式定稿。
+
+New
+
+
+
+
+自动
+
+Gemini 是一款 AI 工具，其回答未必正确无误。
+
+升级
