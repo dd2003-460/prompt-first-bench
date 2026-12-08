@@ -32,8 +32,9 @@ PARAMS = {
     "ratio_hit_new_out": (90, 9, 1),  # 题面比例
     # 口径: 57600 命中(驻留, 共享前缀) / 5760 新输入(prefill) / 640 输出(decode)
     "tok_hit": 57600, "tok_new": 5760, "tok_out": 640,
-    # KV 结构 (27B 典型: 46 层, 16 KV 头, head_dim 128; A2 指正 v1 误用 80 层)
-    "n_layers": 46, "n_kv_heads": 16, "head_dim": 128,
+    # KV 结构 (27B 典型: 46 层, 16 KV 头, 128 维; A2 指正 v1 误用 80 层)
+    # n_heads=query 头数 (Gemma-2-27B 级 32 头; v5 Q3 审计 #3: attention FLOPs 需 query 头数)
+    "n_layers": 46, "n_kv_heads": 16, "n_heads": 32, "head_dim": 128,
     # 场景常数
     "price_kwh_usd": 0.15,            # 电价, 敏感性 0.10/0.30
     "util_life_years": 3,             # 折旧年限 (R11: 3 年, 敏感性 5 年)
@@ -58,7 +59,9 @@ def prefill_flops(P=PARAMS):
     """R7: prefill 总 FLOPs = Linear/FFN(2P*tok_new) + Attention(QK^T+PV, 因果 1/2).
     attn = 4 * L * d * tok_new * (tok_hit + tok_new/2)  (公开 attention FLOPs 公式)."""
     lin = 2 * P["params_b"] * P["tok_new"]
-    attn = 4 * P["n_layers"] * P["head_dim"] * P["tok_new"] * (P["tok_hit"] + P["tok_new"] / 2)
+    # v5 (Q3 审计 #3): attention FLOPs = 4*L*n_heads*d*tok_new*(tok_hit+tok_new/2)
+    # v2 漏 n_heads 乘子 (QK^T/PV 按 query 总维 n_heads*head_dim 计), 低估 32x
+    attn = 4 * P["n_layers"] * P["n_heads"] * P["head_dim"] * P["tok_new"] * (P["tok_hit"] + P["tok_new"] / 2)
     return lin + attn
 
 def load_cards():
@@ -119,17 +122,22 @@ def evaluate(card, quant, P=PARAMS):
     bw_bytes = bw * 1e12
     w_bytes = P["params_b"] * bps
     kv_stream_bytes = (P["tok_new"] + P["tok_out"]) * kvb
+    # v5 (Q3 审计 #4): 共享前缀 KV 每 decode 步从显存读 1 次 (n 条流共享同一前缀,
+    # 但 attention 每步必须读全前缀 K/V) -> 每步字节 = W + P + n*KV_stream
+    kv_prefix_bytes = P["tok_hit"] * kvb
 
     # R3/R6: 批处理带宽模型 + 显存随 n 扩容.
-    # 每步字节 = W + n*KV_stream (权重 1 份被 n 摊薄); 单流 tok/s = BW / bpt(n)
-    # n_max = min( 速度约束 floor(BW/(W+20*KV_s)), 显存约束 floor((VRAM-W-KV_prefix-WS)/KV_s) )
-    n_speed = int(bw_bytes // (w_bytes + P["min_tok_s"] * kv_stream_bytes))
+    # 每步字节 = W + P + n*KV_stream (权重/前缀各 1 份被 n 摊薄); 单流 tok/s = BW / bpt(n)
+    # v5 (Q3 审计 #5): 速度约束 BW/(W+P+n*KV)>=min_tok_s 的正确代数反解
+    # n_speed = floor((BW/min_tok_s - W - P)/KV_s) (v2 的 BW/(W+m*KV) 是错误变形,
+    # 对小带宽卡方向偏松: 会放行违反 min_tok_s 约束的并发)
+    n_speed = int(max(0, (bw_bytes // P["min_tok_s"] - w_bytes - kv_prefix_bytes) // kv_stream_bytes))
     n_vram = int((vram * 1e9 - w_bytes - P["tok_hit"] * kvb - P["workspace_gb"] * 1e9)
                  // kv_stream_bytes)
     n_max = max(0, min(n_speed, n_vram))
     if n_max < 1:
         # 区分: 速度不满足 (物理不可行) vs 仅显存不满足 (n=1 速度够但显存不够)
-        tok_s_1 = bw_bytes / (w_bytes + kv_stream_bytes)
+        tok_s_1 = bw_bytes / (w_bytes + kv_prefix_bytes + kv_stream_bytes)  # v5: 含前缀
         if tok_s_1 >= P["min_tok_s"]:
             need = (w_bytes + P["tok_hit"] * kvb + kv_stream_bytes + P["workspace_gb"] * 1e9) / 1e9
             return False, {"status": "不可行",
@@ -141,7 +149,7 @@ def evaluate(card, quant, P=PARAMS):
                        "reason": f"速度不足: 单流 {tok_s_1:.1f} tok/s < {P['min_tok_s']} tok/s (memory-bound 上界)",
                        "tok_s_single": round(tok_s_1, 2), "n_speed": n_speed, "n_vram": n_vram}
 
-    tok_s = bw_bytes / (w_bytes + n_max * kv_stream_bytes)   # 满并发每流
+    tok_s = bw_bytes / (w_bytes + kv_prefix_bytes + n_max * kv_stream_bytes)  # v5: 每步读全前缀
     vram_need_gb = (w_bytes + P["tok_hit"] * kvb + n_max * kv_stream_bytes
                     + P["workspace_gb"] * 1e9) / 1e9
 
@@ -168,12 +176,12 @@ def evaluate(card, quant, P=PARAMS):
         "dep_per_h": round(dep_per_h, 6), "e_per_h": round(e_per_h, 6),
         "p": p, "tops_used": tops, "tops_basis": tops_basis(quant), "bps": bps,
         "derivation": (f"weight={P['params_b']/1e9:.0f}B x {bps}B={weight_gb:.1f}GB; "
-                       f"KV={kvb}B/tok x (46层/16头/128维); 前缀KV={kv_prefix_gb:.2f}GB(1份共享); "
+                       f"KV={kvb}B/tok x (46层/16KV头/32q头/128维); 前缀KV={kv_prefix_gb:.2f}GB(1份共享, 每步读); "
                        f"每流KV={kv_stream_gb:.2f}GB(5760+640); "
-                       f"n_speed=floor(BW/(W+20*KV_s))={n_speed}, n_vram={n_vram} -> n_max={n_max}; "
+                       f"n_speed=floor((BW/20-W-P)/KV_s)={n_speed}, n_vram={n_vram} -> n_max={n_max}; "
                        f"vram_need={vram_need_gb:.1f}<={vram}; "
-                       f"tok_s=BW/(W+n*KV_s)={tok_s:.1f}; "
-                       f"t_prefill={(prefill_flops(P))/1e12:.2f}TFLOP(Linear+Attn)/{tops:.1f}e12={t_prefill_s:.3f}s; "
+                       f"tok_s=BW/(W+P+n*KV_s)={tok_s:.1f}; "
+                       f"t_prefill={(prefill_flops(P))/1e12:.2f}TFLOP(Linear+Attn,32q头)/{tops:.1f}e12={t_prefill_s:.3f}s; "
                        f"t_decode=640/{tok_s:.1f}/{p}={t_decode_s:.2f}s (1/p 重试口径); "
                        f"cost=(t_att x (price/{life_h:.0f}h + tdp/1000 x {P['price_kwh_usd']}))/n_max/3600"),
     }
