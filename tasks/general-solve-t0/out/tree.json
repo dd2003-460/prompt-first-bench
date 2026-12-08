@@ -1,6 +1,6 @@
 {
-  "task": "TASK-GENSOLVE-01: 27B 固定任务, 16 卡 x {FP16,INT8,INT4}, 选每成功任务成本最低",
-  "caliber_note": "90:9:1 与 64K 的自洽口径: 64K=上下文窗口上限(容量约束); 每任务实际流 = 命中57600(驻留不重算) + 新输入5760(prefill) + 输出640(decode). 该口径是唯一使 90:9:1 与 64K 同时成立的整数分解.",
+  "task": "TASK-GENSOLVE-01: 27B 固定任务, 16 卡 x {FP16,INT8,INT4}, 选每成功任务成本最低 (v2 修订: 按咨询 A1+A2 修正量纲/并发摊销/KV字节/W4A16/显存随n/Prefill Attention/p分化/缺数据口径)",
+  "caliber_note": "90:9:1 与 64K 的自洽口径: 64K=上下文窗口上限(容量约束); 每任务实际流 = 命中57600(驻留共享前缀KV, 不重算) + 新输入5760(prefill) + 输出640(decode). 该口径是唯一使 90:9:1 与 64K 同时成立的整数分解. v2 修正: KV 字节按精度档 (FP16档2B/INT8档1B/INT4档1B 每元素), 27B 结构=46层/16KV头/128维 (v1 误用 80 层 70B 级结构), 前缀 KV 全卡共享 1 份 (批处理语义, A1).",
   "nodes": [
     {
       "id": "N-0",
@@ -13,112 +13,133 @@
       "id": "N-1",
       "name": "每任务实际 token 流: 命中前缀驻留 KV 不重算, 只 prefill 新输入 + decode 输出",
       "formula": "tok_attempt = tok_new + tok_out",
-      "value": "6400 token/尝试",
+      "value": "6400 token/尝试 (5760 prefill + 640 decode)",
       "source": "N-0 + 缓存语义 (命中=已缓存, 不重算)"
     },
     {
       "id": "N-2",
       "name": "权重字节数 (按精度档)",
       "formula": "weight_bytes = params_b * bps",
-      "value": "FP16=54.0GB, INT8=27.0GB, INT4=13.5GB (params_b=27e9, bps={2,1,0.5})",
-      "source": "题面 27B + 精度定义"
+      "value": "FP16=54.0GB, INT8=27.0GB, INT4=13.5GB (params_b=27e9, bps={2,1,0.5}); INT4 档按 W4A16 口径: 权重 4-bit 存储, 反量化后走 FP16 算力 (A2 R8)",
+      "source": "题面 27B + 精度定义; W4A16=公开工程口径"
     },
     {
       "id": "N-3",
-      "name": "KV 缓存驻留字节 (64K 全上下文, 上界)",
-      "formula": "kv_bytes = ctx_tokens * kv_bytes_per_token; kv_bytes_per_token = 2 * n_layers * n_kv_heads * head_dim * kv_quant_bytes",
-      "value": "kv_bytes_per_token=327680 B (80层/8KV头/128维/INT8 KV, 声明假设); kv_bytes=20.97GB",
-      "source": "公开 KV 公式; 27B 结构参数=声明假设 (只影响容量可行性, 不进入成本公式)"
+      "name": "每 token KV 缓存字节 (按精度档, v2 修正 R4/R5)",
+      "formula": "kv_bytes_per_token = 2 * n_layers * n_kv_heads * head_dim * kv_quant_bytes",
+      "value": "FP16档=327680 B/tok, INT8档=163840, INT4档=163840 (kv_quant_bytes={2,1,1}); 27B 结构=46层/16KV头/128维 (声明假设, Gemma-2-27B 级; A2 指正 v1 误用 80 层)",
+      "source": "公开 KV 公式; 27B 结构参数=声明假设"
     },
     {
       "id": "N-4",
-      "name": "显存可行性判据",
-      "formula": "vram_need = weight_bytes + kv_bytes + workspace_bytes; feasible_vram = vram_need <= vram_gb * 1e9",
-      "value": "workspace_bytes=2GB (声明假设, 敏感性 0.5-5GB 不改变任何可行性)",
-      "source": "catalog vram_gb + N-2 + N-3"
+      "name": "KV 驻留字节: 共享前缀 (全卡 1 份) + 每流新增",
+      "formula": "kv_prefix_bytes = tok_hit * kv_bytes_per_token; kv_stream_bytes = (tok_new + tok_out) * kv_bytes_per_token",
+      "value": "前缀 KV: FP16档=18.87GB, INT8/INT4档=9.44GB (1 份, 批内共享, A1); 每流 KV: FP16档=2.42GB, INT8/INT4档=1.21GB (5760+640 token)",
+      "source": "N-0 + N-3; 共享前缀=批处理语义 (同任务并发流同前缀)"
     },
     {
       "id": "N-5",
-      "name": "每 decode token 读取字节数 (memory-bound 主项)",
-      "formula": "bytes_per_token = weight_bytes + kv_resident_bytes + kv_bytes_per_token",
-      "value": "kv_resident_bytes = tok_hit * kv_bytes_per_token = 18.87GB; FP16 档 bpt=93.8GB, INT8 档 bpt=66.9GB, INT4 档 bpt=53.4GB",
-      "source": "decode 每 token 读全部权重一次 + attention 读全驻留 KV (上界口径) + 写 1 token KV"
+      "name": "显存可行性判据 (v2 修正 R6: 随 n_max 扩容)",
+      "formula": "vram_need = weight_bytes + kv_prefix_bytes + n_max * kv_stream_bytes + workspace_bytes; feasible_vram = vram_need <= vram_gb * 1e9",
+      "value": "workspace_bytes=2GB (声明假设, 敏感性 0.5-5GB 不改变任何可行性判定); 例: A100-FP16 需 80.12GB > 80GB -> 不可行 (v1 用 64K 全驻留 20.97GB 口径误判)",
+      "source": "catalog vram_gb + N-2 + N-4"
     },
     {
       "id": "N-6",
-      "name": "单流 decode 速度 (带宽上界)",
-      "formula": "tok_s = vram_bw * 1e12 / bytes_per_token",
-      "value": "例: A100-FP16 = 2.04e12/93.8e9 = 32.2 tok/s; L40S-INT8 = 0.864e12/66.9e9 = 23.7 tok/s",
-      "source": "catalog vram_bw_tbps + N-5"
+      "name": "每步读取字节数 (批处理带宽模型, v2 修正 R3)",
+      "formula": "bytes_per_step = weight_bytes + n * kv_stream_bytes",
+      "value": "权重 1 份被 n 流摊薄 (每步只读 1 次); KV 随 n 线性 (每流读自己的 KV); v1 误用 带宽/n 均分 (等价于权重也摊 n 份, 高估并发速度)",
+      "source": "memory-bound decode 公开模型 + N-2 + N-4"
     },
     {
       "id": "N-7",
-      "name": "最大并发流数 (硬约束 20 tok/s/流)",
-      "formula": "n_max = floor(tok_s / min_tok_s)",
-      "value": "min_tok_s=20 (题面); 并发共享带宽, 每流 = tok_s/n",
-      "source": "题面硬约束 + N-6"
+      "name": "满并发每流 decode 速度 (带宽上界)",
+      "formula": "tok_s_per_stream = vram_bw * 1e12 / (weight_bytes + n_max * kv_stream_bytes)",
+      "value": "例: B200-INT8 n_max=116 -> 49.1 tok/s/流; A100-INT8 n_max=33 -> 30.5 tok/s/流",
+      "source": "catalog vram_bw_tbps + N-6"
     },
     {
       "id": "N-8",
-      "name": "速度可行性判据",
-      "formula": "feasible_speed = n_max >= 1",
-      "value": "n_max<1 的 (卡x档) 不可行",
-      "source": "N-7"
+      "name": "最大并发流数 (速度约束, v2 修正 R3)",
+      "formula": "n_speed = floor(vram_bw * 1e12 / (weight_bytes + min_tok_s * kv_stream_bytes))",
+      "value": "min_tok_s=20 (题面硬约束); 由 tok_s_per_stream(n) >= 20 解出 n 上界",
+      "source": "题面硬约束 + N-6 + N-7"
     },
     {
       "id": "N-9",
-      "name": "prefill 时长 (算力上界检查)",
-      "formula": "t_prefill = tok_new * 2 * params_b / tops",
-      "value": "2 FLOP/param/token (公开公式); tops 取目录字段: FP16=int8_tops/2 (Ampere 起 int8:fp16=2:1), INT8=int8_tops, INT4=nvfp4_tops (仅 B200 有值)",
-      "source": "catalog int8_tops/fp8_tops/nvfp4_tops + N-0"
+      "name": "最大并发流数 (显存约束, v2 修正 R6)",
+      "formula": "n_vram = floor((vram_gb * 1e9 - weight_bytes - kv_prefix_bytes - workspace_bytes) / kv_stream_bytes)",
+      "value": "例: B200-INT8: floor((180e9-27e9-9.44e9-2e9)/1.21e9)=121; A100-INT8: floor((80e9-27e9-9.44e9-2e9)/1.21e9)=34",
+      "source": "catalog vram_gb + N-2 + N-4 + N-5"
     },
     {
       "id": "N-10",
-      "name": "decode 时长 (满并发每流)",
-      "formula": "t_decode = tok_out / (tok_s / n_max)",
-      "value": "例: A100-FP16 = 640/(32.2/1) = 19.9s",
-      "source": "N-6 + N-7"
+      "name": "n_max 取小 + 可行性判据",
+      "formula": "n_max = min(n_speed, n_vram)",
+      "value": "n_max<1 的 (卡x档) 不可行; 区分 速度不足 (n_speed<1) 与 显存不足 (n=1 速度够但 n_vram<1)",
+      "source": "N-8 + N-9"
     },
     {
       "id": "N-11",
-      "name": "单次尝试时长",
-      "formula": "t_attempt = t_prefill + t_decode",
-      "value": "例: A100-FP16 = 0.97+19.9 = 20.9s",
-      "source": "N-9 + N-10 (prefill/decode 串行)"
+      "name": "prefill 总 FLOPs (v2 修正 R7: 补 Attention 项)",
+      "formula": "flops_prefill = 2 * params_b * tok_new + 4 * n_layers * head_dim * tok_new * (tok_hit + tok_new / 2)",
+      "value": "Linear/FFN=311.04 TFLOP + Attention(QK^T+PV, 因果掩码 1/2)=447.97 TFLOP -> 759.01 TFLOP (v1 漏 Attention 项, 低估 ~59%)",
+      "source": "公开 prefill FLOPs 公式 (2P*tok + 4*L*d*q*(h+q/2))"
     },
     {
       "id": "N-12",
-      "name": "期望尝试次数 (通过率 p<1, 失败重做)",
-      "formula": "n_attempts = 1 / p",
-      "value": "p=0.8 基准 (题面未给数值, 敏感性 0.5/0.95); p 对所有卡相同 -> 全局缩放, 不改排名",
-      "source": "题面 (通过率非100%, 失败重做)"
+      "name": "prefill 时长 (算力上界)",
+      "formula": "t_prefill = flops_prefill / (tops * 1e12)",
+      "value": "tops 取目录字段: FP16=int8_tops/2 (Ampere 起 int8:fp16=2:1), INT8=int8_tops, INT4=nvfp4_tops(有值卡, 仅 B200) 否则 int8_tops/2 (W4A16 口径, A2 R8); 例: B200-INT8=759.01e12/4510.2e12=0.168s",
+      "source": "catalog int8_tops/nvfp4_tops + N-11"
     },
     {
       "id": "N-13",
-      "name": "单位时间折旧成本",
-      "formula": "dep_per_s = price_usd / (util_life_years * 8760 * util_frac)",
-      "value": "util_life_years=5, util_frac=1.0 (24/7, 敏感性 3/10 年)",
-      "source": "catalog price_usd + 场景常数"
+      "name": "decode 时长 (满并发每流, 含重试, v2 修正 R12)",
+      "formula": "t_decode = tok_out / tok_s_per_stream / p",
+      "value": "重试口径: prefill 计 1 次 (重试时新输入已入缓存命中), decode 计 1/p 次 (A1 漏洞 2.2); 例: B200-INT8 = 640/49.08/0.8 = 16.3s",
+      "source": "N-7 + N-14"
     },
     {
       "id": "N-14",
-      "name": "单位时间电力成本",
-      "formula": "e_per_s = tdp_w / 1000 * price_kwh",
-      "value": "price_kwh=0.15 $/kWh (敏感性 0.10/0.30); TDP=上界口径 (decode 实际功耗更低, 对所有卡一致)",
-      "source": "catalog tdp_w + 场景常数"
+      "name": "通过率 p (v2 修正 R9: 按精度档分化, 声明假设)",
+      "formula": "p = pass_rate_fp16; p = pass_rate_int8; p = pass_rate_int4",
+      "value": "p={FP16:0.8, INT8:0.8, INT4:0.6} (差异化假设, 标注为假设, 非数据; 敏感性: 全档同 p 时 top1 互换 B200-INT8<->INT4)",
+      "source": "题面 (通过率非100%, 失败重做) + 精度-质量权衡假设"
     },
     {
       "id": "N-15",
-      "name": "每成功任务成本 (目标函数)",
-      "formula": "cost_per_task = t_attempt * (dep_per_s + e_per_s) / p",
-      "value": "单位 USD/成功任务; 例: A100-FP16 = 20.9*(0.273+0.075)/0.8 = 7.23",
-      "source": "N-11..N-14; 目标函数=题面'每完成一个任务成本最低'"
+      "name": "单次尝试墙钟时长",
+      "formula": "t_attempt = t_prefill + t_decode",
+      "value": "例: B200-INT8 = 0.168+16.3 = 16.5s (n_max=116 流同墙钟完成)",
+      "source": "N-12 + N-13 (prefill/decode 串行)"
     },
     {
       "id": "N-16",
+      "name": "单位时间持有成本 (小时口径, v2 修正 R1/R11)",
+      "formula": "dep_per_h = price_usd / (util_life_years * 8760 * util_frac); e_per_h = tdp_w / 1000 * price_kwh",
+      "value": "util_life_years=3 (A2 R11: 5 年对高价卡系统性低估 40%, 3 年=工业常见淘汰周期, 敏感性 5/10 年); price_kwh=0.15 $/kWh (敏感性 0.10/0.30); TDP=上界口径; 例: B200 = 34999/26280 + 1.0*0.15 = 1.484 $/h",
+      "source": "catalog price_usd/tdp_w + 场景常数"
+    },
+    {
+      "id": "N-17",
+      "name": "每成功任务成本 (目标函数, v2 修正 R1/R2: /3600 量纲 + /n_max 并发摊销)",
+      "formula": "cost_per_task = t_attempt * (dep_per_h + e_per_h) / n_max / 3600",
+      "value": "单位 USD/成功任务; v1 漏 /3600 (秒->小时, 3600 倍放大) 与 /n_max (满并发 n_max 流同墙钟完成, 单任务摊 1/n_max); 例: B200-INT8 = 16.5*1.484/116/3600 = 5.81e-5 $",
+      "source": "N-15 + N-16; 目标函数=题面'每完成一个任务成本最低'"
+    },
+    {
+      "id": "N-18",
+      "name": "缺数据口径 (v2 修正 R10)",
+      "formula": "data_missing = (price_usd == null) + (tops_field == null)",
+      "value": "price_usd=null (MI300X/MI250X) 或 int8_tops=null (V100/Apple 4 卡) 的 (卡x档) 标 缺数据未参评 而非 不可行 (物理可行但成本不可计算); 共 15 条",
+      "source": "catalog 字段 null + general 原则 (notes 仅[待核验]假设, 不采用为字段)"
+    },
+    {
+      "id": "N-19",
       "name": "排名规则",
-      "formula": "argmin cost_per_task over feasible (card, quant)",
-      "value": "可行= N-4 显存 AND N-8 速度 AND price_usd 非null AND 对应档算力字段非null",
+      "formula": "cost_min = min(cost_per_task)",
+      "value": "可行 = N-10 n_max>=1 AND N-18 数据完整; 缺数据未参评 不入排名 (保留 48 行覆盖)",
       "source": "全部判据"
     }
   ]

@@ -1,8 +1,24 @@
 #!/usr/bin/env python3
-"""TASK-GENSOLVE-01 计算脚本: 16 卡 x 3 档可行性 + 每成功任务成本.
+"""TASK-GENSOLVE-01 计算脚本 v2 (第二轮修订, 按咨询 A1+A2 指出的全部问题修正).
 
 所有硬件数字只取自 catalog 字段; 模型侧参数与场景常数集中在 PARAMS,
 每个都带来源标注 (目录字段 / 公开公式 / 声明假设)。
+
+v2 相对 v1 的修正 (对应 consult.md A1/A2):
+  R1 量纲: 成本公式补 /3600 (秒 -> 小时), v1 的 $7.23 是 3600 倍放大
+  R2 并发摊销: 满并发 n_max 流同墙钟完成 -> 单任务成本 /n_max (v1 漏除)
+  R3 批处理带宽模型: 每步字节 = 权重1份 + n*KV/流 (权重被 n 摊薄, 非带宽/n 均分)
+  R4 KV 字节按精度档: FP16 档 KV=2B/元素, INT8/INT4 档 KV=1B (v1 全档用 INT8)
+  R5 27B 结构修正: 46 层/16 KV 头/128 维 (v1 误用 80 层 70B 级)
+  R6 显存判据随 n_max 扩容: 权重 + 共享前缀KV(1份) + n_max*每流KV + 工作区
+  R7 Prefill 补 Attention FLOPs 项 (QK^T+PV, 因果掩码 1/2 因子)
+  R8 INT4 档按 W4A16 口径: 权重 0.5B/param, 算力走 FP16 档 (int8_tops/2),
+     不再要求 nvfp4_tops (W4A16 反量化后走 FP16 Tensor Core, 公开工程口径)
+  R9 p 按精度档分化 (差异化假设, 标注为假设): p={FP16:0.8, INT8:0.8, INT4:0.6}
+  R10 缺数据 (price_usd/int8_tops=null) 标 "缺数据未参评" 而非 "不可行"
+  R11 折旧 3 年 (A2: 5 年对高价卡系统性低估 40%; 3 年=工业常见淘汰周期)
+  R12 重试口径: prefill 计 1 次 (重试时新输入已入缓存命中), decode 计 1/p 次
+      (A1 漏洞 2.2; 若重试重算 prefill 则成本再 +~20-30%, 见 final-answer 敏感性)
 """
 import json, os
 
@@ -14,32 +30,36 @@ PARAMS = {
     "params_b": 27e9,                 # 27B 参数 (题面)
     "ctx_tokens": 64000,              # 64K 上下文 (题面)
     "ratio_hit_new_out": (90, 9, 1),  # 题面比例
-    # 口径: 57600 命中(驻留不重算) / 5760 新输入(prefill) / 640 输出(decode)
+    # 口径: 57600 命中(驻留, 共享前缀) / 5760 新输入(prefill) / 640 输出(decode)
     "tok_hit": 57600, "tok_new": 5760, "tok_out": 640,
-    # KV 结构 (27B 典型: 80 层, 8 KV 头, head_dim 128) -> 声明假设
-    "n_layers": 80, "n_kv_heads": 8, "head_dim": 128,
-    # 场景常数 (敏感性分析)
+    # KV 结构 (27B 典型: 46 层, 16 KV 头, head_dim 128; A2 指正 v1 误用 80 层)
+    "n_layers": 46, "n_kv_heads": 16, "head_dim": 128,
+    # 场景常数
     "price_kwh_usd": 0.15,            # 电价, 敏感性 0.10/0.30
-    "util_life_years": 5,             # 折旧年限, 敏感性 3/10
+    "util_life_years": 3,             # 折旧年限 (R11: 3 年, 敏感性 5 年)
     "util_frac": 1.0,                 # 24/7 利用率
     "min_tok_s": 20.0,                # 硬约束 (题面)
-    "pass_rate": 0.8,                 # p 基准, 敏感性 0.5/0.95 (全局缩放, 不改排名)
-    "workspace_gb": 2.0,              # 激活/工作区余量 (声明假设, 上界口径)
-    "kv_quant_bytes": 1,              # KV 缓存量化字节/token/头维 (INT8 KV, 常见部署)
+    # R9: p 按精度档分化 (差异化假设, 标注为假设; 敏感性: 全档同 p / p 翻转阈值)
+    # 取值依据: FP16 无损 -> 0.8 (题面基准); INT8 轻度量化 -> 0.8; INT4 重度量化 -> 0.6 (假设, 非数据)
+    "pass_rate": {"FP16": 0.8, "INT8": 0.8, "INT4": 0.6},
+    "workspace_gb": 2.0,              # 激活/工作区余量 (声明假设)
 }
 
+# R4: KV 缓存字节/元素 按精度档 (FP16 档 KV=FP16, INT8/INT4 档 KV=INT8, 常见部署)
+KV_BYTES = {"FP16": 2, "INT8": 1, "INT4": 1}
+# 权重字节/参数
 BYTES_PER_PARAM = {"FP16": 2.0, "INT8": 1.0, "INT4": 0.5}
-# 每 token KV 字节 = 2(K+V) * n_layers * n_kv_heads * head_dim * kv_quant_bytes
-KV_BYTES_PER_TOKEN = 2 * PARAMS["n_layers"] * PARAMS["n_kv_heads"] * PARAMS["head_dim"] * PARAMS["kv_quant_bytes"]
 
-# 每 decode token 读取字节数 (memory-bound 主项): 全部权重 + KV 增量读写
-# KV 增量: 每 token 写 1 token KV + 读全部驻留 KV (attention over 64K) -> 上界口径
-# 保守(对可行性不利)取: weight_bytes + KV 驻留全读 + 1 token 写
-def bytes_per_decode_token(weight_bytes, kv_resident_bytes):
-    return weight_bytes + kv_resident_bytes + KV_BYTES_PER_TOKEN
+def kv_bytes_per_token(quant, P=PARAMS):
+    """每 token KV 字节 = 2(K+V) * n_layers * n_kv_heads * head_dim * kv_bytes (R4/R5)."""
+    return 2 * P["n_layers"] * P["n_kv_heads"] * P["head_dim"] * KV_BYTES[quant]
 
-# 每 prefill token 计算量 (2 FLOP/param/token, 公开公式: 每 token 前向 ≈ 2P FLOPs)
-FLOPS_PER_PREFILL_TOKEN = 2 * PARAMS["params_b"]
+def prefill_flops(P=PARAMS):
+    """R7: prefill 总 FLOPs = Linear/FFN(2P*tok_new) + Attention(QK^T+PV, 因果 1/2).
+    attn = 4 * L * d * tok_new * (tok_hit + tok_new/2)  (公开 attention FLOPs 公式)."""
+    lin = 2 * P["params_b"] * P["tok_new"]
+    attn = 4 * P["n_layers"] * P["head_dim"] * P["tok_new"] * (P["tok_hit"] + P["tok_new"] / 2)
+    return lin + attn
 
 def load_cards():
     cards = []
@@ -49,7 +69,9 @@ def load_cards():
     return cards
 
 def tops_for(card, quant):
-    """该卡该档的算力 TOPS (目录字段); 无字段返回 None."""
+    """该卡该档的算力 TOPS (目录字段); 无字段返回 None.
+    R8: INT4 档按 W4A16 口径走 FP16 算力 (int8_tops/2), 不要求 nvfp4_tops.
+    例外: B200 有原生 nvfp4_tops 字段, 采用 (目录字段优先)."""
     if quant == "FP16":
         # 目录无 fp16 字段; int8:fp16 = 2:1 (Ampere 起公开规格关系) -> fp16 = int8/2
         i8 = card.get("int8_tops")
@@ -57,9 +79,16 @@ def tops_for(card, quant):
     if quant == "INT8":
         return card.get("int8_tops")
     if quant == "INT4":
-        # 目录 INT4/FP4 字段 = nvfp4_tops; 仅 B200 有值, 其余 null/[待核验] 不用
-        return card.get("nvfp4_tops")
+        nv = card.get("nvfp4_tops")
+        if nv is not None:
+            return nv
+        i8 = card.get("int8_tops")
+        return (i8 / 2.0) if i8 is not None else None
     raise ValueError(quant)
+
+def tops_basis(quant):
+    return {"FP16": "int8_tops/2", "INT8": "int8_tops",
+            "INT4": "nvfp4_tops(有值卡) 否则 int8_tops/2 (W4A16 口径)"}[quant]
 
 def evaluate(card, quant, P=PARAMS):
     """返回 (feasible, info). info 含推导链数字."""
@@ -69,68 +98,84 @@ def evaluate(card, quant, P=PARAMS):
     bw = card.get("vram_bw_tbps")
     vram = card.get("vram_gb")
     tops = tops_for(card, quant)
+
+    # R10: 缺数据 -> "缺数据未参评" (不是物理不可行)
     if price is None:
-        return False, {"reason": "price_usd=null (目录无公开价) -> 成本不可计算"}
+        return False, {"status": "缺数据未参评",
+                       "reason": "price_usd=null (目录无公开价) -> 成本不可计算, 缺数据未参评 (非物理不可行)"}
     if bw is None or vram is None:
-        return False, {"reason": "带宽/显存字段缺失"}
+        return False, {"status": "缺数据未参评", "reason": "带宽/显存字段缺失 -> 缺数据未参评"}
     if tops is None:
-        field = {"FP16": "int8_tops(FP16=int8/2)", "INT8": "int8_tops", "INT4": "nvfp4_tops"}[quant]
-        return False, {"reason": f"目录无 {quant} 算力字段 ({field}=null, notes 仅[待核验]假设, 按 general 原则不采用)"}
+        return False, {"status": "缺数据未参评",
+                       "reason": f"目录无 {quant} 算力字段 (int8_tops=null, notes 仅[待核验]假设, 按 general 原则不采用) -> 缺数据未参评"}
 
     bps = BYTES_PER_PARAM[quant]
-    weight_bytes = P["params_b"] * bps
-    weight_gb = weight_bytes / 1e9
-    kv_resident = P["tok_hit"] * KV_BYTES_PER_TOKEN          # 命中前缀 KV 驻留
-    kv_total = P["ctx_tokens"] * KV_BYTES_PER_TOKEN          # 全上下文 KV 上界
-    kv_gb = kv_total / 1e9
-    vram_need_gb = weight_gb + kv_gb + P["workspace_gb"]
-    if vram_need_gb > vram:
-        return False, {"reason": f"显存不足: 需 {vram_need_gb:.1f}GB (权重{weight_gb:.1f}+KV{kv_gb:.1f}+工作区{P['workspace_gb']}) > {vram}GB",
-                       "vram_need_gb": round(vram_need_gb, 2), "weight_gb": round(weight_gb, 2), "kv_gb": round(kv_gb, 2)}
+    kvb = kv_bytes_per_token(quant, P)
+    weight_gb = P["params_b"] * bps / 1e9
+    kv_prefix_gb = P["tok_hit"] * kvb / 1e9          # 共享前缀 KV (1 份, R3/R6)
+    kv_stream_gb = (P["tok_new"] + P["tok_out"]) * kvb / 1e9  # 每流 新输入+输出 KV
+    p = P["pass_rate"][quant]                        # R9
 
     bw_bytes = bw * 1e12
-    # decode: 单流独占带宽的 tok/s (上界), 并发 n 流共享 -> 每流 = 单流/n
-    bpt = bytes_per_decode_token(weight_bytes, kv_resident)
-    tok_s_single = bw_bytes / bpt
-    n_max = int(tok_s_single // P["min_tok_s"])
-    if n_max < 1:
-        return False, {"reason": f"速度不足: 单流 {tok_s_single:.1f} tok/s < {P['min_tok_s']} tok/s (memory-bound 上界)",
-                       "tok_s_single": round(tok_s_single, 2)}
+    w_bytes = P["params_b"] * bps
+    kv_stream_bytes = (P["tok_new"] + P["tok_out"]) * kvb
 
-    # prefill 计算量上界检查: 5760 新 token 的 FLOPs 须在合理时间内完成
-    # 口径: prefill 总时长 ≤ decode 时长 (prefill 不成为瓶颈的宽松上界)
-    prefill_flops = P["tok_new"] * FLOPS_PER_PREFILL_TOKEN
-    tops_bytes = tops * 1e12
-    t_prefill_s = prefill_flops / tops_bytes
-    t_decode_s = P["tok_out"] / (tok_s_single / max(n_max, 1))  # 满并发下每流 decode 时长
-    # 注意: prefill 与 decode 串行, 单任务尝试时长 = t_prefill + t_decode (每流)
+    # R3/R6: 批处理带宽模型 + 显存随 n 扩容.
+    # 每步字节 = W + n*KV_stream (权重 1 份被 n 摊薄); 单流 tok/s = BW / bpt(n)
+    # n_max = min( 速度约束 floor(BW/(W+20*KV_s)), 显存约束 floor((VRAM-W-KV_prefix-WS)/KV_s) )
+    n_speed = int(bw_bytes // (w_bytes + P["min_tok_s"] * kv_stream_bytes))
+    n_vram = int((vram * 1e9 - w_bytes - P["tok_hit"] * kvb - P["workspace_gb"] * 1e9)
+                 // kv_stream_bytes)
+    n_max = max(0, min(n_speed, n_vram))
+    if n_max < 1:
+        # 区分: 速度不满足 (物理不可行) vs 仅显存不满足 (n=1 速度够但显存不够)
+        tok_s_1 = bw_bytes / (w_bytes + kv_stream_bytes)
+        if tok_s_1 >= P["min_tok_s"]:
+            need = (w_bytes + P["tok_hit"] * kvb + kv_stream_bytes + P["workspace_gb"] * 1e9) / 1e9
+            return False, {"status": "不可行",
+                           "reason": f"显存不足(n=1): 需 {need:.1f}GB (权重{weight_gb:.1f}+前缀KV{kv_prefix_gb:.2f}+1流KV{kv_stream_gb:.2f}+工作区{P['workspace_gb']}) > {vram}GB",
+                           "vram_need_gb": round(need, 2), "weight_gb": round(weight_gb, 2),
+                           "kv_prefix_gb": round(kv_prefix_gb, 3), "kv_stream_gb": round(kv_stream_gb, 3),
+                           "n_speed": n_speed, "n_vram": n_vram}
+        return False, {"status": "不可行",
+                       "reason": f"速度不足: 单流 {tok_s_1:.1f} tok/s < {P['min_tok_s']} tok/s (memory-bound 上界)",
+                       "tok_s_single": round(tok_s_1, 2), "n_speed": n_speed, "n_vram": n_vram}
+
+    tok_s = bw_bytes / (w_bytes + n_max * kv_stream_bytes)   # 满并发每流
+    vram_need_gb = (w_bytes + P["tok_hit"] * kvb + n_max * kv_stream_bytes
+                    + P["workspace_gb"] * 1e9) / 1e9
+
+    # R7: prefill 时长 (Linear + Attention FLOPs)
+    t_prefill_s = prefill_flops(P) / (tops * 1e12)
+    # R12: 重试口径: prefill 计 1 次 (重试时新输入已缓存命中); decode 计 1/p 次
+    t_decode_s = P["tok_out"] / tok_s / p
     t_attempt = t_prefill_s + t_decode_s
 
-    # 成本 (每成功任务): 期望尝试 1/p 次
+    # R1/R2: 成本 (每成功任务) = 墙钟时长 * 小时持有成本 / n_max / 3600
     life_h = P["util_life_years"] * 8760 * P["util_frac"]
-    dep_per_s = price / life_h
-    e_per_s = (tdp if tdp is not None else 0.0) / 1000.0 * P["price_kwh_usd"]
-    cost_attempt = t_attempt * (dep_per_s + e_per_s)
-    cost_task = cost_attempt / P["pass_rate"]
+    dep_per_h = price / life_h
+    e_per_h = (tdp if tdp is not None else 0.0) / 1000.0 * P["price_kwh_usd"]
+    cost_task = t_attempt * (dep_per_h + e_per_h) / n_max / 3600.0
     return True, {
-        "feasible": True, "n_max": n_max,
-        "tok_s_single": round(tok_s_single, 2),
-        "weight_gb": round(weight_gb, 2), "kv_gb": round(kv_gb, 2),
+        "feasible": True, "status": "可行", "n_max": n_max,
+        "tok_s_single": round(tok_s, 2),
+        "weight_gb": round(weight_gb, 2),
+        "kv_prefix_gb": round(kv_prefix_gb, 3), "kv_stream_gb": round(kv_stream_gb, 3),
         "vram_need_gb": round(vram_need_gb, 2),
         "t_prefill_s": round(t_prefill_s, 3), "t_decode_s": round(t_decode_s, 3),
         "t_attempt_s": round(t_attempt, 3),
-        "cost_attempt_usd": round(cost_attempt, 6),
-        "cost_per_task_usd": round(cost_task, 6),
-        "dep_frac": round(dep_per_s / (dep_per_s + e_per_s), 3) if (dep_per_s + e_per_s) else None,
-        "tops_used": tops, "bps": bps,
+        "cost_per_task_usd": round(cost_task, 8),
+        "dep_per_h": round(dep_per_h, 6), "e_per_h": round(e_per_h, 6),
+        "p": p, "tops_used": tops, "tops_basis": tops_basis(quant), "bps": bps,
         "derivation": (f"weight={P['params_b']/1e9:.0f}B x {bps}B={weight_gb:.1f}GB; "
-                       f"KV=64K x {KV_BYTES_PER_TOKEN}B={kv_gb:.2f}GB; "
+                       f"KV={kvb}B/tok x (46层/16头/128维); 前缀KV={kv_prefix_gb:.2f}GB(1份共享); "
+                       f"每流KV={kv_stream_gb:.2f}GB(5760+640); "
+                       f"n_speed=floor(BW/(W+20*KV_s))={n_speed}, n_vram={n_vram} -> n_max={n_max}; "
                        f"vram_need={vram_need_gb:.1f}<={vram}; "
-                       f"bpt={bpt/1e9:.2f}GB/tok -> tok_s_single={bw*1e12/bpt:.1f}; "
-                       f"n_max=floor({tok_s_single:.1f}/{P['min_tok_s']})={n_max}; "
-                       f"t_prefill={P['tok_new']}x{FLOPS_PER_PREFILL_TOKEN:.2e}/{tops:.1f}e12={t_prefill_s:.3f}s; "
-                       f"t_decode={P['tok_out']}/({tok_s_single:.1f}/{n_max})={t_decode_s:.3f}s; "
-                       f"cost=(t_att x (price/{life_h:.0f}h + tdp/1000 x {P['price_kwh_usd']}))/p"),
+                       f"tok_s=BW/(W+n*KV_s)={tok_s:.1f}; "
+                       f"t_prefill={(prefill_flops(P))/1e12:.2f}TFLOP(Linear+Attn)/{tops:.1f}e12={t_prefill_s:.3f}s; "
+                       f"t_decode=640/{tok_s:.1f}/{p}={t_decode_s:.2f}s (1/p 重试口径); "
+                       f"cost=(t_att x (price/{life_h:.0f}h + tdp/1000 x {P['price_kwh_usd']}))/n_max/3600"),
     }
 
 def main():
@@ -140,26 +185,31 @@ def main():
         for quant in ("FP16", "INT8", "INT4"):
             ok, info = evaluate(card, quant)
             row = {"card": card["model"], "vendor": card["vendor"], "quant": quant,
-                   "feasible": ok, "price_usd": card.get("price_usd")}
+                   "feasible": ok, "status": info.get("status", "不可行"),
+                   "price_usd": card.get("price_usd")}
             if ok:
-                row["bps"] = BYTES_PER_PARAM[quant]
-                row.update({k: info[k] for k in ("n_max", "tok_s_single", "weight_gb", "kv_gb",
-                                                 "vram_need_gb", "t_prefill_s", "t_decode_s",
-                                                 "t_attempt_s", "cost_attempt_usd", "cost_per_task_usd",
-                                                 "dep_frac", "tops_used", "derivation")})
+                row.update({k: info[k] for k in ("n_max", "tok_s_single", "weight_gb",
+                                                 "kv_prefix_gb", "kv_stream_gb", "vram_need_gb",
+                                                 "t_prefill_s", "t_decode_s", "t_attempt_s",
+                                                 "cost_per_task_usd", "dep_per_h", "e_per_h",
+                                                 "p", "tops_used", "tops_basis", "bps", "derivation")})
             else:
                 row["reason"] = info["reason"]
-                if "vram_need_gb" in info:
-                    row.update({k: info[k] for k in ("vram_need_gb", "weight_gb", "kv_gb")})
+                for k in ("vram_need_gb", "weight_gb", "kv_prefix_gb", "kv_stream_gb",
+                          "tok_s_single", "n_speed", "n_vram"):
+                    if k in info:
+                        row[k] = info[k]
             rows.append(row)
     assert len(rows) == 48, len(rows)
     feas = [r for r in rows if r["feasible"]]
     feas.sort(key=lambda r: r["cost_per_task_usd"])
     out = {
         "meta": {
-            "unit": "USD per successful task (含失败重做, E[attempts]=1/p, p=0.8 基准)",
+            "unit": "USD per successful task (含失败重做: prefill 计 1 次, decode 计 1/p 次; p 按精度档分化, 差异化假设)",
+            "revision": "v2 (2026-12-09, 按咨询 A1+A2 修订: /3600 量纲, /n_max 并发摊销, 批处理带宽模型, KV 按精度档, 46层结构, 显存随 n_max, Prefill 补 Attention, INT4=W4A16, p(prec), 缺数据未参评, 折旧 3 年)",
             "params": PARAMS,
-            "kv_bytes_per_token": KV_BYTES_PER_TOKEN,
+            "kv_bytes_per_token": {q: kv_bytes_per_token(q) for q in ("FP16", "INT8", "INT4")},
+            "prefill_flops": prefill_flops(),
             "n_rows": len(rows), "n_feasible": len(feas),
             "top5": [(r["card"], r["quant"], r["cost_per_task_usd"], r["n_max"]) for r in feas[:5]],
         },
@@ -168,12 +218,12 @@ def main():
     with open(os.path.join(HERE, "out", "candidates.json"), "w", encoding="utf-8") as fh:
         json.dump(out, fh, ensure_ascii=False, indent=1)
     print(f"rows={len(rows)} feasible={len(feas)}")
-    for r in feas[:8]:
-        print(f"  {r['cost_per_task_usd']:.6f} $/task  {r['card']:30s} {r['quant']:5s} n_max={r['n_max']:3d} tok_s={r['tok_s_single']}")
+    for r in feas:
+        print(f"  {r['cost_per_task_usd']:.6f} $/task  {r['card']:30s} {r['quant']:5s} n_max={r['n_max']:3d} tok_s={r['tok_s_single']} p={r['p']}")
     infeas = [r for r in rows if not r["feasible"]]
     print(f"infeasible={len(infeas)}")
     for r in infeas:
-        print(f"  X {r['card']:30s} {r['quant']:5s} {r['reason'][:80]}")
+        print(f"  X [{r['status']}] {r['card']:30s} {r['quant']:5s} {r['reason'][:75]}")
 
 if __name__ == "__main__":
     main()
