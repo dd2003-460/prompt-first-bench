@@ -7,7 +7,8 @@
 > 4. `prior-work-voi-llm-20261208.md`（12-08 查新，15 篇验真）
 > 5. `general-framework-crossval-20261209.md`（Perplexity 44 源独立交叉，节点 A/C 的"无人做过"双源确认）
 > 6. `general-framework-manifold-deepening-20261209.md`（D 12-09 指正后的流形三层深化：多变量+复杂流形+极端非凸；sheaf 升为地基，A/C 焊接）
-> 合计 54 篇 arXiv 验真（HTTP 200 + 标题一致），双源覆盖（Gemini + Perplexity）。
+> 7. `general-framework-local-20261209.md`（本地穷尽检索回执，5 组关键词 ripgrep 全库 8013 行命中；信息门禁 Phase 1：负面存在断言的本地侧背书）
+> 合计 54 篇 arXiv 验真（HTTP 200 + 标题一致），双源在线覆盖（Gemini + Perplexity）+ 本地穷尽检索——信息门禁闭环：负面断言 = 本地穷尽 + 双源在线。
 
 ## 一、D 五个追问的最终回答
 
