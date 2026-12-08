@@ -47,10 +47,11 @@
 
 ### 节点 A（理论，首选）：sheaf 上的 EIG
 - **定义**：设计 ξ 的效用 = sheaf 截面上的后验 KL 缩减。
-- **为什么最干净**：Ghrist-Hiraoka 定理（0 阶 sheaf 上同调≅网络编码信息流）给定理级支撑；块拉普拉斯核空间维数=H⁰ 给可计算载体；discourse sheaf 的可控性/可观测性给现成设计抓手；"局部一致但全局不可拼"（H¹≠0 带环传感网络）的信息价值结构性变化是可证伪命题。
+- **为什么最干净**：Curry van Kampen 定理（cellular sheaf/cosheaf 的 van Kampen 定理，把层上同调与网络编码/传感网络连接起来）给定理级支撑；块拉普拉斯核空间维数=H⁰ 给可计算载体；discourse sheaf 的可控性/可观测性给现成设计抓手；"局部一致但全局不可拼"（H¹≠0 带环传感网络）的信息价值结构性变化是可证伪命题。
+- **引用勘误（12-09 一手核验，arXiv API 直查）**：调研初稿引用的"Ghrist-Hiraoka 定理"**查无此文**——arXiv 上 Ghrist 与 Hiraoka 零合著。Hiraoka 的传感网络工作是 Hiraoka & Kusano 2014（arXiv 1409.7483，覆盖判据扰动稳定性），与本定理无关。正确出处：**Justin Curry 博士论文《Sheaves, Cosheaves and Applications》，arXiv 1303.3255（2016，导师 Robert Ghrist）**，van Kampen 定理 + 全局截面将 sheaf 空间分为连通分支。相关支撑：Curry-Ghrist 1202.0275（Euler calculus for signals and sensing）、Yegnesh-Curry 1612.03522（network coding sheaves 的 persistent sheaf cohomology）、Curry-Ghrist 1312.6454（离散 Morse 算 sheaf 上同调）。
 - **双源确认（crossval 回执）**：Perplexity 44 源独立检索确认 4 个子贡献全部 "Appears open"，novelty conf 0.85。精确声明措辞："We define EIG/VoI on the space of sheaf sections and relate its variation to sheaf cohomology, especially H¹-obstructions to global consistency."
 - **与 D 原话的对接**：D 说"矩阵的并且中间有空洞的方程"——sheaf 的"洞"（H¹≠0）就是这个的严格代数版本，且块拉普拉斯奇异=信息矩阵不满秩=参数不可辨识，跟 Fisher 退化是同一类现象。
-- **风险**：Ghrist-Hiraoka 定理原文未逐字核验（arena 标二手）；前置需先解决"sheaf 截面上怎么定义后验"。
+- **风险**：~~Ghrist-Hiraoka 定理原文未逐字核验~~ **已勘误+一手核验（12-09，arXiv API 直查，见上"引用勘误"行）**；剩余前置=先解决"sheaf 截面上怎么定义后验"。
 - **流形深化新增前置（D 12-09）**：框架本体是"流形协变展开 + 收敛域 + sheaf 拼合障碍"三层，不是单参数 Taylor。需确定**信息度量 F 在哪个流形、用什么黎曼度量**（候选：Fisher-Rao 统计流形，信息几何标准）——调研没给现成答案，要自己定。sheaf 拼合层（H¹）在非凸下比 Taylor 层鲁棒，是框架地基。
 - **工作量**：1-2 个月理论推导 + 小规模数值验证（带环传感网络玩具模型）。
 
@@ -76,13 +77,15 @@
 ## 五、诚实边界
 
 1. "sheaf-EIG 无人定义"经**双源独立收敛**（Gemini 单源 + Perplexity 44 源独立检索，见 crossval 回执），不是单源孤证；但仍基于检索范围（arXiv/OpenReview/教材/综述/知识库 + Perplexity 44 源），不是穷尽证明；投稿前按 sheaf+information value 关键词人工重跑。
-2. Ghrist-Hiraoka 定理原文、Callahan&Catanach EGIG 公理、LANO 180× 均为二手转述，引用前读原文。
-3. 本裁决是**方向裁决**，不是立项书。节点 A 立项前需：①Ghrist-Hiraoka 原文核验 ②sheaf 截面上后验定义的形式化草案 ③D 确认是否接受"收缩到专项而非大统一"。
+2. ~~Ghrist-Hiraoka 定理原文~~ **已勘误（12-09 一手核验：查无此文，正确出处 Curry 1303.3255，见节点 A 引用勘误行）**；Callahan&Catanach EGIG 公理、LANO 180× 仍为二手转述，引用前读原文。
+3. 本裁决是**方向裁决**，不是立项书。节点 A 立项前需：①~~Ghrist-Hiraoka 原文核验~~（已完成，勘误为 Curry 1303.3255）②sheaf 截面上后验定义的形式化草案 ③D 确认是否接受"收缩到专项而非大统一"。
 4. idea53 的否决不因本调研改变。
 
 ## 六、下一步（待 D 裁决优先级）
 
-- [ ] 节点 A 立项前置：Ghrist-Hiraoka 原文核验 + sheaf-EIG 形式化草案（可派 arena）
+- [x] 节点 A 立项前置①：~~Ghrist-Hiraoka 原文核验~~ 已完成（12-09 一手核验：查无此文，勘误为 Curry 1303.3255 van Kampen 定理）
+- [ ] 节点 A 立项前置②：sheaf-EIG 形式化草案（sheaf 截面上后验定义 + 信息度量 F 的流形/黎曼度量选型，可派 arena）
+- [ ] "NTK 分叉=收敛域边界" novelty 查新（节点 C 强角度，未验证）
 - [ ] D 裁决：A/B/C 三节点的优先级与资源分配
 - [ ] IDEA-INDEX 登记：sheaf-EIG（新编号）
 - [ ] Qwen4 下载完成后跑 T0 探针第二轮（与 27b/35B-3.6 三模型对比，验证层任务）
