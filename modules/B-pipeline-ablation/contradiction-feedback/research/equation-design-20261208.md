@@ -15,13 +15,13 @@
 
 | 因子 | 缺锚点状态（改前） | 锚定值 | 一手来源（单列值，非乘积反推） | 交叉源 | 本轮可达性 |
 |---|---|---|---|---|---|
-| **P = mem_pin_rate_gbps** | 题卡 2.34 无任何来源支持（合成值） | 876 MHz DDR = **1.752 Gbit/s eff** | TechPowerUp c2957「Memory Clock: 876 MHz」（HBM2 单列频率值） | NVIDIA PB-08744（877 MHz，差 0.11%=舍入口径）；Wikipedia Tesla microarchitecture（1750 MHz 等效） | ✅ 200，HTML 内含 `16384 MB HBM2, 876 MHz, 4096 bit`（本轮 grep 实抓） |
-| **W = mem_bus_width_bits** | 题卡 3072 是 Titan V 值误植（合成值） | **4096 bit** | TechPowerUp c2957「Memory Bus Width: 4096 bit」（单列位宽值） | NVIDIA PB-08744（PDF 文本层本轮解压实抓 `(4096)Tj`）；Wikipedia GV100-895-A1 表（4096） | ✅ 200（同上）；PDF ✅ 200 |
+| **P = mem_pin_rate_gbps** | 题卡 2.34 无任何来源支持（合成值） | 876 MHz DDR = **1.752 Gbit/s eff** | TechPowerUp c2957「Memory Clock: 876 MHz」（HBM2 单列频率值） | NVIDIA PB-08744（877 MHz，差 0.11%=舍入口径）；~~Wikipedia Tesla microarchitecture~~ ❌废锚（Lead 12-08 验收：该页 0 处 V100 提及，系 Vega 架构页，sub 误引） | ✅ 200（UA 后），HTML 内含 `16384 MB HBM2, 876 MHz, 4096 bit`（Lead 独立 grep 复抓） |
+| **W = mem_bus_width_bits** | 题卡 3072 是 Titan V 值误植（合成值） | **4096 bit** | TechPowerUp c2957「Memory Bus Width: 4096 bit」（单列位宽值） | NVIDIA PB-08744（PDF 文本层解压实抓 `(4096)Tj`，Lead 独立解压复核 4096×1/876×6/877×7/900×4 均在流内）；~~Wikipedia GV100-895-A1 表~~ ❌废锚（同 P 行，页面无 V100） | ✅ 200（UA 后）；PDF ✅ 200 |
 
 URL 清单（Lead 可抽验）：
 - E4/E5 主源：`https://www.techpowerup.com/gpu-specs/tesla-v100-pcie-16-gb.c2957`
 - E4/E5 交叉源 1：`https://www.nvidia.cn/content/dam/en-zz/Solutions/Data-Center/tesla-product-literature/Tesla-V100-PCIe-Product-Brief.pdf`（PB-08744）
-- E4/E5 交叉源 2：`https://en.wikipedia.org/wiki/Tesla_microarchitecture`
+- E4/E5 交叉源 2：~~`https://en.wikipedia.org/wiki/Tesla_microarchitecture`~~ ❌废锚（Lead 12-08 验收：页 0 处 V100 提及，系 Vega 架构页）
 
 **独立性声明**：E4 锚 876 MHz（频率）、E5 锚 4096 bit（位宽）——两个不同物理维度、datasheet 不同行的单列值，
 互不经过对方的乘积反推；E4 与 E5 相互独立（锁 P 不依赖 W 的值，反之亦然），且都独立于 E1（宏观带宽闭合）。
