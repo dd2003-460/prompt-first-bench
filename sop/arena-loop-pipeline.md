@@ -99,7 +99,7 @@
 | 阶段 | 产出 |
 |------|------|
 | 01 目标分解 | decomposition.md（正交+覆盖+边界+已知vs空缺+递归到原子） |
-| 02 信息调研 | research.md（GitHub→arXiv→ego-browser→自答；每条 claim 带来源+conf） |
+| 02 信息调研 | research.md（**第 0 步先问 Gemini 扫检索域：Gemini 4 系列+必须带联网搜索**；再 GitHub→arXiv→ego-browser→自答；每条 claim 带来源+conf） |
 | 02.5 交叉验证 | crosscheck.md（关键结论 ≥2 LLM；矛盾记录） |
 | 03 行动分解 | actions.md（依赖+并行标注+执行级原子化） |
 | 04 执行验证 | execution-log.md（per-step 备份→执行→review→提交） |
