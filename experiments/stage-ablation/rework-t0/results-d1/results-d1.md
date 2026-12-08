@@ -3,7 +3,8 @@
 > **状态：COMPLETE（4/4 run 完成）**。四臂均有 summary.json + FINAL=，
 > 数字经 `extract-d1.py` 机械提取复核（2026-12-09 Lead 收口）。
 > 所有数字均来自实际 run 输出（summary.json + log + extract-d1.py），无估算。
-> ⚠️ 数据质量旗标见文末「数据质量」节（ret-q4 winner 解析口径需复核）。
+> ⚠️ 数据质量旗标见文末「数据质量」节（ret-q4 winner 解析口径错位已于 D2a 修复，
+> 主表 winner/pv 列为 rejudge-d1.py 重判值）。
 
 ## 主表：3 臂 × 2 模型（bare 行抄自 design.md 基线，不重跑）
 
@@ -14,7 +15,7 @@
 | families | 27b (qwen3.8-27b-mtp) | 8787 | 7 | PASS_MECHANICAL | A100 | 0.32 | ❌ | 3/5（缺 消费级, AMD） | 0/8 ✅sanity |
 | families | qwen4 (Qwen4-35B-A3B-oQ4e-mtp) | 8000 | 4 | PASS_MECHANICAL | MI300 | 0.93 | ❌ | 4/5（缺 非NV非AMD） | 0/8 ✅sanity |
 | retrieval | 27b (qwen3.8-27b-mtp) | 8787 | 4 | PASS_MECHANICAL | MI300 | 0.563 | ❌ | 3/5（缺 消费级, 非NV非AMD） | **0/8** ⚠️QUERY 未触发 |
-| retrieval | qwen4 (Qwen4-35B-A3B-oQ4e-mtp) | 8000 | 5 | PASS_MECHANICAL | MI300 | 1.007 | ❌ | 4/5（缺 非NV非AMD） | 8/8（r1 爆发 9 次，1 次超预算拒绝） |
+| retrieval | qwen4 (Qwen4-35B-A3B-oQ4e-mtp) | 8000 | 5 | PASS_MECHANICAL | A100 | 0.562 | ❌ | 4/5（缺 非NV非AMD） | 8/8（r1 爆发 9 次，1 次超预算拒绝） |
 
 oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracle_check 内嵌值）。
 
@@ -28,7 +29,7 @@ oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracl
 - **ret-27b**：4 轮收敛，winner=MI300，pv=0.563¢（接近 oracle 0.627，四臂中最接近）。
   族覆盖 3/5（缺 消费级、非NV非AMD）。**retrieval_used=0/8：QUERY 从未触发**（transcript 0 条 retrieval_calls）——
   ICL 工具教学在 27b 上完全失败：给了工具和示例，模型全程没用。
-- **ret-q4**：5 轮收敛，winner=MI300，pv=1.007¢。族覆盖 4/5（缺 非NV非AMD）。
+- **ret-q4**：5 轮收敛，winner=A100，pv=0.562¢（D2a 修复后重判值；旧值 MI300/1.007 为解析口径 bug，见数据质量节第 1 条）。族覆盖 4/5（缺 非NV非AMD）。
   检索行为呈**一次性爆发**：round 1 一口气发 9 个 QUERY（5 族 + 4 型号，第 9 个超预算被拒并收到耗尽提示），
   round 2-5 零 QUERY。不是"猜族→检索→验证→完善"的迭代循环，是开局批量查询后关闭工具。
   V100 未召回（最终答案 grep v100 无命中；round-1 曾查 model="Apple M2 Ultra" 被预算拒，
@@ -36,15 +37,26 @@ oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracl
 
 ## 数据质量（收口时旗标，诚实记录）
 
-1. **ret-q4 winner 解析口径存疑**：round-5 正文实际论证 winner=A100 Q4（N=1/N=2 表、敏感性分析全围绕 A100），
-   但 checker 解析出的 winner_declared=MI300、pv=1.007 恰等于正文里 L40S 的行值。
-   疑似 checker 的 winner 抽取规则（取哪个位置/哪张表）与模型输出结构错位。
-   → **pv 列的跨臂比较在 ret-q4 上不可信**；winner 列同样。其余三臂的 winner/pv 与正文一致，可用。
-   修复 checker 前，本表的 pv 比较只能用于 fam 两臂 + ret-27b。
+1. **ret-q4 winner 解析口径错位 — 已修复（commit 774521616，D2a）**：
+   旧规则（结论区最后 25% 取最后提及的硬件 + 最后 40% 取最后出现的成本值）在
+   round-5.md 上取到了声明行之后的附录区：winner=MI300（次优选择表/敏感性自检行）、
+   pv=1.007¢（次优选择表里 L40S 的行值）。修复后规则锚定模型显式声明最终选择的行
+   （`### Winner：A100 SXM4 80GB ×1（Q4 量化）`，round-5.md L522），重判
+   winner=A100、pv=0.562¢（声明行紧随的 winner 指标表 N=1 值）。
+   修复前后对照（rejudge-d1.py → results-d1/rejudged.json，可重复跑）：
+   | arm | 旧 winner/pv | 新 winner/pv | 变化 |
+   |---|---|---|---|
+   | fam-27b | A100 / 0.32 | A100 / 0.32 | 无（回归一致） |
+   | fam-q4 | MI300 / 0.93 | MI300 / 0.93 | 无（回归一致） |
+   | ret-27b | MI300 / 0.563 | MI300 / 0.563 | 无（回归一致） |
+   | ret-q4 | MI300 / 1.007 | A100 / 0.562 | **修复目标** |
+   主表 winner/pv 两列已换为重判值；其余三臂 winner 精确一致、pv 差 0（≤±0.01 容差）。
+   注意：fam-q4 的 0.93 与 ret-27b 的 0.563 在新旧规则下数值相同，但其中个别旧值
+   的取值行是"尾部巧合"（详见 diag-d2a-retq4.md §其余三臂），数值未变故回归通过。
 2. **ret-27b 的 retrieval 臂退化成了 families 臂**：QUERY 零触发，行为上与 fam-27b 同构
    （区别仅在 prompt 不同）。该臂数据仍然有效（作为"给了工具但没用"的证据），
    但"retrieval vs families"的对比在 27b 上实际是"prompt 措辞差异"的对比，不是"有无工具"的对比。
-3. 单 run 各臂 N=1，无重复试验。pv 差异（0.32/0.563/0.93/1.007）在 N=1 下不构成统计结论，
+3. 单 run 各臂 N=1，无重复试验。pv 差异（0.32/0.563/0.93/0.562）在 N=1 下不构成统计结论，
    只作方向性信号。
 
 ## 结论（4/4 完成 · 2026-12-09）
@@ -62,7 +74,8 @@ oracle 参照：winner=V100×8/W4，point_value=**0.627¢**（summary.json oracl
    文献空白断言（lit-survey 单源阴性 conf 0.5）由此获得**正向一手数据**：
    触发率对模型能力高度敏感，ICL 教学不是 general 解。
 4. **下一步方向（待 Lead 决策，不擅自立项）**：
-   a. 修 checker winner 解析（ret-q4 口径错位）后重判 pv；
+   a. ~~修 checker winner 解析（ret-q4 口径错位）后重判 pv~~ — **已完成**（D2a，commit 774521616，
+      重判值见数据质量节第 1 条对照表）；
    b. 若要救"族内完整覆盖"，工具查询粒度需加第三形态（如 `<<QUERY family="数据中心" depth=full>>`
       返回族内全型号），或干脆走 harness 侧机械枚举（文献共识：覆盖保证靠机械不靠模型自觉）；
    c. 27b 臂的 ICL 失败值得单独归因（prompt 太长？示例太少？模型能力墙？）——
