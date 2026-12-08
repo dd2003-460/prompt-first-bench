@@ -1,5 +1,11 @@
 # 任务卡：T0 域信息库 5 MISS 补弹药（#64 第二步）
 
+【执行前必读】
+1. 本任务必须走 1-loop：先读 sop/arena-loop-pipeline.md + loop/prompt-first/00..04.5（本任务为信息搜集特例：无执行层，产出=外查落盘+交叉验证记录）
+2. 每阶段产出落盘 loop-artifacts/stages/<N>/
+3. 完成后 commit + push
+4. 通道故障 → 报告 Lead 降级，不得静默跳过
+
 > origin: ai · 2026-12-08 · 执行器：arena agent mode（ego-browser 通道）
 > 背景：info-lib-inventory.md 清点 T0 域 spec 覆盖 25/29≈86%，5 个 MISS 需外查补落盘。
 > 每个查询交付：数值+单位+来源 URL+conf（≥2 独立源为佳，单源标 ⚠️）。
