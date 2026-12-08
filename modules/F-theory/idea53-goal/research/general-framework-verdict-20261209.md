@@ -5,7 +5,8 @@
 > 2. `general-framework-local-20261209.md`（本地穷尽检索，5 组关键词 8013 行命中）
 > 3. `general-framework-q123/q456/q78-arena-20261209.md`（Lead 三轮 Gemini 交叉，39 篇 arXiv 全验真）
 > 4. `prior-work-voi-llm-20261208.md`（12-08 查新，15 篇验真）
-> 合计 54 篇 arXiv 验真（HTTP 200 + 标题一致），双源覆盖。
+> 5. `general-framework-crossval-20261209.md`（Perplexity 44 源独立交叉，节点 A/C 的"无人做过"双源确认）
+> 合计 54 篇 arXiv 验真（HTTP 200 + 标题一致），双源覆盖（Gemini + Perplexity）。
 
 ## 一、D 五个追问的最终回答
 
@@ -40,6 +41,7 @@
 ### 节点 A（理论，首选）：sheaf 上的 EIG
 - **定义**：设计 ξ 的效用 = sheaf 截面上的后验 KL 缩减。
 - **为什么最干净**：Ghrist-Hiraoka 定理（0 阶 sheaf 上同调≅网络编码信息流）给定理级支撑；块拉普拉斯核空间维数=H⁰ 给可计算载体；discourse sheaf 的可控性/可观测性给现成设计抓手；"局部一致但全局不可拼"（H¹≠0 带环传感网络）的信息价值结构性变化是可证伪命题。
+- **双源确认（crossval 回执）**：Perplexity 44 源独立检索确认 4 个子贡献全部 "Appears open"，novelty conf 0.85。精确声明措辞："We define EIG/VoI on the space of sheaf sections and relate its variation to sheaf cohomology, especially H¹-obstructions to global consistency."
 - **与 D 原话的对接**：D 说"矩阵的并且中间有空洞的方程"——sheaf 的"洞"（H¹≠0）就是这个的严格代数版本，且块拉普拉斯奇异=信息矩阵不满秩=参数不可辨识，跟 Fisher 退化是同一类现象。
 - **风险**：Ghrist-Hiraoka 定理原文未逐字核验（arena 标二手）；前置需先解决"sheaf 截面上怎么定义后验"。
 - **工作量**：1-2 个月理论推导 + 小规模数值验证（带环传感网络玩具模型）。
@@ -51,7 +53,7 @@
 
 ### 节点 C（新发现，Q78 交叉产物）：解析↔NN 对齐度/分叉点度量
 - **内容**：定义两个可机械判的指标——对齐度（解析模型与 NN 在 IO/表征几何拓扑/动力学轨迹上的一致程度）+ 分叉点（NN 出现解析模型无法捕捉行为的阈值=NN 真实复杂性的探针）。
-- **为什么可做**：单点对照（NTK/RMT/Hopfield/TDA 分析 NN）被占满，但"带拓扑/统计/ODE 解析模型→NN 可解释替身"的统一闭环无人做（Gemini conf 0.8 + 本地空白判定）。
+- **为什么可做**：单点对照（NTK/RMT/Hopfield/TDA 分析 NN）被占满，但"带拓扑/统计/ODE 解析模型→NN 可解释替身"的统一闭环无人做（Gemini conf 0.8 + 本地空白判定 + Perplexity 44 源独立确认 6 要素无一被统一闭环做过，conf 0.85）。Perplexity 明确它是 framework-level gap（成分有先例），claim 须保守。
 - **风险**：最高——"人造解析结构具体长什么样"要自己设计，且弱普遍性天花板意味着 claim 必须保守。
 - **定位**：节点 A 的理论结果（sheaf-EIG 的解析结构）可以作为这个对照的"人造结构"实例——A 和 C 可以串成一条线。
 
@@ -64,7 +66,7 @@
 
 ## 五、诚实边界
 
-1. "sheaf-EIG 无人定义"基于 arena 检索（arXiv/OpenReview/教材/综述/知识库）+ Lead Gemini 交叉，不是穷尽证明；投稿前按 sheaf+information value 关键词重跑。
+1. "sheaf-EIG 无人定义"经**双源独立收敛**（Gemini 单源 + Perplexity 44 源独立检索，见 crossval 回执），不是单源孤证；但仍基于检索范围（arXiv/OpenReview/教材/综述/知识库 + Perplexity 44 源），不是穷尽证明；投稿前按 sheaf+information value 关键词人工重跑。
 2. Ghrist-Hiraoka 定理原文、Callahan&Catanach EGIG 公理、LANO 180× 均为二手转述，引用前读原文。
 3. 本裁决是**方向裁决**，不是立项书。节点 A 立项前需：①Ghrist-Hiraoka 原文核验 ②sheaf 截面上后验定义的形式化草案 ③D 确认是否接受"收缩到专项而非大统一"。
 4. idea53 的否决不因本调研改变。
