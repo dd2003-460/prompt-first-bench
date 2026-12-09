@@ -122,7 +122,7 @@ python score_m7.py --input runs/
 
 ## Legacy Content
 
-The `src/`, `scripts/`, `outputs/` directories contain pixel-art video rendering code (Clawd story series, 2026-10). These are completed deliverables preserved for reference; they are not part of the current research line. The `arena-prompts/batch{9,10,11}/` directories contain episode task cards from the same period.
+The legacy pixel-art video rendering code (Clawd story series, 2026-10) has been archived to `archive/legacy-video-rendering-20261209/` (2026-12-09 reorg). It is a completed deliverable preserved for reference; it is not part of the current research line. The `arena-prompts/batch{9,10,11}/` directories contain episode task cards from the same period.
 
 ## License
 
