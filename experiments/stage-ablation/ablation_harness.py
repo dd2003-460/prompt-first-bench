@@ -39,14 +39,14 @@ QUESTIONS = {
     # 留空位不重排编号——历史 run 的 qid 引用保持可追溯。
     "Q4": {
         "domain": "数据处理架构",
-        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/t17-generalization/task-rag-vs-longctx.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-rag-vs-longctx/tree.md"),
+        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/archive-18point-20261207/t17-generalization/task-rag-vs-longctx.txt"),
+        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/archive/non-t0-golds-20261209/gold-rag-vs-longctx/tree.md"),
         "search_query": "RAG vs long context window LLM retrieval augmented generation comparison",
     },
     "Q5": {
         "domain": "科研方法论",
-        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/t17-generalization/task-methodology.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-methodology/tree.md"),
+        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/archive-18point-20261207/t17-generalization/task-methodology.txt"),
+        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/archive/non-t0-golds-20261209/gold-methodology/tree.md"),
         "search_query": "scientific research methodology hypothesis validation peer review best practices",
     },
     # ── T49 新增：训练集外新域（networking / storage），用于验证跨域泛化 ──
