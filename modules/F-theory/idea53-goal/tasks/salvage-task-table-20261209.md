@@ -17,12 +17,12 @@ SV-1 = 数值（我们自己的方法学），SV-2 = 文献（前作的边界）
 ## 空缺清单
 - [x] positioning 措辞定稿（research/positioning-draft-20261209.md, commit 6bfe331）
 - [x] SGP-1: 首批 6 题 ground truth 构建 ✅（bench/sgp/sgp-ground-truth-v2.json，6 entries 全量纲，Lead 独立核验：sgp-005 勘误属实 + 解析值全吻合 + SV-1 搬运 6 项 bias 复核 PASS）
-- [ ] SGP-2: 机械 judge 脚本（schema §judge 检查项 1-3：路由正确性/量纲完整性/数值精度，可自动判分）——top-1
-- [ ] SGP-3: 首跑 27b 在 6 题上的表现（blind：题面不含 routing 提示，考边界识别）——依赖 SGP-2
+- [x] SGP-2: 机械 judge 脚本 ✅（bench/sgp/judge-sgp-v1.py，Lead 独立核验：重跑 4 类 fixture 全吻合 + 真实形态完美作答 6/6=1.0；sub 自测 4/4 PASS 属实）
+- [ ] SGP-3: 首跑 27b 在 6 题上的表现（blind：题面不含 routing 提示，考边界识别）——top-1
 
 ## 新增任务行
 | # | 任务 | 依赖 | 读行 | 写行 | commits | 载体 | ROI |
 |---|------|------|------|------|---------|------|-----|
 | SGP-1 | 6 题 MC 基准 + ground truth JSON | ✅ DONE (12-09, Lead 独立核验: sgp-005 勘误属实/解析值全吻合/SV-1 搬运 6 项 bias 复核 PASS) | — | bench/sgp/sgp-ground-truth-v2.json + research/sgp1-mc-baseline-20261209.{py,md} | 1 | sub-27b | — |
-| SGP-2 | 机械 judge 脚本（schema §judge 检查项 1-3 自动判分） | SGP-1 ✅ | bench/sgp/schema + sgp-ground-truth-v2.json | bench/sgp/judge-sgp-v1.py | 1 | sub-27b | 高：可自动判分 |
-| SGP-3 | 首跑 27b 在 6 题上（blind，考边界识别） | SGP-2 | bench/sgp/ 全套 | research/sgp3-first-run-27b.md | 1 | sub-27b | 高：首个模型表现数字 |
+| SGP-2 | 机械 judge 脚本 | ✅ DONE (12-09, Lead 独立重跑核验: 4 类 fixture 全吻合 + 真实形态完美作答 6/6=1.0) | — | bench/sgp/judge-sgp-v1.py + judge-sgp-v1-selftest.md | 1 | sub-27b | — |
+| SGP-3 | 首跑 27b 在 6 题上（blind，考边界识别） | SGP-2 ✅ | bench/sgp/ 全套 + judge 作答 schema | research/sgp3-first-run-27b.md | 1 | sub-27b | 高：首个模型表现数字 |
