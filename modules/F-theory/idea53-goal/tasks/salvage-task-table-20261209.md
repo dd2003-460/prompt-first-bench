@@ -8,12 +8,17 @@ salvage 方向 = Disciplined Stochastic GP 编译器 + 边界识别 benchmark。
 
 | # | 任务 | 依赖 | 读行 | 写行 | commits | 载体 | ROI |
 |---|------|------|------|------|---------|------|-----|
-| SV-1 | 二阶 delta vs Schwartz-Yeh vs MC 数值对比（tier2 各量纲：E[f]/E[log f]/CDF，σ∈{0.1,0.2,0.4}） | 无 | bench/defgate/translation-probe-20261208.json（T0 公式口径） | research/sv1-tier2-methods-comparison-20261209.{py,md} | 1 | sub-27b（写码+跑+贴数） | 高：benchmark ground truth 的量纲修正依赖此表 |
-| SV-2 | Stark 1977 / Ellner-Stark 1980 / Dupačová 2010 精确定理表述提取（Δ=0 闭包定理原文措辞 + 适用条件） | 无 | （ego-browser 代查，结果写文件） | research/sv2-stochastic-gp-classics-20261209.md | 1 | Lead ego-browser（Gemini 4 带搜索）+ sub 落盘 | 高：防"重新发现 1977"的最后核验，决定论文 positioning 措辞 |
+| SV-1 | 二阶 delta vs Schwartz-Yeh vs MC 数值对比 | ✅ DONE (12-09, Lead 独立核验：解析值 4/4 复算吻合 + MC 列从缓存独立复算一致；sub 自行修正任务书 v 公式错误并推导 Lien 闭式) | — | research/sv1-tier2-methods-comparison-20261209.{py,md} | 1 | sub-27b | — |
+| SV-2 | 经典三篇精确定理提取 | ✅ DONE (12-09, Dupačová 2010 引述 Lead 独立核 open-access 原文逐字一致；Stark/ES80 paywalled 按 abstract 保守化) | — | research/sv2-stochastic-gp-classics-20261209.md | 1 | Lead ego-browser | — |
 
 ## 正交性
 SV-1 = 数值（我们自己的方法学），SV-2 = 文献（前作的边界）。无共享物理量，可独立变化。
 
 ## 空缺清单
-- [ ] SV-1/SV-2 汇合后的 positioning 措辞定稿（Lead 判断，不派）
-- [ ] benchmark 题集 ground truth 按修正量纲重写（依赖 SV-1 表格，排在后面）
+- [x] positioning 措辞定稿（research/positioning-draft-20261209.md, commit 6bfe331）
+- [ ] SGP-1: 首批 6 题 ground truth 构建（sgp-001~006，schema 见 bench/sgp/sgp-ground-truth-schema-v2-20261209.md；sgp-001/004 直接填 SV-1 数字，sgp-002/003/005/006 需新 MC 基准）——top-1，依赖 SV-1 ✅
+
+## 新增任务行
+| # | 任务 | 依赖 | 读行 | 写行 | commits | 载体 | ROI |
+|---|------|------|------|------|---------|------|-----|
+| SGP-1 | 6 题 MC 基准 + ground truth JSON 构建（sgp-002 乘除树/003 max/005 混合树/006 flip 模型；sgp-001/004 从 SV-1 表搬运） | SV-1 ✅ | research/sv1-*.py（脚本骨架复用）+ bench/sgp/schema | bench/sgp/sgp-ground-truth-v2.json + research/sgp1-mc-baseline-20261209.md | 1 | sub-27b | 高：benchmark 本体 |
