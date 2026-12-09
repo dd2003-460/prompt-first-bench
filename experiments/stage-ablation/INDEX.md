@@ -78,7 +78,7 @@
 | ablation_harness.py / research_hook.py / q9_budget_scan_queue.sh | 核心 harness / hook / 队列脚本 |
 | gold/ | Q1-Q5 + Q9 gold 骨架（Q9G-V1 依赖，不动） |
 | questions/ | Q1-Q5 + Q9 题面（Q9G-V1 依赖，不动） |
-| runs-s5-sm-objfmt-*.json / runs-s5-sm-q9-agi.json | objfmt-hack / q9-agi 活动 run 产物（未跟踪，run 结束后随下一轮迁移） |
+| ablation-runs/runs-s5-sm-*.json（40 个） | 历史 run 产物（臂×题命名），2026-12-09 从顶层迁入；原位置留 git 跟踪 symlink 兼容层，~70 个脚本的字符串引用零改动仍解析 |
 ## 迁出的（指针）
 | 去处 | 内容 |
 | modules/D-decomp-state-machine/data/legacy-* | checkpoints/、runs-*/ 全部历史 run 数据 + spec/ + web-llm/ |

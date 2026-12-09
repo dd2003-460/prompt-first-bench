@@ -23,7 +23,7 @@
 | 落点 | 内容 | 组织方式 |
 |------|------|----------|
 | `../modules/<M>/<unit>/data/` | **按 idea 组织的 run 产物**（五段之 data 段；B 模块 2.3 万 json 为主力） | idea → 五段 |
-| `../experiments/stage-ablation/` | 实验项目本体：`ablation-runs/`（R01-R05 系列）+ 顶层 `runs-s5-sm-*.json`（命名=臂-题，如 s5-sm-q6 = S5 臂 Q6 题；**~10 个脚本硬编码这些路径，暂不搬**，INDEX 已登记"run 结束随下一轮迁移"） | 臂 × 题 |
+| `../experiments/stage-ablation/ablation-runs/` | 实验项目 run 产物：R01-R05 系列 + `runs-s5-sm-*.json`（40 个，命名=臂-题，如 s5-sm-q6 = S5 臂 Q6 题；2026-12-09 从顶层迁入，原位置留 symlink 兼容层，~70 个脚本引用零改动） | 臂 × 题 |
 | `personal/receipts/` + `personal/gold/` | 个人电池回执与 gold | 题号 |
 | `rubric-v3/ablation/` | 现行判分尺的 ablation 产物 + kappa 回执 | 尺版本 |
 | `self-opt-tester/runs/` | 自优化 tester run | 批次 |
