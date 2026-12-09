@@ -41,6 +41,15 @@
 | 停止规则统一（b†/EVPI/VoI−cost） | Howard 1966 母不等式 `max[EVSI−cost]≤0`；DIVA/SAGE/REVOIR 皆为实例 | "统一"本身（教科书结论） | 四家成本结构的实证对账 | `research/general-framework-survey-20261209.md` §2 |
 | 信息微扰展开的加性部分 | 2608.05374 Fisher 信息的 Hoeffding–Sobol' 加性 ANOVA 分解（2026-08） | 加性分解的精确性 | 乘性 + 脊点的推广（见 §5 空白） | `research/full-open-survey-20261209.md` §2 |
 | "LLM 翻译目标→显式公式"这条路线 | EUREKA(2023)/MIRA(2025)/MDA 2608.09696/DeLLMa 2402.02392 | 路线本身已成熟 | 那版 idea53 论文**根本没有 LLM 这步**，故对它是 ⚪相似非覆盖 | `research/prior-work-voi-llm-20261208.md` |
+| **乘积/超模结构的近视失败（粗界）** | 1703.02100 曲率α+次模比γ；1904.10748 adaptive submodularity ratio；**2004.14650 显式分析 submodular×proportionally submodular 乘积** | "乘积没人用曲率工具"是错的 | 限"不可取对数"的乘积树判据；log-submodular(det Σ)取对数即回加性，空白消失 | `concept-audit-20261209f.md` §2 |
+| **理论 taste / novelty 的机械 judge** | 2603.14473 AI Can Learn Scientific Taste；SciTaste-Bench 2610.28653；OpenNovelty 2601.01576 | taste 目标函数/量化已被占 | 仅限"受限理论类的正确性完备判定"，且品味判据客观性是 open（§7 反驳） | `concept-audit-20261209f.md` §4 |
+| **机械 judge 的显式数学目标（新增覆盖）** | **2609.28603** interestingness=len(proof)/len(statement)+下游压缩；**2511.14778** FERMAT 可复现 RL 环境；0812.4360 Schmidhuber 压缩进步；2605.14831 Kolmogorov/Algorithmic Statistics | "玩具 model 没人做"错——显式目标函数已有 2025–26 主线工作 | 只剩"非压缩、非引文拓扑的概念层品味玩具"窄缝 | `concept-audit-20261209g.md` §3 |
+| **乘积/AND 树上的 IG/VoI 测试排序（新增覆盖）** | Mitten 1960 / R.A.Johnson 1960 / Pattipati–Alexandridis 1990 / Greiner et al. 2006 / **Deshpande–Hellerstein–Kletenik 1303.0726** / **Lin–Song–Pozzi 2106.04988** / Ünlüyurt 2025 review 2511.15742 | "在 AND 树上算 IG/VoI"完全被占，1960 年起 | 只剩"多层 AND 树上 IG 与 VoI/成本序的分离判据"窄缝 | `concept-audit-20261209g.md` §2 |
+| **张量零模式→同调的二维共现特例** | 2610.01305 clique vs Dowker（pairwise 抹掉 522–1970 个真 β₁）；1608.05432 Dowker 非对称网络；1502.06172 相关矩阵 Betti 曲线 | 二维/共现张量的同调判别力已被证 | k≥3 稀疏零模式→completion/identifiability 证书仍空（§5 更新） | `concept-audit-20261209f.md` §3 |
+| **复杂结构上的 VoI 规划（新增覆盖）** | Krause–Guestrin JAIR2009/1207.1394（链可解、polytree NP^PP-hard、朴素贝叶斯上算 VoI 即 #P-完全、1−1/e 紧界）；**2604.02611** SODA2027 相关性认证；1303.0726 read-once DNF 贪心证明失败；Ünlüyurt 2025 续综述 | "更复杂结构没人做"错——大多是**负面定理**，经典且活跃 | 带环层次因子图的最优测试序定理仍空（§5） | `concept-audit-20261209h.md` §1.1 |
+| **LLM harness/deepresearch 里的 VoI 机制（新增覆盖）** | **2605.05701** task-level VOI/双预算（F1 +5.7~18.4%、时间 −27.2%）；**2511.17006** BATS BrowseComp 24.6 vs 12.6；**2610.32181** DIVA-U regret 砍 75%；H2L-Bench VoI 88 vs Opus 63；2603.30031 TCA 时间 −87%（精度换）；2608.08389 轻量启发式省 73% token 且学习型价值模型无一致优势 | "harness 没用 VoI"部分错：DIVA 等已用真 EVSI；但**主流 deepresearch 仍不用** | 开放网页研究里的非近视 EVSI 停止/查询选择仍空；且收益多来自预算意识+会停，非 VoI 数学本身 | `concept-audit-20261209h.md` §1.2–1.3 |
+| **理论价值的形式化侧面（i 轮新增覆盖）** | 似真性（Popper→Tichý–Miller→Niiniluoto）；确认度 d/r/l/S（Fitelson 度量敏感性）；解释力（Hempel/Salmon/Kitcher/Schupbach–Sprenger）；MDL/Bayes factor/BIC；Bennett 逻辑深度 | "理论怎么量化没人研究"错——几十年哲学文献，只是**局部+带条件+不可合成**；真正空的是 i 轮 §5 五项和 fertility | `concept-audit-20261209i.md` §3.1 |
+| **验证感知发现奖励 + 对比式竞争解释（i 轮新增覆盖）** | REIG（EMNLP2026 2026.emnlp-main.245）AUROC 0.44→0.83、误报 3.8→0.38、三轴分离；**2611.14514** Contrastive Discovery 200 预算多解 67% 问题 | "结构在低预算/脏证据下无用"错；但 bitter lesson 在高算力+干净验证器仍赢 | `concept-audit-20261209i.md` §2 / §4.2 |
 
 ---
 
@@ -73,6 +82,17 @@
 | **自指度量 autometric（能度量自身的度量）** | ⚠️术语修正：用户说的是**测量/信息/计算**，非数学 metric——前轮 M1/M4 部分答偏，需重查 | Landauer kTln2；Bayesian surprise；Fisher EIG | `concept-audit-20261209e.md` §5.1；`meta-survey-20261209d.md` §M1（部分答偏） |
 | **度量理论（测量/计算的信息增益）** | 空白：测量/计算各给多少信息的统一理论，前轮按数学 metric 误解 | surprisal vs KL(Itti-Baldi)、Fisher EIG、Landauer 成本 | `concept-audit-20261209e.md` §4-6 |
 | **洞的统一计算（为何同调最 general 却没统一）** | 用户要求先记着：同调是算洞最 general 工具，为何各领域各算各的、有无统一障碍未查 | H₀/H₁/H₂、CW cell、kerΔ≅H | `concept-audit-20261209e.md` §2.1 |
+| **"边界内完备"的 general VOI 版（立论升级）** | 范本已有：2503.04010 任意有限 reward 类上 partial identifiability ⟺ 贪心成功的充要刻画；1703.06367 联合高斯类近视最优刻画；1401.3474 图结构类上 VOI 复杂度二分。**但 general VOI/POMDP 事前失效判据的类内完备仍空** | 须用非循环结构类 C（结构参数定义）+ 结构不变量 φ，证 ∀I∈C: φ⟺近视失败；C 外不承诺 | `concept-audit-20261209f.md` §1 |
+| **k≥3 张量零模式→同调必要性证书** | 二维共现已被 2610.01305 等占（§3），k≥3 零模式作为 completion/identifiability 必要条件仍空；撤稿 2409.09392 是失败尝试≠路被证伪 | 必要性判据：∃X,Y 使 pairwise/谱不变量同而 βₖ 不同；2402.07476 的 qLDPC 是"同调必要"范本 | `concept-audit-20261209f.md` §3 |
+| ~~不可对数化乘积树的近视失效判据~~ | **⛔ 20261209g 轮作废**：上轮把用户的"乘积树"误解成乘法目标函数，答偏。用户正解=任务分解结构本身是 AND/乘积树，见 §3 覆盖栏 | 撤回，勿引用 | `concept-audit-20261209g.md` §2.1 |
+| **多层 AND 树上 IG 与 VoI/成本序的分离判据** | 剩余窄缝：IG 不按乘法分解（I(T;Xᵢ)=H(∏p)−pᵢH(∏_{j≠i}p)），领域全走 DP/AND-OR 搜索；需刻画近视 IG 何时偏离最优 cᵢ/(1−pᵢ) 与决策论 VoI | 必须列全 Mitten/Pattipati/Greiner/Deshpande/Lin-Song-Pozzi，否则一句话驳回 | `concept-audit-20261209g.md` §2.3–2.4 |
+| **非压缩非引文的概念层品味玩具模型** | 剩余窄缝：结构统一/绕过障碍/等价类塌缩，不化归为 len(proof)/len(statement) 或 CD index | 小型有限域 + 可复现代码；不可宣称 general theory | `concept-audit-20261209g.md` §3.2–3.3 |
+| **校准不确定度的 novelty/taste scorer（h 轮新增，干净）** | 通用 NLG judge 已有区间（2509.18658 conformal / 2610.11116 BayesJudge / 2609.06367），但**没有**任何 novelty/理论贡献/taste judge 发布校准后验或置信区间；全部只出点分数 | Dirichlet 序数后验 + 序数 conformal + 重叠弃权；验证用覆盖率/集宽-误差 Spearman（已有 +0.576），非 accuracy | `concept-audit-20261209h.md` §3.4 |
+| **带环层次因子图上的 VoI 最优测试序定理** | 两路检索均未找到专文；一般图上 IG 子模性破裂、#P-完全，只有 loopy BP/高斯变分无界启发式 | 需新证明结构，非自然推广 | `concept-audit-20261209h.md` §1.1 |
+| **验证感知的多轴理论价值度量（i 轮新增，主线）** | 理论价值的形式化侧面（似真性/确认度/解释力/MDL/逻辑深度）都成熟但各自带条件、不可合成；**概念生产力、多目标 taste 权衡规则、先验/语言相对性、未来预测赌注、溯因不可约**五项真开放；Bayesian surprise 被 REIG 实测证伪（AUROC 0.44） | ReIG 三轴分离（可靠性/新颖性/非平凡性，EMNLP2026 2026.emnlp-main.245）；HindSight 前瞻匹配校准；Fitelson 度量敏感性 | `concept-audit-20261209i.md` §3.1–3.2 |
+| **双向证据耦合停/继续控制（i 轮新增，用户方向）** | `2610.06191` 证实 97–100% 判断—行动脱钩；但"早停"不是普适解——DeepControl 证明过早停止、Over-Searching 证明推过舒适区提升质量。**没人把两个方向合进一个外挂控制器** | harness 强制规则已证有效；用户 bench 未饱和→强制继续这条被支持 | `concept-audit-20261209i.md` §2.3 + §4.2 |
+| **未知前沿下的在线分支判定（i 轮新增，收窄后的偏好相图）** | 1310.6372 假设已有完整静止 Pareto front + 精确标量目标；**前沿未知、每次探测花预算时判新任务落哪个分支**没做 | 公切线/凸包 + 主动探测；必须拿出对"不分支基线"的具体收益，别挂通用相变招牌 | `concept-audit-20261209i.md` §4.1 |
+| **预算最优的对比式消解（i 轮新增）** | Contrastive Discovery `2611.14514` 只改评估单位（互斥穷尽竞争解释集），200 次预算多解 67% 问题；**真实成本-准确率前沿事先未知时如何选下一个探测**仍空 | 竞争解释集 + 信念集中≥0.80 判定 | `concept-audit-20261209i.md` §4.2 |
 
 ### 5.1 简单性评级与碰撞风险（2026-12-09 D 纠正后新增）
 
@@ -121,6 +141,17 @@
 | "存在正交且完备的失败轴集合" | NFL 2506.01992 + 经典 NFL：无结构假设无通用优势 | 轴有限且不完备，增益必须记账到先验 | 本轮 `meta-survey-20261209d.md` §Q2Q3 |
 | "终极 meta-metric judge 能完全度量自身（二阶就够）" | Gödel / Chaitin Ω 1707.08109 / Kolmogorov 不可计算 | 强命题被封死；只剩有限预算、特定域、可验证闭环的近似 judge | 本轮 `meta-survey-20261209d.md` §M4 |
 | "检索成本 ≥ 计算成本则工作无意义" | RAG 2606.02581 / 2609.05760：检索恰为省算力 | 无此公理；应看边际收益分配，不是绝对成本比较 | 本轮 `meta-survey-20261209d.md` §M3 |
+| **"检索总优于重算 / 路径还不够长"** | 2205.14135 FlashAttention 重算 score 快 3–7.6×；2609.32395 prefix-entangled KV 略改即全失效；**2602.19137 频率阈值 f_c=Θ(ρlog(m+d))，低于阈值按需推导严格优于检索** | 低频/近变体/前缀纠缠区重算严格更优；"哪个便宜"无普适律但有条件阈值 | `concept-audit-20261209f.md` §6 |
+| **"收敛/可解需要充分完整信息"** | 0805.4471/0903.1476 秩+incoherence 从稀疏观测精确恢复；结构可控性 Lin1974 只看零模式；**2509.13157 协议复形拓扑单独决定分布式任务可解** | 全局结构不变量可先验判定收敛，无需逐项信息；但 2301.02151 谱隙单独失效，是分类问题 | `concept-audit-20261209f.md` §5 |
+| **"理论品味/novelty 可由 judge 客观化"** | 2606.12071 novelty mirage；2610.02022 prompt 微调使 >50% 相同 idea 翻判；2512.22145 与人类相关仅 0.15；Chaitin 2001.10919 | 品味判据无人类真值不可靠；只有受限逻辑的**正确性**有完备判定 | `concept-audit-20261209f.md` §4 |
+| **"边界内完备 claim 无人做"过强** | 2503.04010 + 2026 线性 RL 版；Banks–Sundaram 1992；monotone stopping；1404.3328 Lovejoy 系；Radner–Stiglitz 非凹 | 只有排除纯 bandit/停止并钉在 belief-space VOI 上才站得住；残余空间拥挤 | `concept-audit-20261209g.md` §1 |
+| **"LLM 是压缩 ⟹ 机械理论 judge 显然成立"（h 轮新增）** | 2309.10668 压缩=预测成立，但 **math/0406221** Grünwald–Langford 误设下 Bayes/MDL 不一致；Bennett logical depth 证明可压缩性≠理论深度（白噪声最不可压、科学是短描述+长推导）；2610.02022 prompt 微调 93.5%→40.9%、2609.11234 幻觉 0–39%/72.5% 证据错配 | 压缩等价只条件成立；理论 judge 的难点是误设+logical depth+实证不稳定，不是"估计一下就行" | `concept-audit-20261209h.md` §3.1–3.3 |
+| **"理论离散所以只能 MC、给不了区间"（h 轮新增）** | 2610.11116 BayesJudge 离散后验 {A,Tie,B}；2509.18658 序数 conformal 有限样本覆盖；2609.06367 多 judge 集成 | 离散**不是**障碍；真障碍是可交换性失败、prompt 不稳定、似然误设。MC 只测 judge 分歧不测离真值距离 | `concept-audit-20261209h.md` §3.4 |
+| **"有人做了带后验区间的理论 judge"（i 轮 REFUTED）** | 2610.11116 是文本 A/B 偏好；2509.18658 是 NLG 1–5 分；最接近的 2611.14514 只跟踪"哪个竞争解释最拟合数据"——**没有**对"理论是否有价值/深度/品味"的后验 judge | h 轮错把评测工程当理论 judge；本轮已更正主线 | `concept-audit-20261209i.md` §0 / §3.3 |
+| **"机械 VoI 普遍赢 LLM"（i 轮 REFUTED）** | 2605.05701 消融显示收益来自预算惩罚 + 答案格式清理，非 VoI 数学；对 BATS 15/16→10/16 胜、Qwen3-32B 仅 7/16 严格最优；H2L-Bench VoI agent 拿到 LLM 没有的真实生成方程，校正后**各档无统计显著领先**，$5k 时 Opus 5 42% > VoI 34% | 只在"中等模型+紧预算+已知精确先验"存活 | `concept-audit-20261209i.md` §2.1–2.2 |
+| **"偏好分支相图是 general 空白"（i 轮 MOSTLY REFUTED）** | Seoane–Solé 1310.6372 已做公切线→一级/二级分支跳变；用户"色系 vs 耐用性分离相"正是它 | 只剩"前沿未知 + 探测有成本时在线判分支"，且须对不分支基线给出收益 | `concept-audit-20261209i.md` §4.1 |
+
+**h 轮对 §7「理论品味可由 judge 客观化」的收窄**：原条目仍成立（**点分数**客观化不成立），但**带校准区间的估计 + 重叠弃权**是未做的干净空位，不属于被反驳项——见 §5。
 
 ---
 
@@ -131,13 +162,23 @@
 | 拓扑物理用同调/同伦 | 同伦群分类拓扑缺陷 2608.01838 / 1810.12964；PH 检测量子相变 2504.10468 / 2504.14688；PH 归因纠偏 2603.29072 | **D 的 Q4 对**：成熟理论 + 活跃的 PH 应用，非空白 | 本轮 `meta-survey-20261209d.md` §Q4 |
 | 部分识别边界 | 2004.11751 / 2503.16098 | 框架成熟（非线性/高维边界未一键判定） | `concept-audit-20261209c.md` §2.2 |
 | 全维 simplex 的 sheaf | 1808.01513 / 1312.6454 / 2505.23993 | 数学层齐，只差 EIG 定义（§5 空白） | `concept-audit-20261209c.md` §4.3 |
+| 结构不变量先验判定可解/收敛 | 0805.4471/0903.1476 矩阵补全秩；Lin 1974 结构可控性；2410.06984 可观秩；2509.13157 协议复形拓扑 | 成熟框架，别当空白；分类问题是哪些类成立 | `concept-audit-20261209f.md` §5 |
+| 推导深度与存储-计算阈值 | 2602.19137（可计算推导深度+f_c 阈值）；Bennett logical depth；1108.1791 Aaronson；1301.3392 | "公理内蕴+时间展开"已有理论，别当空白 | `concept-audit-20261209f.md` §7 |
+| 正确性判定（非品味） | 2205.12615/2606.24443 autoformalization；2609.37490 CPUNeSy；受限逻辑 Tarski/Presburger 2403.18995/Courcelle 2312.14620 | 受限片段完备判定成熟；内核不判重要性 | `concept-audit-20261209f.md` §4 |
+| 同调必要性已证的构造 | 2402.07476 qLDPC cubical chain complex；2610.01305 Dowker/clique 判别；1502.06172 单调非线性不变 | 特定构造上"同调必要"成熟；k≥3 零模式仍空（§5） | `concept-audit-20261209f.md` §3 |
+| **偏好权重相图 / 序参量（h 轮新增）** | Seoane–Solé 1310.6372 / 1505.06937 / 1509.04644：Pareto front=Gibbs surface，λ*=−d*/(1−d*)，凹腔=一级、尖角=二级；随机 k-SAT αc≈4.267、REM βc=2ln2、BBP θc=√y、grokking FSS 2603.24746 | **N→∞ 系综下是真相变**；有限口红目录只是 normal fan 比喻。各域序参量不同类，统一物是 Gibbs surface 非单一标量 | `concept-audit-20261209h.md` §2 |
+| **LLM judge 的不确定性区间（通用 NLG，h 轮新增）** | 2509.18658 conformal 序数区间（EMNLP2025）；2610.11116 BayesJudge 后验+可信区间（NeurIPS2026）；2609.06367 多 judge 集成；2410.11594 黑箱 UQ | 通用 NLG 已成熟；**novelty/taste 专属未做**（§5） | `concept-audit-20261209h.md` §3.4 |
 
 ---
 
 ## 9. 当前可做项的收敛结论
 
 - **最接近真 general 的题**：§5「事前统一近视失效判据」+「第四轴（脊点）」——但必须避开前三轴已被占（§3/§2）的事实，用精确空白措辞。
-- **不能做/换方向**：idea53 独立投稿（§3 覆盖）、粗暴遍历（§7）、终极 meta-judge（§7 不可计算）、taste 目标函数当 general 贡献（§5 反例 + §6 MDL 相似）。
-- **前置未定**：任务 landscape / 两种 landscape 对应（§5）——先定义"数学结构 landscape"，否则是故事不是题。
+- **立论升级（20261209 f 轮）**：从"只声称给定结构类上的判据"升级为「给定**非循环**结构类 C（由结构参数独立定义）+ 结构不变量 φ，证明 ∀I∈C: φ⟺近视失败，C 外不承诺」。范本 2503.04010 / 1703.06367 已在，general VOI 版仍空。前轮"只能集邮 witness、不能边界内完备"的说法作废。
+- **不能做/换方向**：idea53 独立投稿（§3 覆盖）、粗暴遍历（§7）、终极 meta-judge（§7 不可计算）、taste 目标函数当 general 贡献（§5 反例 + §6 MDL 相似）、理论品味**点分数**客观化（§7）、log-submodular 当"乘积树空白"（§3 覆盖）、**"在 AND 树上算 IG/VoI"当新颖点（20261209g 撤回，1960 年起已拥挤）**、**"LLM 压缩⟹judge 显然"（h 轮 §7 新增）**、**"复杂结构 VoI 没人做"（h 轮 §3 新增，多为负面定理）**。
+- **h 轮新增两个可考虑窄点**：①**校准不确定度的 novelty/taste scorer**（§5，通用 NLG 已有积木、专属未做，属干净空位）；②带环层次因子图的 VoI 测试序（§5，构造级）。前者更简单但要注意 prompt 不稳定会摧毁 conformal 校准。
+- **i 轮主线更正与重排（用户明确抱怨题目偏离）**：用户真正的问题是「**理论怎么 judge / taste 怎么量化**」，不是 judge 的区间。h 轮答偏已更正。现在首选项换成 §5 的 **①验证感知的多轴理论价值度量**（含概念生产力 fertility 这个真开放项）；用户"bench 未饱和要暴力搜"的方向落在 **②双向证据耦合停/继续控制**（强制继续那条没人做）。 novelty/taste 区间 scorer 降级为工程组件，不是理论贡献。
+- **前置未定**：任务 landscape / 两种 landscape 对应（§5）——先定义"数学结构 landscape"，否则是故事不是题。偏好相图若要成题，必须写清系综 + N→∞ 广延变量 + 序参量 + 非解析点（§2）。
 
-> 本轮新增查证见 `research/meta-survey-20261209d.md`（M1–M4 + Q2/3/4/6/7 + 验真表）。所有关系判定以一手摘要为准，agent 交叉验证结论回来后同步更新。
+> 查证记录：`research/meta-survey-20261209d.md`（M1–M4）、`research/concept-audit-20261209e.md`（e 轮七问）、`research/concept-audit-20261209f.md`（f 轮七问，59 编号验真 + 2 剔除）、`research/concept-audit-20261209g.md`（g 轮三问，11 编号验真，撤回 1 条错误空白声明）、`research/concept-audit-20261209h.md`（h 轮三问，36 编号验真，0 剔除；新增覆盖/空白/反驳各若干，收窄 §7 理论 judge 条目）。
+> **维护纪律（用户 2026-12-09 明确要求）：每轮调研结束必须落盘 research/*.md + 同步本 index + 写当日日志**，不允许只在对话里给结论。所有关系判定以一手摘要为准。
