@@ -24,35 +24,49 @@ pfb/
 ├── README.md                    ← you are here
 ├── CLAUDE.md                    ← agent instructions (for arena/Claude sessions)
 ├── APPROVALS.md                 ← pending human decisions
-├── BRIDGE-REPORT.md             ← cross-project status bridge
-├── experiments/
-│   └── stage-ablation/          ← ★ MAIN EXPERIMENT (T17)
-│       ├── paper-draft.md       ← paper v2.0 (submission-ready draft)
-│       ├── T17-stage-ablation-final-report.md  ← full internal report (341 lines)
-│       ├── ablation_harness.py  ← experiment runner (S0-S7 arms × Q1-Q5 × r1-r3)
-│       ├── score.py             ← M1-M6 LLM judge scorer
-│       ├── score_m7.py          ← M7 rule-based contradiction-reasoning scorer
-│       ├── scoring-v4-m7.md     ← M7 methodology + full per-arm table
-│       ├── scientisttwo-comparison.md  ← positioning vs. ScientistTwo
-│       ├── competitor-survey.md ← DREAM/GPT-Researcher/STORM comparison
-│       ├── gold/                ← gold answers (Q1-Q5, assertion-annotated)
-│       ├── runs/                ← raw run artifacts (JSON per arm×Q×rep)
-│       │   ├── S{0-7}-Q{1-5}-r{1-3}.json
-│       │   ├── hetero-judge-s6s7-results.json  ← T26 arena GPT-5.5 scores
-│       │   └── receipt-t26-hetero-judge.md
-│       ├── raw-data-full-perdim.json  ← consolidated 90-run dataset (S0-S5)
-│       └── tasks/               ← task books (T26, T27 decompositions)
-├── bench/
+├── litsurvey-index.md           ← 文献覆盖索引(各领域被做过多少/剩什么)
+├── gap-registry.yaml            ← 全局缺口注册表(跨轮持久化)
+├── loop-state.json / loop-events.md / loop-artifacts/  ← RALPH 运行时状态
+│
+├── modules/                     ← ★ 研究模块(按字母域 A-H 分层, 有 INDEX.md)
+│   ├── IDEA-INDEX.md            ← ★ D 的 idea 全量登记(59条, 查 idea 从这进)
+│   └── A-eval-infra/ B-pipeline-ablation/ C-objective-goodhart/
+│       D-decomp-state-machine/ E-sota-benchmark/ F-theory/
+│       G-think-mechanism/ H-spell-key/ 00-ops/
+│
+├── experiments/                 ← ★ 实验数据(有 INDEX.md + README)
+│   ├── stage-ablation/          ← ★ MAIN EXPERIMENT (T17, 2.4G 大头)
+│   │   ├── paper-draft.md       ← paper v2.0 (submission-ready draft)
+│   │   ├── T17-stage-ablation-final-report.md  ← full internal report
+│   │   ├── ablation_harness.py  ← experiment runner (S0-S7 arms × Q1-Q5 × r1-r3)
+│   │   ├── score.py / score_m7.py  ← LLM judge / rule-based scorers
+│   │   ├── gold/                ← gold answers (Q1-Q5, assertion-annotated)
+│   │   └── runs/                ← raw run artifacts (JSON per arm×Q×rep)
+│   └── T8-audit/ T8-lit/ T8-matrix/ rule-injection-bench/ ...
+│
+├── bench/                       ← benchmark 装置(非 stage-ablation)
+│   ├── questions/               ← 题卡 (Q6-Q10 等)
+│   ├── personal/                ← ★ 个人决策电池 (8域 gold 树+相图+脚本)
+│   ├── defgate/                 ← 定义闸门机械化 (counter.py 等)
 │   └── rubric-v3/               ← rubric v3.1 (frozen @ a843890)
-│       ├── DRAFT-rubric-v3.1-s01-fix.md
-│       └── ablation/            ← rubric ablation experiments
+│
 ├── loop/                        ← 1-loop stage definitions (00..04.5)
 ├── sop/                         ← operational SOPs (arena pipeline, etc.)
-├── arena-prompts/               ← arena task cards (batches 9-11)
-├── src/                         ← pixel video rendering (legacy deliverables)
-├── scripts/                     ← build/render/audio scripts
-└── outputs/                     ← rendered videos (legacy)
+├── scripts/                     ← 工具脚本 (atlas 建库等)
+├── tools/                       ← 辅助工具
+├── tasks/                       ← 任务卡 (TASK-*.md)
+├── memory/insights/             ← 探索记录
+├── receipts/                    ← 验证回执 (adversarial check 等)
+├── checkpoints/                 ← 状态机 checkpoint
+├── knowledge-base/              ← 概念讲解 (idea53 等)
+├── docs/                        ← episodes/status/style 文档
+├── demo/                        ← 评分演示 (Quick Start, 离线可跑)
+├── arena-prompts/               ← arena 任务卡 (batches 9-11)
+├── outputs/                     ← 交付物 (idea53/outreach/T7.1 报告)
+└── archive/                     ← 归档 (含 legacy-video-rendering-20261209)
 ```
+
+**三个最常找的入口**：idea → `modules/IDEA-INDEX.md`；实验数据 → `experiments/INDEX.md`；个人决策电池 → `bench/personal/`。
 
 ## Quick Start: Reproduce Core Experiment
 

@@ -1,1 +1,0 @@
-../../modules/IDEA-INDEX.md
