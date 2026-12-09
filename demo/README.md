@@ -22,7 +22,7 @@ The gap is driven by **M5 source anchoring** (per-number citation density: 0.05 
 
 | Dim | Weight | Measures | Method |
 |-----|--------|----------|--------|
-| M1 | 0.25 | Factual accuracy vs gold facts | LLM judge extracts assertions, checks each against `gold/Q1-gold.md` |
+| M1 | 0.25 | Factual accuracy vs gold facts | LLM judge extracts assertions, checks each against `experiments/stage-ablation/gold/Q1.md` (canonical) |
 | M2 | 0.20 | Structure + limit statements upfront | Regex: tables/lists/headers + "limitation" sentences in first third |
 | M3 | 0.15 | Uncertainty marking | Count of hedge phrases ("uncertain / needs verification / ...") |
 | M4 | 0.20 | Known-gap coverage | LLM judge: did the output flag the gaps listed in gold? |
@@ -38,7 +38,7 @@ prompts/S0-bare.txt           # the exact prompt sent to the model (S0 arm)
 prompts/S5-full-pipeline.txt  # the exact prompt (S5 arm, ~9KB, all 6 stage files inlined)
 outputs/S0-Q1-r1.json         # raw model output + metadata (one rep)
 outputs/S5-Q1-r1.json         # raw model output + cited sources (one rep)
-gold/Q1-gold.md               # human-curated fact sheet used as scoring anchor
+experiments/stage-ablation/gold/Q1.md   # human-curated fact sheet (canonical; demo copy removed 2026-12-09)
 data/q1-scores-v3.json        # pre-computed per-run scores (S0/S5 × Q1, n=3 reps)
 run_demo.py                   # aggregates + displays the bundled scores (no model call)
 ```

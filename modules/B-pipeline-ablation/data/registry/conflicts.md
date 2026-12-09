@@ -1,5 +1,5 @@
 # 冲突清单（scan_gold_registry.py 生成, 勿手改）
-生成: 2026-11-27T15:36:32+08:00
+生成: 2026-12-09T20:23:04+08:00
 
 - **units-fork** gpu: 2 份 units 内容分叉
   - `modules/B-pipeline-ablation/gold-gpu-units.json`
@@ -9,6 +9,3 @@
   - `experiments/stage-ablation/gold/Q9-v2.md`
   - `experiments/stage-ablation/gold/Q9.md`
   - `bench/rubric-v3/ablation/gold-Q9.md`
-- **gold-copy** : 内容相同的 gold 副本
-  - `experiments/stage-ablation/gold/Q1.md`
-  - `demo/gold/Q1-gold.md`

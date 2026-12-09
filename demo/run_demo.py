@@ -61,7 +61,7 @@ def main():
         sys.exit(1)
 
     results = load_bundled_scores()
-    gold = open(os.path.join(HERE, "gold", "Q1-gold.md"), encoding="utf-8").read()
+    gold = open(os.path.join(HERE, "..", "experiments", "stage-ablation", "gold", "Q1.md"), encoding="utf-8").read()
 
     print("=" * 62)
     print("SCORING WALKTHROUGH: S0 (bare prompt) vs S5 (full 6-stage pipeline), Q1")
@@ -92,7 +92,7 @@ def main():
     print(f"  and M6 real-URL verification ({results['S0']['mean_dims']['M6']:.3f} → {results['S5']['mean_dims']['M6']:.3f})")
     print("\nInterpretation: the gain comes from 'actually searching and citing',")
     print("not from 'being told how to think' (see full study: S1 decomposition-only ≈ S0).")
-    print("\nFiles: prompts/S0-bare.txt · prompts/S5-full-pipeline.txt · outputs/*.json · gold/Q1-gold.md")
+    print("\nFiles: prompts/S0-bare.txt · prompts/S5-full-pipeline.txt · outputs/*.json · gold=experiments/stage-ablation/gold/Q1.md")
 
 
 if __name__ == "__main__":
