@@ -13,10 +13,10 @@
 | 位置 | 覆盖 | 地位 |
 |------|------|------|
 | `rubric-v3/ablation/gold-Q{6..10}.md` | Q6–Q10 | **现行权威**：`rubric-v3/ablation/prompt-version-gold-map.json` 登记的题面↔gold 权威源，冻结 @ ed552c4（搬家会破坏冻结锚点，勿移） |
-| `personal/gold/personal-0X/` | personal-01~08 | **现行权威**（个人电池，与题同目录） |
+| `personal/gold/` | personal-01~08（各独立子目录） | **现行权威**（个人电池，与题同目录） |
 | `../experiments/stage-ablation/gold/Q{1,2,4,5,9*}.md` | Q1/Q2/Q4/Q5/Q9 旧版 | 历史实验产物（stage-ablation 时代），归档不删；Q1 此处为 canonical（demo 拷贝 2026-12-09 已删，run_demo.py 指向此处） |
 | `../modules/B-pipeline-ablation/gold-gpu-{formulas,units}.json` | GPU 题机器可读 gold | B 模块实验用 |
-| decomp 仓 `bench/gold/`（projects/decomp） | GPU T0 | **T0 唯一 canonical GPU gold（D 12-09）**，跨仓不在 pfb 内 |
+| decomp 仓 bench/gold/（projects/decomp，跨仓指针） | GPU T0 | **T0 唯一 canonical GPU gold（D 12-09）**，跨仓不在 pfb 内 |
 
 ## run 结果落点（2026-12-09 盘点 · 回答"跑的结果在哪"）
 

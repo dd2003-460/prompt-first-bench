@@ -11,8 +11,8 @@
 |---|---|
 | DESIGN.md | 实验总设计（臂定义 S0-S5、假设 H1-H3） |
 | README.md | 快速上手（怎么跑 score.py） |
-| questions/ | Q1-Q5 完整题目（GPU 选型/27B 部署/推理框架/RAG/统计范式） |
-| gold/ | Q1-Q5 gold 锚点文档（定性：规格表+常见误读+正确结论，非数值目标） |
+| `experiments/stage-ablation/questions/` | Q1-Q5 完整题目（GPU 选型/27B 部署/推理框架/RAG/统计范式），原 reports/questions/ 已迁走 |
+| `experiments/stage-ablation/gold/` | Q1-Q5 gold 锚点文档（定性：规格表+常见误读+正确结论，非数值目标），原 reports/gold/ 已迁走 |
 
 ## 层 2：原始数据
 | 文件 | 内容 |
@@ -42,7 +42,7 @@
 | T23-semihetero-analysis.md | 半异源 7B 分析 |
 | T22-r2-result.md | T22 第二轮结果 |
 | T25-research-hook-v2-validation.md | 调研 hook v2.2 五题验证 |
-| lit-survey/ | T24 文献调研回执（65 篇，论文 related work 底稿） |
+| `modules/B-pipeline-ablation/archive/legacy-lit-survey/t24-receipt.md` | T24 文献调研回执（65 篇，论文 related work 底稿），原 reports/lit-survey/ 已迁走 |
 | competitor-survey.md | 竞品/bench 对标 |
 | paper-draft.md | 论文草稿 |
 

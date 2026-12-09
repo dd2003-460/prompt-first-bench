@@ -12,6 +12,6 @@
 | no-query-recall-survey.md | T55 LLM 知道但未主动调用的术语与证据调查 |
 | persona-activation-directions-survey.md | 立场/角色 prompt 激活方向与重叠度调研 |
 | s8l-constrained-exploration-survey.md | S8L 修正方向：约束化探索 vs 自由发散 |
-| information-theory/ / interpretability/ | 信息论 / 可解释性 |
+| `information-theory/` / `interpretability/` | 信息论 / 可解释性（本目录下） |
 | l1-repro-probe.jsonl / l1-repro-probe-v2.jsonl | L1 复现探针数据 |
 | no-query-recall-search-log.json / reasoning-activation-search-log.json | T55 / T54 搜索日志 |

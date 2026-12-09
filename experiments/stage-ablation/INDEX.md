@@ -59,7 +59,7 @@
 | T23-semihetero-analysis.md | 半异源 7B 分析 |
 | T22-r2-result.md | T22 第二轮结果 |
 | T25-research-hook-v2-validation.md | 调研 hook v2.2 五题验证 |
-| lit-survey/ | T24 文献调研回执（65 篇，论文 related work 底稿） |
+| lit-survey/（已迁） | T24 文献调研回执（65 篇，论文 related work 底稿）→ `modules/B-pipeline-ablation/archive/legacy-lit-survey/t24-receipt.md` |
 | competitor-survey.md | 竞品/bench 对标 |
 | paper-draft.md | 论文草稿 |
 
@@ -90,4 +90,4 @@
 | modules/F-theory/reports/ | production-final-report.md |
 | archive/logs/ | 全部 .log（含原 logs/ 目录 7 文件） |
 | archive/runtime-cache/ | .research-cache* 两个缓存目录 |
-| tasks/B-pipeline-ablation/stage-ablation/ | 原 tasks/ 子目录（59 文件） |
+| tasks/B-pipeline-ablation/stage-ablation/（已解散） | 原 tasks/ 子目录（59 文件）→ 2026-12-07 归位 `modules/B-pipeline-ablation/` 五段（commit 093953ae4） |
