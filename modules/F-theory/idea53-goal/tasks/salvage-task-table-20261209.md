@@ -1,5 +1,9 @@
 # idea53 salvage 任务表（2026-12-09，Gemini4 判决后重建）
 
+## ⏸ SUSPENDED (2026-12-09)
+D 质疑"sgp是什么，又给我弄gpu之外的题目?"——SGP 是 GPU 主线外的概率/benchmark 分支，违反 11-23 红线（主线达顶会里程碑前不开新 idea 实验）。salvage 收口边界划错：收口=裁决资产去留+落盘已有产出，不是另起 6 题 benchmark 实验烧 API。
+**处置**：本表全部 SGP-* 标挂起（不删，留完整探索记录）。SGP-5 环外负结果（delta 80% route 标签分非数值分）保留，主线达里程碑后可作独立小论文素材。回主线 = t-pub-1-buffer-strengthen。
+
 ## 背景
 claim B（精确性阶梯）作为新概率理论死亡（Gemini 4 + Lead MC 核验，见 adversarial-close-read-20261209.md）。
 salvage 方向 = Disciplined Stochastic GP 编译器 + 边界识别 benchmark。本表是收口前的最后一道核验。
