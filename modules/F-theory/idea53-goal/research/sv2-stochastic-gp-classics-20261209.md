@@ -37,6 +37,7 @@
 - 我们的 claim 必须表述为：表达式树层面（非优化层面）的精确性路由，GP 文献的 Δ=0 结果是其在优化语境下的对应物。
 - 不能写"我们发现 Δ=0 精确性"（1967 就有），要写"我们把表达式树按 log 仿射性路由到 exact/asymptotic/MC，GP 文献（Duffin 1967, Stark 1977, Ellner-Stark 1980, Dupačová 2010）是其在优化语境下的对应物"。
 
-## 待核验（Lead 后续）
-- [ ] Dupačová 2010 原文（open access, karlin.mff.cuni.cz）直接读 p.376-377 确认 verbatim 引述（Gemini 标了 open access 来源，但引述本身未经 Lead 独立核对原文）
+## 核验状态（Lead 独立核验 2026-12-09）
+- [x] Dupačová 2010 原文 verbatim 引述 ✅ 已独立核对（DML-CZ 全文 dml.cz/bitstream/handle/10338.dmlcz/140753/Kybernetika_46-2010-3_3.pdf + karlin.mff.cuni.cz/~kopa/papers/KYBER_MMEI.pdf）：核心句与 Gemini 引述逐字一致（§3, p.377）；Eq.(18)/(19) 渐近正态表述一致。注：Gemini 引述里夹带的"unique solution of the system ∑δᵢ=1"从句未在检索片段中出现（可能在省略段），论文引用时只用已核验的核心句。
+- [ ] Stark 1977 / Ellner-Stark 1980 paywalled，只能靠 abstract + Dupačová 二手引用——positioning 措辞已按此保守化（不引用其内部定理细节）
 - [ ] Avriel & Wilde 1970 的 E[v*] 界与我们 tier2 二阶 delta 的关系（是否同一阶）
