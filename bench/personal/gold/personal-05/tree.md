@@ -1,3 +1,4 @@
+# 2026-12-09: 值层字段补全 (constant_of/contradiction_status/pending_verify, 对标 Q1 schema)
 # origin: ai · 2026-12-09 · personal-05 gold 树（穿搭：单套穿着效用/成本）· 16 节点 / 深度 2 / 11 叶子 · 初版 gold，待 D 修正
 # 条件来源：conditions.json outfit（empty，零消费信号）→ 一切个人条件均为 leaf A#；city/income 亦 null（_global 声明）
 
