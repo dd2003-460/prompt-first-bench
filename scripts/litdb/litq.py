@@ -5,6 +5,8 @@ Usage:
   python3 scripts/litdb/litq.py "query words" [--semantic] [--limit N]
 
 Default mode : FTS5 BM25 over papers_fts (title+abstract).
+               Default match = OR of tokens (recall-first); --phrase = strict
+               phrase (legacy). Auto-falls-back to the other mode on 0 hits.
 --semantic   : TF-IDF cosine similarity over title+abstract (sklearn);
                the query string is used as-is as a document.
 Output table columns: id / year / modules(top3 distinct) / title(trunc 60).
@@ -54,14 +56,40 @@ def print_table(rows):
         print(f"{aid:<12} {year:<6} {fmt_mods(mods):<28} {fmt_title(title)}")
 
 
-def query_fts(con, q, limit):
-    safe = '"' + q.replace('"', '""') + '"'
-    rows = con.execute(
-        """SELECT p.arxiv_id FROM papers_fts f
-           JOIN papers p ON p.rowid=f.rowid
-          WHERE papers_fts MATCH ? ORDER BY bm25(papers_fts) LIMIT ?""",
-        (safe, limit)).fetchall()
-    return fetch(con, [r[0] for r in rows])
+def _fts_match_expr(q, mode):
+    """Build an FTS5 MATCH expression.
+
+    mode='phrase': whole query as one quoted phrase (strict, legacy default).
+    mode='or':     each token quoted, joined by OR (recall-first).
+    """
+    q = q.strip()
+    if mode == "phrase":
+        return '"' + q.replace('"', '""') + '"'
+    toks = [t for t in q.replace('"', "").split() if t]
+    if not toks:
+        return None
+    return " OR ".join('"' + t.replace('"', '""') + '"' for t in toks)
+
+
+def query_fts(con, q, limit, phrase=False):
+    """BM25 search. phrase=True = strict phrase; default = OR of tokens.
+
+    If OR mode yields nothing and the query has >1 token, fall back to
+    phrase mode (and vice versa) so neither mode silently returns 0.
+    """
+    primary, fallback = ("phrase", "or") if phrase else ("or", "phrase")
+    for mode in (primary, fallback):
+        expr = _fts_match_expr(q, mode)
+        if not expr:
+            return []
+        rows = con.execute(
+            """SELECT p.arxiv_id FROM papers_fts f
+               JOIN papers p ON p.rowid=f.rowid
+              WHERE papers_fts MATCH ? ORDER BY bm25(papers_fts) LIMIT ?""",
+            (expr, limit)).fetchall()
+        if rows:
+            return fetch(con, [r[0] for r in rows])
+    return []
 
 
 def query_semantic(q, limit):
@@ -88,6 +116,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("query")
     ap.add_argument("--semantic", action="store_true", help="TF-IDF cosine mode")
+    ap.add_argument("--phrase", action="store_true",
+                    help="strict phrase match (legacy behavior); default is OR of tokens")
     ap.add_argument("--limit", type=int, default=10)
     args = ap.parse_args()
 
@@ -99,7 +129,7 @@ def main():
         print(f"(semantic mode, best cos={best:.4f})")
     else:
         con = sqlite3.connect(DB_PATH)
-        rows = query_fts(con, args.query, args.limit)
+        rows = query_fts(con, args.query, args.limit, phrase=args.phrase)
         con.close()
 
     print_table(rows)
