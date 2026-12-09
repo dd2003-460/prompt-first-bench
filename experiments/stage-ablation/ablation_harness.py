@@ -25,14 +25,14 @@ LLM_MAX_TOKENS = 8000
 QUESTIONS = {
     "Q1": {
         "domain": "GPU硬件规格",
-        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/experiments/autoresearch-r1/run/prompt-minimal.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-gpu-h100-pcie-sxm/tree.md"),
+        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/experiments/autoresearch-r1/run/prompt-minimal.txt"),
+        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/archive/non-t0-golds-20261209/gold-gpu-h100-pcie-sxm/tree.md"),
         "search_query": "NVIDIA H100 PCIe vs SXM LLM inference throughput benchmark",
     },
     "Q2": {
         "domain": "模型选型",
-        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/t17-generalization/task-model-selection.txt"),
-        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/gold-model-selection/tree.md"),
+        "prompt_file": os.path.join(WORKSPACE, "projects/decomp/bench/runs/archive-18point-20261207/t17-generalization/task-model-selection.txt"),
+        "gold_file": os.path.join(WORKSPACE, "projects/decomp/bench/archive/non-t0-golds-20261209/gold-model-selection/tree.md"),
         "search_query": "LLM model selection criteria cost latency accuracy tradeoff",
     },
     # Q3（推理基础设施）2026-12-01 作废删除（D 指令：域不匹配，题面问软件选型、gold 考硬件物理）。
