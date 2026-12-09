@@ -65,6 +65,6 @@
 | sgp-006 | flip 模型 t_i=f_i/r_i | 1 | idea53 存活资产实例（A 的 motivating example） |
 
 ## 待办
-- [ ] SV-1 数值回填 dimensions.*.bias_vs_mc
-- [ ] sgp-002/003/005/006 的 MC 基准（同 seed 协议，可复用 SV-1 脚本骨架）
-- [ ] judge 脚本（机械检查 1-3 项，4 项走 judge 模型）
+- [x] SV-1 数值回填 dimensions.*.bias_vs_mc ✅ done 12-09
+- [x] sgp-002/003/005/006 的 MC 基准（同 seed 协议，可复用 SV-1 脚本骨架）✅ done 12-09
+- [x] judge 脚本（机械检查 1-3 项，4 项走 judge 模型）✅ done 12-09 → `bench/sgp/judge-sgp-v1.py`（自测 4/4 PASS，见 `bench/sgp/judge-sgp-v1-selftest.md`）
