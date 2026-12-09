@@ -6,9 +6,10 @@
 成本侧目标 = tree N-0 分子 E_num = P_buy + P_plate + Y×(C_ins + C_maint + e_km×km_year) − P_buy×Resid
 （分母 U_comm 为效用黑盒，声明公共因子，见 phase.md §7），每格 argmin(E_num)；
 乐观/悲观 = 保险/保养/残值率 note 区间两端点；两 argmin 不同 = 不确定带。
-数值纪律：区间全部取自 gold/personal-03/tree.json note；候选价格/规格为参数知识估计（EST 逐条声明）。
+数值纪律：区间全部取自 gold/personal-03/tree.json note；候选价格/规格为参数知识估计（EST 逐条声明）；
+C2 价格经 PB-14 修正为 PB-13 双源外部验证指导价带（17.98–20.48万，离散化价格带，见下）。
 可复跑：python3 pb9_phase_03.py → 打印 CELLS/BANDS/WINS/SENSITIVITY + 区域/带清单表。
-origin: ai · 2026-12-09 · TASK-PB-9
+origin: ai · 2026-12-09 · TASK-PB-9 · PB-14 价格回灌 2026-12-09
 """
 import sys
 from collections import Counter
@@ -28,11 +29,19 @@ MAINT_PHEV = (1_500, 4_000)     # 插混保养：油电中间插值
 RESID8_FACTOR = 0.6             # 8 年保值率 = 5 年率×0.6（折旧加速）
 BEV_GREEN_FREE = True           # 限购城市纯电免拍牌（绿牌政策常识；插混不再享受，按油车计）
 
-# ---------- 候选（价格/能耗/保险/保养/保值率均为参数知识估计，标 EST） ----------
+# ---------- PB-14 价格修正（PB-13 双源外部验证，见 phasediagrams/personal-13-external-verify.md） ----------
+# C2 比亚迪汉EV 2026纯电 指导价带 17.98–20.48万（按配置：705KM闪充尊贵 17.98 / 尊荣 18.78 / 635KM领航 20.48；
+# 来源 autohome.com.cn/5499/23019/price.html + modiauto.com.cn/zixun/23068.html）。原 ③级估计 22万 偏高 7–18%。
+# 相图风格=离散化价格带不取单点：名义取 PB-13 推荐配置（尊荣型 18.78万）；
+# C2 vs C3 边界结论在两端点（17.98/20.48）分别计算（phase.md §5/§6）。
+C2_PRICE_LO, C2_PRICE_HI = 179_800, 204_800
+C2_PRICE_NOM = 187_800          # 名义值=尊荣型（PB-13 推荐配置）
+
+# ---------- 候选（价格/能耗/保险/保养/保值率多为参数知识估计 EST；C2 价格=PB-13 验证带，名义=尊荣型） ----------
 # id: (名称, 能源, P_est, e_km家充, e_km公共, 商业险点估, 保养点估, 5年保值点估)
 CANDS = {
     "C1": ("比亚迪秦PLUS DM-i(插混)", "PHEV", 110_000, 0.30, 0.45, 2_500, 2_500, 0.45),
-    "C2": ("比亚迪汉EV(纯电)",        "BEV",  220_000, 0.093, 0.186, 4_500, 1_500, 0.45),
+    "C2": ("比亚迪汉EV(纯电)",        "BEV",  C2_PRICE_NOM, 0.093, 0.186, 4_500, 1_500, 0.45),
     "C3": ("特斯拉Model 3(纯电)",     "BEV",  230_000, 0.087, 0.174, 4_500, 1_500, 0.45),
     "C4": ("丰田卡罗拉(燃油)",        "ICE",  110_000, 0.56, 0.56, 2_500, 4_000, 0.50),
     "C5": ("大众速腾(燃油)",          "ICE",  130_000, 0.56, 0.56, 3_000, 4_000, 0.45),
@@ -123,6 +132,8 @@ def main():
         ("C1(插混)价 ×1.3", dict(pmult={"C1": 1.3})),
         ("C2(纯电)价 ×1.3", dict(pmult={"C2": 1.3})),
         ("C3(纯电)价 ×0.7", dict(pmult={"C3": 0.7})),
+        ("C2价=下端点17.98万", dict(pmult={"C2": C2_PRICE_LO / C2_PRICE_NOM})),
+        ("C2价=上端点20.48万", dict(pmult={"C2": C2_PRICE_HI / C2_PRICE_NOM})),
     ]
     print("SENSITIVITY:")
     for name, kw in sens_specs:
