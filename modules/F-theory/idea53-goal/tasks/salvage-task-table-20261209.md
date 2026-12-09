@@ -21,8 +21,8 @@ SV-1 = 数值（我们自己的方法学），SV-2 = 文献（前作的边界）
 - [x] SGP-3: 首跑 27b 在 6 题上的表现（blind，考边界识别）✅ DONE (12-09, Lead 独立核验: 缓存 6 格全带 vLLM usage/timings/finish=stop 真调用指纹 + judge 独立重跑 6/6 分数吻合 mean=0.486111 + sgp-001 E_f 精细分解确认漏 μ=0.5 项 exp(σ²/2) 因子 |Δ|=0.0011 vs 其他假设 0.014-0.019)
 - [x] SGP-3b: blind 臂高精度重跑 ✅（与 SGP-4 同 runner 一次出两臂）
 - [x] SGP-4: 带路由器对照臂 ✅ DONE (12-09, Lead 独立核验: 12 格缓存全 usage 指纹 + judge 独立重跑两臂逐题吻合 + 2 格 MTP 预算陷阱 empty 经 3 次尝试恢复)。结果: blind 0.541667 / router 0.680556 / delta +0.1389（全 18 维）; 路由正确率 12/18→16/18; 首轮 delta=-0.056 是 empty 计 0 分伪影（router 规则诱发 reasoning 翻倍烧光 MTP 共享预算），修正后翻转
-- [ ] SGP-4b: 填充对照臂（同长度内容中性 prompt，隔离"prompt 更长→多想"混杂；三臂=blind/filler/router 才能把 delta 纯归因路由内容）——SGP-4 的承重墙，top-1
-- [ ] SGP-5: 环外校验（Gemini/arena 审三臂 delta 归因 + 实验设计；自指环预承诺：被测 27b 与 Lead 同族，"路由器有效"判决落地前必须环外）——依赖 SGP-4b
+- [x] SGP-4b: 填充对照臂 ✅ DONE (12-09, Lead 独立核验: judge 三臂独立重跑吻合 + 6 格缓存全 usage 指纹 + commit bf0fb4b03)。filler 段 1047 字符 vs router 992 (+5.5%, 在 ±10% 带内)。结果: blind 0.541667 / filler 0.513889 / router 0.680556; Δrouter−blind=+0.1389, Δfiller−blind=−0.0278≈0, Δrouter−filler=+0.1667; 路由正确率 12/18 / 12/18 / 16/18。**混杂排除**: filler 臂同长度中性 prompt 无提升，delta 归因路由内容（非 prompt 更长/多想）。报告 research/sgp4b-filler-arm-27b.md
+- [ ] SGP-5: 环外校验（Gemini/arena 审三臂 delta 归因 + 实验设计；自指环预承诺：被测 27b 与 Lead 同族，"路由器有效"判决落地前必须环外）——依赖 SGP-4b ✅ 已满足，top-1
 
 ## 新增任务行
 | # | 任务 | 依赖 | 读行 | 写行 | commits | 载体 | ROI |
