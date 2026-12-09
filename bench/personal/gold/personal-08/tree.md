@@ -1,3 +1,4 @@
+# 2026-12-09: 值层字段补全 (constant_of/contradiction_status/pending_verify, 对标 Q1 schema)
 # origin: ai · 2026-12-09 · personal-08 gold 树（手机：性能+生态效用/价格）· 17 节点 / 深度 2 / 12 叶子 · 初版 gold，待 D 修正
 # 条件来源：conditions.json phone（empty，零消费信号）→ 一切个人条件均为 leaf A#；city/income 亦 null（_global 声明）
 

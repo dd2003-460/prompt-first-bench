@@ -1,3 +1,4 @@
+# 2026-12-09: 值层字段补全 (constant_of/contradiction_status/pending_verify, 对标 Q1 schema)
 # origin: ai · 2026-12-09 · personal-07 gold 树（笔记本：27B 推理吞吐+便携效用/总拥有成本）· 29 节点 / 深度 2 / 22 叶子 · 初版 gold，待 D 修正
 # 条件来源：conditions.json laptop（strong，11 条信号 C1-C11）→ 约束层 leaf C 引用 conditions.json；未给定项为 leaf A#
 # 节点数说明：任务卡口径一级分项展开后结构下限≈29 节点，超出 18-22 软指引；取满足验收硬指标（约束层≥5 + 候选≥4）的最小形态
