@@ -1,3 +1,4 @@
+# 2026-12-09: 值层字段补全 (constant_of/contradiction_status/pending_verify, 对标 Q1 schema)
 # origin: ai · 2026-12-09 · personal-01 gold 树（永生计划：存在延续期望效用/全周期成本）· 20 节点 / 深度 2 / 14 叶子 · 初版 gold，待 D 修正
 # 条件来源：conditions.json longevity（strong，C1–C7）；冷冻/生物延寿语料零信号 → 仍入候选集（题面边界声明）
 
