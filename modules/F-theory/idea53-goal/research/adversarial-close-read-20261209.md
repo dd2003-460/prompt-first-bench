@@ -207,3 +207,40 @@ DGP 打不掉这个 claim 的原因：它根本没有随机层（独立核验 9 
 - 禁语清单：禁说 "first tree-composition uncertainty analysis"（2607.25361 一票否决）；禁说 "first closed-form at all three tiers"（tier-2 无精确闭式，自己打自己）
 - 引言第一段点名两篇 + 各一句切割（见 §3.3 建议句）
 - 遗留：2607.25361 附录 A–D 未逐行审计（conf 0.9）；arena 对抗核验一轮未跑
+
+---
+
+## Gemini 4 对抗讨论 + Lead 独立核验（2026-12-09，ego-browser AI Studio, gemini-4-hydrogen + Grounding）
+
+### Gemini 判决：当前形式的 claim B（精确性阶梯）不可发表
+
+三个数学指控（全部经 Lead 独立 MC 核验）：
+
+1. **E[sum of lognormals] 有精确闭式**（线性性：Σexp(μᵢ+σᵢ²/2)）。无闭式的是 CDF/PDF 和 E[log ΣXᵢ]。
+   → 我们的 tier2 "无精确闭式" 表述混淆了量。✅ 指控成立（数学常识，无需核验）
+2. **tier3 (min/max) 不是 "MC only"**：独立 lognormal 的 P(max≤c)=ΠΦ((logc-μᵢ)/σᵢ) 精确闭式；E[max(X1,X2)] 有 Lien 1986 双变量正态闭式。
+   → ✅ 成立。Lead MC 核验：product 公式 exact=0.60021 vs MC=0.60033（diff 0.00012, N=4e5）。
+3. **tier1/tier2 边界非新**：stochastic GP 文献早有——Stark 1977（zero-degree SGP）、Ellner & Stark 1980（Δ=0 精确 lognormal 闭包 vs Δ>0 破坏）、Dupačová 2010。ML 侧 Braun & McAuliffe 2010（VI 的 expected log-sum-exp 瓶颈）。
+   → ⚠️ 未独立核验期刊原文（arXiv API 限流），但 5 个 arXiv 引用 ID 全部验真（1403.4689/1507.03750/1309.3057/1501.02347/2310.01848 标题全对上，无幻觉 ID）。
+
+### Lead 独立 MC 核验（seed=42）
+
+- **二阶 delta 修正**：E[LSE(Z1,Z2)], σ=0.4：0 阶 bias=-0.0387，二阶修正后 +0.0013（MC=0.73183）。
+  → Gemini 说的 "1 阶 delta 均值修正为零（其实是 0 阶/Jensen 下界），二阶消掉 O(σ²) Jensen gap" ✅ 成立。
+  → 我们之前 MC 的 tier2 bias -0.024 正是这个 0 阶 Jensen 偏差，不是"一阶近似"。
+
+### 判决与转向（Lead 采纳 Gemini 的 defense 框架）
+
+**死掉的**：claim B 作为"新概率理论/精确性阶梯"——tier 排序 exact→asymptotic→MC-only 在独立项下数学上不成立（tier3 CDF 反而比 tier2 精确）。
+
+**活着的（salvage 核心）**：
+1. **Disciplined Stochastic GP 编译器视角**：AST 级分类 DGP 表达式树 → 路由到 exact（Φ 闭式）/ 二阶 Taylor-Schwartz-Yeh / saddlepoint / MC。类比 DGP 本身是编译器论文而非新凸分析。碎片化的概率 folklore（Fenton 1960, Schwartz-Yeh 1982, Lien 1986, Asmussen 2016, Braun-McAuliffe 2010）被统一成可自动验证的类型系统。
+2. **LLM benchmark 反而更强**：边界识别（知道何时闭式存在/不存在）成为 ground truth 的一部分。小模型在 tier 边界的典型幻觉（log 穿 sum、min/max 折点上乱套 delta、伪造 tier2 闭式）是可机械判定的失败模式。
+3. **(a) Φ flip 阈值**：lognormal ratio 的标准结果，作为应用 insight 保留，不作原创 claim。
+
+**投稿定位**：ML benchmark / AI4Math / neuro-symbolic（NeurIPS D&B, ICLR, ICML）可投；OR 顶刊（Math.Prog./SIOPT/OR）不可投（无真正的优化结果）。
+
+**待办**：
+- [ ] 二阶 delta / Schwartz-Yeh 的 tier2 数值对比实验（我们现有 MC 基建直接跑）
+- [ ] 把 benchmark 题集的 ground truth 按修正后的量纲重写（CDF / E[log f] / E[f] 分开标）
+- [ ] Stark 1977 / Ellner-Stark 1980 原文精读（确认 Δ=0 闭包定理的精确表述，防"我们只是重新发现"）
