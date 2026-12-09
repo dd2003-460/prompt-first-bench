@@ -1,3 +1,4 @@
+# 2026-12-09: 值层字段补全 (constant_of/contradiction_status/pending_verify, 对标 Q1 schema)
 # origin: ai · 2026-12-09 · personal-04 gold 树（房子：买 vs 租 决策效率）· 16 节点 / 深度 2 / 10 叶子 · 初版 gold，待 D 修正
 # 条件来源：conditions.json house（empty，零消费信号）→ 一切个人条件均为 leaf A#；income/city 亦 null（_global 声明）
 
