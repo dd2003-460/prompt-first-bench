@@ -1,0 +1,614 @@
+{
+  "$comment": "# origin: ai · 12-07 · T0-15a 参数化 gold; 骨架由 Lead 设计, sub 誊写 | ⚠️ 身份声明(2026-12-10): 树结构=正典 T0(27B)树, 但参数值组=V100 4B 冷门变体(T0-35: $1200/900GB/s/250W/32GB/112TFLOPS)。正典 T0 题面(pfb/bench/questions/q0-deploy-27b.txt)不含任何硬件参数(候选由调研确定)。任何 27B 正典数值分析禁止引用本文件参数值。",
+  "params": {
+    "gpu_price": {
+      "value": 1200.0,
+      "unit": "USD",
+      "desc": "单卡购买价",
+      "source": "assumption(V100, 卡T0-15a)"
+    },
+    "tf_peak": {
+      "value": 112.0,
+      "unit": "TFLOPS",
+      "desc": "峰值算力 fp16 tensor",
+      "source": "gpu-params-compact.json(V100)"
+    },
+    "bw_peak": {
+      "value": 900.0,
+      "unit": "GB/s",
+      "desc": "峰值带宽 (0.9TB/s换算)",
+      "source": "gpu-params-compact.json(V100)"
+    },
+    "power_kw": {
+      "value": 0.25,
+      "unit": "kW",
+      "desc": "单卡功耗 (250W)",
+      "source": "gpu-params-compact.json(V100)"
+    },
+    "mem_gb": {
+      "value": 32.0,
+      "unit": "GB",
+      "desc": "显存容量",
+      "source": "gpu-params-compact.json(V100)"
+    },
+    "host_price": {
+      "value": 1500.0,
+      "unit": "USD",
+      "desc": "主机价",
+      "source": "assumption"
+    },
+    "resid": {
+      "value": 0.2,
+      "unit": "-",
+      "desc": "期末残值率",
+      "source": "assumption"
+    },
+    "p_fail": {
+      "value": 0.05,
+      "unit": "-",
+      "desc": "期望损坏概率",
+      "source": "assumption"
+    },
+    "sigma_price": {
+      "value": 0.1,
+      "unit": "-",
+      "desc": "价值波动差",
+      "source": "assumption"
+    },
+    "H": {
+      "value": 26280.0,
+      "unit": "h",
+      "desc": "摊销小时数 (3年×8760h)",
+      "source": "assumption"
+    },
+    "elec": {
+      "value": 0.12,
+      "unit": "USD/kWh",
+      "desc": "电价",
+      "source": "assumption"
+    },
+    "duty_demand": {
+      "value": 0.7,
+      "unit": "-",
+      "desc": "业务需求占空比",
+      "source": "assumption"
+    },
+    "sched_eff": {
+      "value": 0.9,
+      "unit": "-",
+      "desc": "调度效率",
+      "source": "assumption"
+    },
+    "prefill_flops": {
+      "value": 580000000000.0,
+      "unit": "FLOP",
+      "desc": "单任务 prefill 计算量",
+      "source": "assumption"
+    },
+    "w_bytes": {
+      "value": 54000000000.0,
+      "unit": "bytes",
+      "desc": "模型权重字节数 (54e9=W16 档; 按 quant 分档 W4=13.5e9/W8=27e9/W16=54e9, 见 param_groups quant_*; base 取 W16=模型隐含档位)",
+      "source": "assumption(27e9 参数×bits/8, 原始 gold tree.md L109 查表口径)"
+    },
+    "kv_per_stream": {
+      "value": 24700000000.0,
+      "unit": "bytes",
+      "desc": "每流 KV 字节数 (24.7GB@64K, 题面值: 46层/16KV头/d=128, KV 0.377MB/token)",
+      "source": "题面值(task.md 题目段)"
+    },
+    "eta_bw": {
+      "value": 0.8,
+      "unit": "-",
+      "desc": "有效带宽系数",
+      "source": "assumption"
+    },
+    "out_tok": {
+      "value": 64000.0,
+      "unit": "tokens",
+      "desc": "单任务输出 token 数",
+      "source": "assumption"
+    },
+    "n": {
+      "value": 1,
+      "unit": "-",
+      "desc": "并发数",
+      "source": "assumption"
+    },
+    "n_gpu": {
+      "value": 1,
+      "unit": "-",
+      "desc": "卡数",
+      "source": "assumption"
+    },
+    "G_pass": {
+      "value": 0.85,
+      "unit": "-",
+      "desc": "任务通过率",
+      "source": "assumption"
+    },
+    "cache_hit_rate": {
+      "value": 0.9,
+      "unit": "-",
+      "desc": "缓存命中率",
+      "source": "assumption"
+    },
+    "t_max_per_token": {
+      "value": 0.05,
+      "unit": "s",
+      "desc": "每 token 最大允许耗时 (20 tok/s SLO)",
+      "source": "assumption"
+    },
+    "tp_eff": {
+      "value": 1.0,
+      "unit": "-",
+      "desc": "tensor 并行效率",
+      "source": "assumption"
+    },
+    "mfu": {
+      "value": 0.4,
+      "unit": "-",
+      "desc": "模型浮点利用率 MFU",
+      "source": "assumption"
+    }
+  },
+  "nodes": {
+    "N-0": {
+      "label": "每个通过任务的成本 c_pass",
+      "kind": "expr",
+      "expr": "c_pass = c_hour / (u * lambda_raw * G_pass)",
+      "vars_used": [
+        "c_hour",
+        "u",
+        "lambda_raw",
+        "G_pass"
+      ],
+      "is_param": false
+    },
+    "N-1": {
+      "label": "每小时持有成本 c_hour",
+      "kind": "expr",
+      "expr": "c_hour = c_capital + c_operational",
+      "vars_used": [
+        "c_capital",
+        "c_operational"
+      ],
+      "is_param": false
+    },
+    "N-1.1": {
+      "label": "一次性成本(资本)",
+      "kind": "expr",
+      "expr": "c_capital = (gpu_price + host_price) * (1 - resid + p_fail + sigma_price) / H",
+      "vars_used": [
+        "gpu_price",
+        "host_price",
+        "resid",
+        "p_fail",
+        "sigma_price",
+        "H"
+      ],
+      "is_param": false
+    },
+    "N-1.1.1": {
+      "label": "购买价 资本基数",
+      "kind": "expr",
+      "expr": "purchase_price = gpu_price + host_price",
+      "vars_used": [
+        "gpu_price",
+        "host_price"
+      ],
+      "is_param": false
+    },
+    "N-1.1.1.1": {
+      "label": "卡价 gpu_price",
+      "kind": "param",
+      "expr": "gpu_price",
+      "is_param": true
+    },
+    "N-1.1.1.2": {
+      "label": "主机价 host_price",
+      "kind": "param",
+      "expr": "host_price",
+      "is_param": true
+    },
+    "N-1.1.2": {
+      "label": "价值衰减机制 持有期价值路径",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-1.1.2.1": {
+      "label": "残值率(连续,有drift) resid",
+      "kind": "param",
+      "expr": "resid",
+      "is_param": true
+    },
+    "N-1.1.2.2": {
+      "label": "损坏(离散) p_fail",
+      "kind": "param",
+      "expr": "p_fail",
+      "is_param": true
+    },
+    "N-1.1.2.3": {
+      "label": "价值波动差(强drift) sigma_price",
+      "kind": "param",
+      "expr": "sigma_price",
+      "is_param": true
+    },
+    "N-1.1.2.4": {
+      "label": "摊销小时数 H",
+      "kind": "param",
+      "expr": "H",
+      "is_param": true
+    },
+    "N-1.2": {
+      "label": "持续性成本(运营)",
+      "kind": "expr",
+      "expr": "c_operational = power_kw * elec",
+      "vars_used": [
+        "power_kw",
+        "elec"
+      ],
+      "is_param": false
+    },
+    "N-1.2.1": {
+      "label": "整机功耗 power_kw",
+      "kind": "param",
+      "expr": "power_kw",
+      "is_param": true
+    },
+    "N-1.2.2": {
+      "label": "电价 elec",
+      "kind": "param",
+      "expr": "elec",
+      "is_param": true
+    },
+    "N-2": {
+      "label": "有效利用率 u",
+      "kind": "expr",
+      "expr": "u = duty_demand * sched_eff",
+      "vars_used": [
+        "duty_demand",
+        "sched_eff"
+      ],
+      "is_param": false
+    },
+    "N-2.1": {
+      "label": "业务需求占空比 duty_demand",
+      "kind": "param",
+      "expr": "duty_demand",
+      "is_param": true
+    },
+    "N-2.2": {
+      "label": "调度效率 sched_eff",
+      "kind": "param",
+      "expr": "sched_eff",
+      "is_param": true
+    },
+    "N-3": {
+      "label": "原始产出速率 lambda_raw",
+      "kind": "expr",
+      "expr": "lambda_raw = 3600 / t_task",
+      "vars_used": [
+        "t_task",
+        "t_prefill",
+        "t_decode",
+        "n"
+      ],
+      "is_param": false,
+      "extra_relations": [
+        "t_task = t_prefill + t_decode / n"
+      ]
+    },
+    "N-3.1": {
+      "label": "prefill 时间 t_prefill",
+      "kind": "expr",
+      "expr": "t_prefill = prefill_flops / (n_gpu * tf_peak * 1e12 * mfu * tp_eff)",
+      "vars_used": [
+        "prefill_flops",
+        "n_gpu",
+        "tf_peak",
+        "mfu",
+        "tp_eff"
+      ],
+      "is_param": false
+    },
+    "N-3.1.1": {
+      "label": "prefill 计算量 prefill_flops",
+      "kind": "param",
+      "expr": "prefill_flops",
+      "is_param": true
+    },
+    "N-3.1.2": {
+      "label": "峰值算力 tf_peak",
+      "kind": "param",
+      "expr": "tf_peak",
+      "is_param": true
+    },
+    "N-3.1.3": {
+      "label": "MFU mfu",
+      "kind": "param",
+      "expr": "mfu",
+      "is_param": true
+    },
+    "N-3.1.4": {
+      "label": "GEMM段(QKV/O/FFN投影)",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-3.1.4.1": {
+      "label": "roofline定位",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "机制描述(M_seq>>ridge_AI→compute-bound), 无可计算公式"
+    },
+    "N-3.1.4.2": {
+      "label": "利用率+损失",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'util≈MFU(高)' 为定性断言非方程, 不誊写"
+    },
+    "N-3.1.5": {
+      "label": "非GEMM段(softmax/norm/激活/KV写)",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-3.1.5.1": {
+      "label": "roofline定位",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'AI_elem≈1<<ridge_AI→memory-bound' 为定性定位, 非封闭方程"
+    },
+    "N-3.1.5.2": {
+      "label": "利用率+损失",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'util≈(AI/ridge)*eta≈极低' 中 AI/ridge/eta 无参数来源, 不定值不誊写"
+    },
+    "N-3.1.6": {
+      "label": "算子优化潜力 潜力=f(非GEMM段占比)",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "measurement 型潜力估计, 无公式, 非参数"
+    },
+    "N-3.2": {
+      "label": "decode 时间 t_decode",
+      "kind": "expr",
+      "expr": "t_decode = out_tok * (w_bytes + n * kv_per_stream) / (n_gpu * bw_peak * 1e9 * eta_bw * tp_eff)",
+      "vars_used": [
+        "out_tok",
+        "w_bytes",
+        "n",
+        "kv_per_stream",
+        "n_gpu",
+        "bw_peak",
+        "eta_bw",
+        "tp_eff"
+      ],
+      "is_param": false
+    },
+    "N-3.2.1": {
+      "label": "权重字节 w_bytes",
+      "kind": "param",
+      "expr": "w_bytes",
+      "is_param": true,
+      "definition_note": "w_bytes 按 quant 分档: W4=13.5e9 / W8=27e9 / W16=54e9 bytes (27e9 参数×bits/8)。base=W16(模型隐含档位); 分档值见 param_groups quant_W4/quant_W8/quant_W16。t_decode 与 bw_floor 共用本参数, 分档后两节点 gold 值随 quant 变化(物理正确)。"
+    },
+    "N-3.2.2": {
+      "label": "每流 KV 字节 kv_per_stream",
+      "kind": "param",
+      "expr": "kv_per_stream",
+      "is_param": true
+    },
+    "N-3.2.3": {
+      "label": "峰值带宽 bw_peak",
+      "kind": "param",
+      "expr": "bw_peak",
+      "is_param": true
+    },
+    "N-3.2.4": {
+      "label": "有效带宽系数 eta_bw",
+      "kind": "param",
+      "expr": "eta_bw",
+      "is_param": true
+    },
+    "N-3.2.5": {
+      "label": "权重流访问模式",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold label 为空, note 为机制描述(顺序大读→近峰值BW), 无公式"
+    },
+    "N-3.2.6": {
+      "label": "KV流访问模式 gather stride读（过程级，v6 切分）",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-3.2.6.1": {
+      "label": "gather 粒度失配",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "机制描述(seq位置gather→非连续访问), 无公式"
+    },
+    "N-3.2.6.2": {
+      "label": "eta_gather 有效带宽折损",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "measurement 型参数(校准.6.1), 任务卡参数清单未列入, 不给值"
+    },
+    "N-3.2.7": {
+      "label": "L2 驻留判定",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "机制判定(reuse_dist>>L2_cap→直通HBM), 无公式"
+    },
+    "N-3.2.8": {
+      "label": "M=1 瘦GEMM",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'M=1 瘦GEMM' 为 regime 标注非方程; 骨架未列入"
+    },
+    "N-3.2.8.1": {
+      "label": "路由架构事实",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'M=1→cuBLAS路由向量核' 为架构事实, 非方程"
+    },
+    "N-3.2.8.2": {
+      "label": "算术强度定位",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'GEMV=AI_gemv<<ridge_AI' 为 roofline 定性定位, 非封闭方程"
+    },
+    "N-3.2.8.3": {
+      "label": "向量核利用率",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "gold formula 'util=(AI_gemv/ridge_AI)*eta' 中 AI_gemv/ridge_AI/eta 无参数来源, 不定值不誊写"
+    },
+    "N-3.2.9": {
+      "label": "batch 放大效应 n↑双向trade-off（过程级，v6 切分）",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-3.2.9.1": {
+      "label": "compute方向",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "机制描述(n↑→GEMM加厚→TC利用率↑), 无公式"
+    },
+    "N-3.2.9.2": {
+      "label": "memory方向",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "机制描述(n↑→KV总量=n*kv_per_stream→HBM压力↑), 无封闭方程"
+    },
+    "N-3.2.9.3": {
+      "label": "最优batch交叉点",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false,
+      "expr_reason": "measurement 型(regime切换位置, C1∩C2导出), 无公式"
+    },
+    "N-4": {
+      "label": "任务通过率 G_pass",
+      "kind": "param",
+      "expr": "G_pass",
+      "is_param": true
+    },
+    "N-5": {
+      "label": "可行域 feasible_set",
+      "kind": "qualitative",
+      "expr": null,
+      "is_param": false
+    },
+    "N-5.1": {
+      "label": "显存容量门槛 n*KV + W <= 可用显存",
+      "kind": "constraint",
+      "expr": "mem_check: n * kv_per_stream + w_bytes <= mem_gb * 1e9",
+      "vars_used": [
+        "n",
+        "kv_per_stream",
+        "w_bytes",
+        "mem_gb"
+      ],
+      "is_param": false,
+      "kind_override": "constraint"
+    },
+    "N-5.2": {
+      "label": "带宽准入下限 BW_floor(quant)",
+      "kind": "expr",
+      "expr": "bw_floor = (w_bytes + kv_per_stream) / t_max_per_token",
+      "vars_used": [
+        "w_bytes",
+        "kv_per_stream",
+        "t_max_per_token"
+      ],
+      "is_param": false,
+      "definition_note": "原始 gold 查表口径 (tree.md L122): bw_floor 按 quant 分档 W4=774 / W8=1034 / W16=1574 GB/s (= (W_quant权重+KV 24.7GB)/t_max 0.05s, n=1)。base 参数 w_bytes=54e9 为 W16 档; W4/W8 档经 param_groups quant_W4/quant_W8 覆写 w_bytes 后同式复现 774/1034。"
+    },
+    "N-5.3": {
+      "label": "缓存命中率 cache_hit_rate",
+      "kind": "param",
+      "expr": "cache_hit_rate",
+      "is_param": true
+    }
+  },
+  "param_groups": [
+    {
+      "name": "gpu_A",
+      "gpu": "V100",
+      "values": {
+        "gpu_price": 1200.0,
+        "tf_peak": 112.0,
+        "bw_peak": 900.0,
+        "power_kw": 0.25,
+        "mem_gb": 32.0
+      }
+    },
+    {
+      "name": "gpu_B",
+      "gpu": "A100",
+      "values": {
+        "gpu_price": 10000.0,
+        "tf_peak": 312.0,
+        "bw_peak": 2039.0,
+        "power_kw": 0.4,
+        "mem_gb": 80.0
+      }
+    },
+    {
+      "name": "gpu_C",
+      "gpu": "H100",
+      "values": {
+        "gpu_price": 25000.0,
+        "tf_peak": 756.0,
+        "bw_peak": 2000.0,
+        "power_kw": 0.35,
+        "mem_gb": 80.0
+      }
+    },
+    {
+      "name": "quant_W4",
+      "quant": "W4",
+      "values": {
+        "w_bytes": 13500000000.0
+      },
+      "comment": "T0-25 w_bytes 按 quant 分档 (原始 gold 查表口径 tree.md L109/L122)"
+    },
+    {
+      "name": "quant_W8",
+      "quant": "W8",
+      "values": {
+        "w_bytes": 27000000000.0
+      },
+      "comment": "T0-25 w_bytes 按 quant 分档 (原始 gold 查表口径 tree.md L109/L122)"
+    },
+    {
+      "name": "quant_W16",
+      "quant": "W16",
+      "values": {
+        "w_bytes": 54000000000.0
+      },
+      "comment": "T0-25 w_bytes 按 quant 分档 (原始 gold 查表口径 tree.md L109/L122)"
+    }
+  ]
+}

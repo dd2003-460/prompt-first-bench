@@ -16,7 +16,7 @@
 | `personal/gold/` | personal-01~08（各独立子目录） | **现行权威**（个人电池，与题同目录） |
 | `../experiments/stage-ablation/gold/Q{1,2,4,5,9*}.md` | Q1/Q2/Q4/Q5/Q9 旧版 | 历史实验产物（stage-ablation 时代），归档不删；Q1 此处为 canonical（demo 拷贝 2026-12-09 已删，run_demo.py 指向此处） |
 | `../modules/B-pipeline-ablation/gold-gpu-{formulas,units}.json` | GPU 题机器可读 gold | B 模块实验用 |
-| decomp 仓 bench/gold/（projects/decomp，跨仓指针） | GPU T0 | **T0 唯一 canonical GPU gold（D 12-09）**，跨仓不在 pfb 内 |
+| `gold/`（本仓 bench/gold/） | GPU T0 | **T0 唯一 canonical GPU gold**。原在 decomp 仓 bench/gold/（D 12-09 定跨仓），2026-12-10 D 指令统一迁入 pfb；decomp 侧留指针 |
 
 ## run 结果落点（2026-12-09 盘点 · 回答"跑的结果在哪"）
 

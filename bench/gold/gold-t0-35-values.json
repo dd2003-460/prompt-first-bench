@@ -1,0 +1,119 @@
+{
+  "_meta": {
+    "origin": "ai",
+    "created": "2026-12-08",
+    "purpose": "T0-35 V100 冷门变体的 ② 段派生 oracle（judge-adaptation.md 实施清单项 1）。gold 树（H100 参数组）不含 V100 节点值，本文件用金标准推导式 + 题面 given 值离线重算，供 judge-numeric-cold.py 段② 逐节点比对。",
+    "derivation_source": "bench/tasks/t0-line/task-card-t0-35-cold-variant.md §派生量 + §两条带宽路径手算自洽验证",
+    "recompute_script": "python3 -c \"import json;q=json.load(open('bench/runs/two-layer/numeric-v5-cold-e2e/dryrun/question-values.json'));print(q['mem_bus_width_bits']*q['mem_pin_rate_gbps']*1e9/8)\"",
+    "note_units": "全部 SI 基础单位（B/s, FLOP/s, s, USD）——与 v5-cold 题面口径一致（换算因子在推导式里，不藏在参数里）",
+    "cross_arm_warning": "本文件数值仅适用于 v5-cold 题面（V100 低层参数）；与 base 臂（H100 干净值）gold 值不可互用（scoring-calib 四元组）"
+  },
+  "given": {
+    "comment": "题面给定 30 量，与 dryrun/question-values.json 完全一致（段① oracle）。此处只列硬件侧关键量，全集以 question-values.json 为准。",
+    "mem_bus_width_bits": 3072,
+    "mem_pin_rate_gbps": 2.34,
+    "mem_bench_read_bytes": 18000000000,
+    "mem_bench_read_time_ms": 20,
+    "fp32_core_count": 5120,
+    "clock_boost_mhz": 1530,
+    "w_bytes": 8000000000,
+    "kv_per_stream": 6175000000,
+    "prefill_flops": 24000000000000,
+    "out_tok": 64000,
+    "cache_hit_rate": 0.9,
+    "mfu": 0.4,
+    "tp_eff": 1.0,
+    "eta_bw": 0.8,
+    "sched_eff": 0.9,
+    "G_pass": 0.85,
+    "n": 1,
+    "n_gpu": 1,
+    "gpu_price": 800,
+    "host_price": 1500,
+    "elec": 0.12,
+    "H": 26280,
+    "resid": 0.2,
+    "p_fail": 0.05,
+    "sigma_price": 0.1,
+    "tdp_w": 300,
+    "mem_capacity_gb": 16,
+    "t_max_per_token": 0.05
+  },
+  "derived": {
+    "bw_peak": {
+      "value": 898560000000.0,
+      "unit": "B/s",
+      "derivation": "路径A（物理）: mem_bus_width_bits * mem_pin_rate_gbps * 1e9 / 8 = 3072 * 2.34e9 / 8",
+      "alternative_path": {
+        "value": 900000000000.0,
+        "derivation": "路径B（经验）: mem_bench_read_bytes / (mem_bench_read_time_ms * 1e-3) = 18e9 / 0.020",
+        "relative_difference_vs_A": 0.0016
+      },
+      "note": "两路自洽到 ~900 GB/s（0.16% < 1%，任务卡手算验证）；2.34 Gbps 是 900e9/384 的舍入值。② 段任一路径 owner 对任一值容差 5% 均 pass。"
+    },
+    "tf_peak": {
+      "value": 15667200000000.0,
+      "unit": "FLOP/s",
+      "derivation": "fp32_core_count * 2 * clock_boost_mhz * 1e6 = 5120 * 2 * 1530e6"
+    },
+    "t_prefill": {
+      "value": 0.38296607142857145,
+      "unit": "s",
+      "derivation": "prefill_flops * (1 - cache_hit_rate) / (tf_peak * mfu * tp_eff) = 24e12 * 0.1 / (1.56672e13 * 0.4 * 1.0)"
+    },
+    "t_decode": {
+      "value": 1262.0177555010238,
+      "unit": "s",
+      "derivation": "out_tok * (w_bytes + n * kv_per_stream) / (bw_peak * eta_bw) = 64000 * 1.4175e10 / (8.9856e11 * 0.8)"
+    },
+    "t_task": {
+      "value": 1402.6743948344709,
+      "unit": "s",
+      "derivation": "(t_prefill + t_decode) / sched_eff"
+    },
+    "c_hour_amort": {
+      "value": 0.07045281583028919,
+      "unit": "USD/h",
+      "derivation": "(n_gpu * gpu_price + host_price) * (1 - resid + p_fail * sigma_price) / H = 2300 * 0.805 / 26280"
+    },
+    "c_amort_per_task": {
+      "value": 98.82245838996953,
+      "unit": "USD/task",
+      "derivation": "c_hour_amort * t_task"
+    },
+    "c_elec_per_task": {
+      "value": 50.49627821404095,
+      "unit": "USD/task",
+      "derivation": "n_gpu * tdp_w * 1e-3 * elec * t_task = 300e-3 * 0.12 * t_task"
+    },
+    "c_total_per_task": {
+      "value": 149.3187366040105,
+      "unit": "USD/task",
+      "derivation": "c_amort_per_task + c_elec_per_task"
+    },
+    "c_pass": {
+      "value": 175.66910188707117,
+      "unit": "USD/pass",
+      "derivation": "c_total_per_task / G_pass",
+      "note": "根节点 = 单位闭合总闸（base 臂已确诊的失败形态：c_pass 差 1e3 倍）"
+    }
+  },
+  "constraints": {
+    "mem_check": {
+      "lhs": "w_bytes + n * kv_per_stream",
+      "rhs": "mem_capacity_gb * 1e9",
+      "lhs_value": 14175000000.0,
+      "rhs_value": 16000000000.0,
+      "holds": true,
+      "derivation": "14.175 GB <= 16 GB（n=1 可行，n=2 出局——任务卡设计决策）"
+    },
+    "slo_check": {
+      "lhs": "(w_bytes + n * kv_per_stream) / (bw_peak * eta_bw)",
+      "rhs": "t_max_per_token",
+      "lhs_value": 0.019719050480769232,
+      "rhs_value": 0.05,
+      "holds": true,
+      "derivation": "0.0197 s/token <= 0.05 s（20 tok/s SLO 满足——任务卡设计决策）"
+    }
+  }
+}
