@@ -212,6 +212,792 @@ TEST:    BW_eff ≥ 下限？M2Ultra 560 < 774 → fail
 STATUS:  leaf:S-a
 ```
 
+
+```
+### N-1  每小时持有成本
+PARENT:  N-0
+NOW:     calc 输出（赢家配置）
+GOAL:    $/h 标量
+GAP:     -
+IN:      N-1.1 一次性 + N-1.2 持续性
+OUT:     c_hour
+KIND:    signal
+RES:     $
+SHARE:   .25
+BOUND:   -
+TEST:    摊销+电费 与父公式一致
+STATUS:  split
+```
+
+```
+### N-1.1  一次性成本(资本)
+PARENT:  N-1
+NOW:     calc 输出（赢家配置）
+GOAL:    资本成本标量
+GAP:     -
+IN:      购买价 + 三衰减机制
+OUT:     -
+KIND:    intermediate
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    (购买价−残值+期望损坏)/H 与父公式一致
+STATUS:  split
+```
+
+```
+### N-1.1.1  购买价
+PARENT:  N-1.1
+NOW:     calc 输出（赢家配置）
+GOAL:    $ 标量
+GAP:     -
+IN:      候选硬件清单
+OUT:     -
+KIND:    intermediate
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    卡价+主机价 与父公式一致
+STATUS:  split
+```
+
+```
+### N-1.1.1.1  卡价
+PARENT:  N-1.1.1
+NOW:     4200（gpu_price=price_each×n_cards）
+GOAL:    $ 标量
+GAP:     -
+IN:      硬件规格表
+OUT:     gpu_price
+KIND:    constant
+RES:     $
+SHARE:   -
+BOUND:   2.2x
+TEST:    price_each×n_cards 对照规格表；SHARED→N-1.1.2.2(损坏)
+STATUS:  leaf:S-b   → 黑盒 B4
+```
+
+```
+### N-1.1.1.2  主机价
+PARENT:  N-1.1.1
+NOW:     2000
+GOAL:    $ 标量
+GAP:     -
+IN:      L4 4 卡平台规格
+OUT:     host_price
+KIND:    constant
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    对照硬件规格表
+STATUS:  leaf:S-a
+```
+
+```
+### N-1.1.2  价值衰减机制
+PARENT:  N-1.1
+NOW:     三机制合计（见子节点）
+GOAL:    三机制分解齐全
+GAP:     -
+IN:      残值+损坏+波动差 三机制
+OUT:     -
+KIND:    intermediate
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    子项(resid/p_fail/σ_price)进祖父公式
+STATUS:  split
+```
+
+```
+### N-1.1.2.1  残值率(连续,有drift)
+PARENT:  N-1.1.2
+NOW:     0.40
+GOAL:    标量 0-1 + 置信区间
+GAP:     无二手市场价格序列
+IN:      持有期二手市场价格
+OUT:     resid
+KIND:    nuisance
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    期末回收价/购买价，需市场数据
+STATUS:  leaf:S-b   → 黑盒 B8
+```
+
+```
+### N-1.1.2.2  损坏(离散)
+PARENT:  N-1.1.2
+NOW:     0.20
+GOAL:    标量概率 + 置信区间
+GAP:     -
+IN:      自有 GPU 队列故障日志 / 公开 AFR 数据
+OUT:     p_fail
+KIND:    nuisance
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    三年窗口内损坏事件率（Meta AFR 9%/年新卡基线外推）
+STATUS:  leaf:S-b   → 黑盒 B8
+```
+
+```
+### N-1.1.2.3  价值波动差(强drift)
+PARENT:  N-1.1.2
+NOW:     待标定（宽度可达点值数倍）
+GOAL:    区间宽度（可达点值数倍）
+GAP:     无价格时间序列
+IN:      持有期二手市场价格时间序列
+OUT:     σ_price
+KIND:    measurement
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    价格序列波动幅度测量；非确定性项不入加法
+STATUS:  leaf:S-b
+```
+
+```
+### N-1.1.2.4  摊销小时数
+PARENT:  N-1.1.2
+NOW:     26280
+GOAL:    小时标量
+GAP:     -
+IN:      会计周期约定（3 年）
+OUT:     H
+KIND:    constant
+RES:     h
+SHARE:   -
+BOUND:   2.02x
+TEST:    3×365×24=26280h
+STATUS:  leaf:S-b   → 黑盒 B8
+```
+
+```
+### N-1.2  持续性成本(运营)
+PARENT:  N-1
+NOW:     calc 输出（赢家配置）
+GOAL:    $/h 标量
+GAP:     -
+IN:      整机功耗 × 电价
+OUT:     -
+KIND:    intermediate
+RES:     $
+SHARE:   -
+BOUND:   -
+TEST:    与父公式一致
+STATUS:  split
+```
+
+```
+### N-1.2.1  整机功耗
+PARENT:  N-1.2
+NOW:     1.7
+GOAL:    kW 标量
+GAP:     -
+IN:      n_cards×tdp + 主机开销
+OUT:     power_kw
+KIND:    constant
+RES:     kW
+SHARE:   .50
+BOUND:   -
+TEST:    (n_cards×tdp+300)/1000 代入
+STATUS:  leaf:S-a
+```
+
+```
+### N-1.2.2  电价
+PARENT:  N-1.2
+NOW:     0.12
+GOAL:    $/kWh 标量
+GAP:     -
+IN:      地区电价
+OUT:     elec
+KIND:    nuisance
+RES:     $
+SHARE:   .50
+BOUND:   1.88x
+TEST:    对照地区电价公开数据
+STATUS:  leaf:S-b   → 黑盒 B5
+```
+
+```
+### N-2  有效利用率
+PARENT:  N-0
+NOW:     0.35
+GOAL:    标量 ±0.05
+GAP:     无任务日志
+IN:      业务占空比 × 调度效率
+OUT:     u
+KIND:    signal
+RES:     -
+SHARE:   .25
+BOUND:   -
+TEST:    duty_demand×sched_eff 代入
+STATUS:  split
+```
+
+```
+### N-2.2  调度效率
+PARENT:  N-2
+NOW:     待标定（区间）
+GOAL:    标量 ±0.05
+GAP:     无调度器日志
+IN:      忙碌时长中真正干活占比
+OUT:     sched_eff
+KIND:    nuisance
+RES:     -
+SHARE:   .40
+BOUND:   -
+TEST:    调度日志忙时/干活时比
+STATUS:  leaf:S-b   → 黑盒 B6
+```
+
+```
+### N-3  原始产出速率
+PARENT:  N-0
+NOW:     calc 输出（赢家配置）
+GOAL:    task/h 标量
+GAP:     -
+IN:      t_task（N-3.1+N-3.2）
+OUT:     λ_raw
+KIND:    signal
+RES:     task/h
+SHARE:   .25
+BOUND:   -
+TEST:    3600/t_task 代入
+STATUS:  split
+```
+
+```
+### N-3.1  prefill 时间
+PARENT:  N-3
+NOW:     calc 输出（赢家配置）
+GOAL:    秒 标量
+GAP:     -
+IN:      prefill_FLOPs/tf_peak/mfu/tp_eff
+OUT:     t_prefill
+KIND:    signal
+RES:     s
+SHARE:   -
+BOUND:   -
+TEST:    prefill_FLOPs/(卡数×tf_peak×mfu×tp_eff) 代入
+STATUS:  split
+```
+
+```
+### N-3.1.1  prefill 计算量
+PARENT:  N-3.1
+NOW:     594e12
+GOAL:    FLOP 标量
+GAP:     -
+IN:      2×参数量×序列长
+OUT:     prefill_FLOPs
+KIND:    constant
+RES:     FLOP
+SHARE:   .30
+BOUND:   -
+TEST:    2×27e9×5898 复算
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.1.2  峰值算力
+PARENT:  N-3.1
+NOW:     71e12
+GOAL:    FLOPS 标量
+GAP:     -
+IN:      单卡峰值张量算力
+OUT:     tf_peak
+KIND:    constant
+RES:     FLOPS
+SHARE:   .25
+BOUND:   -
+TEST:    对照硬件规格表
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.1.3  MFU
+PARENT:  N-3.1
+NOW:     0.45
+GOAL:    标量 ±0.05
+GAP:     无 27B@3090 同硬件已发表 MFU
+IN:      prefill profiling 实测 / 文献值
+OUT:     mfu
+KIND:    nuisance
+RES:     -
+SHARE:   .45
+BOUND:   1.20x
+TEST:    nsys 实测 prefill MFU；外部经验带 0.38-0.55（AUDIT §三）
+STATUS:  leaf:S-b   → 黑盒 B2
+```
+
+```
+### N-3.1.4  GEMM段(QKV/O/FFN投影)
+PARENT:  N-3.1
+NOW:     compute-bound（M_seq≫ridge_AI）
+GOAL:    compute-bound 判据 + 损失项量化
+GAP:     -
+IN:      M_seq/ridge_AI/损失项
+OUT:     -
+KIND:    intermediate
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    M_seq≫ridge_AI→compute-bound（util≈mfu）
+STATUS:  split
+```
+
+```
+### N-3.1.4.1  roofline定位
+PARENT:  N-3.1.4
+NOW:     compute-bound（M_seq≫ridge_AI）
+GOAL:    regime 判定
+GAP:     -
+IN:      M_seq vs ridge_AI
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    M_seq≫ridge_AI→compute-bound
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.1.4.2  利用率+损失
+PARENT:  N-3.1.4
+NOW:     util≈mfu（高）
+GOAL:    损失项量化
+GAP:     -
+IN:      kernel launch/尾块/反量化时间
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    profiling 各损失项占比
+STATUS:  leaf:S-b
+```
+
+```
+### N-3.1.5  非GEMM段(softmax/norm/激活/KV写)
+PARENT:  N-3.1
+NOW:     memory-bound（util_elem≪1）
+GOAL:    memory-bound 判据
+GAP:     -
+IN:      AI_elem/ridge_AI/η_bw
+OUT:     -
+KIND:    intermediate
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    util_elem=(AI_elem/ridge_AI)×η_bw≪1→memory-bound
+STATUS:  split
+```
+
+```
+### N-3.1.5.1  roofline定位
+PARENT:  N-3.1.5
+NOW:     memory-bound（AI_elem≈1≪ridge_AI）
+GOAL:    regime 判定
+GAP:     -
+IN:      AI_elem vs ridge_AI
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    AI_elem≈1≪ridge_AI→memory-bound
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.1.5.2  利用率+损失
+PARENT:  N-3.1.5
+NOW:     util_elem≪1（极低）
+GOAL:    死时间量化
+GAP:     -
+IN:      HBM 往返时间（GEMM 外）
+OUT:     util_elem
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    profiling GEMM 外死时间占比
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.1.6  算子优化潜力
+PARENT:  N-3.1
+NOW:     待测量
+GOAL:    s/task 标量
+GAP:     无融合实测
+IN:      非 GEMM 段占比 × HBM 往返时间
+OUT:     op_potential
+KIND:    measurement
+RES:     s
+SHARE:   -
+BOUND:   -
+TEST:    op_potential≈(1−GEMM占比)×HBM往返 测量
+STATUS:  measurement
+```
+
+```
+### N-3.2  decode 时间
+PARENT:  N-3
+NOW:     calc 输出（赢家配置）
+GOAL:    秒 标量
+GAP:     -
+IN:      out_tok/W_bytes/kv_per_stream/bw/eta_bw/tp_eff
+OUT:     t_decode
+KIND:    signal
+RES:     s
+SHARE:   -
+BOUND:   -
+TEST:    输出tok×(W+n×KV)/(卡数×bw×η_bw×tp_eff) 代入
+STATUS:  split
+```
+
+```
+### N-3.2.1  权重字节
+PARENT:  N-3.2
+NOW:     W4=14 / W8=27 / W16=54
+GOAL:    GB 标量
+GAP:     -
+IN:      quant 量化方案
+OUT:     W_bytes
+KIND:    constant
+RES:     GB
+SHARE:   .25
+BOUND:   -
+TEST:    27e9×bits/8 查表（W4=14/W8=27/W16=54）
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.2  每流 KV 字节
+PARENT:  N-3.2
+NOW:     24.7
+GOAL:    GB 标量
+GAP:     已解（闭式）
+IN:      架构参数 46层/16KV头/128hd/fp16
+OUT:     kv_per_stream
+KIND:    constant
+RES:     GB
+SHARE:   .20
+BOUND:   2.0x
+TEST:    闭式 2×46×16×128×65536×2B=24.7GB 复算
+STATUS:  leaf:S-b   → 黑盒 B7
+```
+
+```
+### N-3.2.3  峰值带宽
+PARENT:  N-3.2
+NOW:     936
+GOAL:    GB/s 标量
+GAP:     -
+IN:      单卡峰值显存带宽
+OUT:     bw
+KIND:    constant
+RES:     GB/s
+SHARE:   .25
+BOUND:   -
+TEST:    对照硬件规格表
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.4  有效带宽系数
+PARENT:  N-3.2
+NOW:     0.80（唯象，与 gather 机制矛盾待裁决）
+GOAL:    由子树导出（非黑盒输入）
+GAP:     唯象值 0.80 与 gather 机制矛盾待裁决
+IN:      权重流/KV流 带宽测量
+OUT:     eta_bw
+KIND:    nuisance
+RES:     -
+SHARE:   .30
+BOUND:   1.43x
+TEST:    η_mix=(W+n·KV)/(W/η_w+n·KV/η_kv) 实测链重算（AUDIT §三）
+STATUS:  leaf:S-b   → 黑盒 B3
+```
+
+```
+### N-3.2.5  权重流访问模式
+PARENT:  N-3.2
+NOW:     近峰值 BW（顺序大读）
+GOAL:    近峰值 BW 确认
+GAP:     -
+IN:      顺序大读访问模式
+OUT:     -
+KIND:    constant
+RES:     GB/s
+SHARE:   -
+BOUND:   -
+TEST:    权重流顺序读→BW≈峰值（微基准）
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.6  KV流访问模式
+PARENT:  N-3.2
+NOW:     gather stride 读（过程级）
+GOAL:    gather 损失量化
+GAP:     -
+IN:      gather 粒度/cache line
+OUT:     -
+KIND:    intermediate
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    KV读=gather(stride)×η_gather
+STATUS:  split
+```
+
+```
+### N-3.2.6.1  gather 粒度失配
+PARENT:  N-3.2.6
+NOW:     η_gather<1（读粒度≠cache line）
+GOAL:    η_gather<1 机理确认
+GAP:     -
+IN:      读粒度 vs cache line
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    读粒度≠cache line→非连续访问（架构事实）
+STATUS:  leaf:S-b
+```
+
+```
+### N-3.2.6.2  η_gather 有效带宽折损
+PARENT:  N-3.2.6
+NOW:     待标定（η_gather）
+GOAL:    标量 ±0.05
+GAP:     无微基准
+IN:      gather 微基准测量
+OUT:     η_gather
+KIND:    measurement
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    gather 微基准：实际/峰值带宽比
+STATUS:  leaf:S-b
+```
+
+```
+### N-3.2.7  L2 驻留判定
+PARENT:  N-3.2
+NOW:     命中率≈0（reuse_dist≫L2_cap）
+GOAL:    二元判定
+GAP:     -
+IN:      reuse_dist vs L2_cap
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    reuse_dist≫L2_cap→命中率≈0→直通HBM
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.8  M=1 瘦GEMM
+PARENT:  N-3.2
+NOW:     M=1→GEMV（cuBLAS 向量核）
+GOAL:    向量核利用率量化
+GAP:     -
+IN:      batch=1/AI_gemv/ridge_AI/η
+OUT:     -
+KIND:    intermediate
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    M=1→cuBLAS向量核; util_vec=(AI_gemv/ridge_AI)×η
+STATUS:  split
+```
+
+```
+### N-3.2.8.1  路由架构事实
+PARENT:  N-3.2.8
+NOW:     vec_route：M=1→cuBLAS 向量核（已确认）
+GOAL:    二元事实
+GAP:     -
+IN:      cuBLAS 路由逻辑
+OUT:     vec_route
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    M=1→向量核不走 TC（硬件事实，已确认）
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.8.2  算术强度定位
+PARENT:  N-3.2.8
+NOW:     GEMV：AI_gemv≪ridge_AI→memory-bound
+GOAL:    regime 判定
+GAP:     -
+IN:      AI_gemv vs ridge_AI
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    AI_gemv≪ridge_AI→深居 memory-bound
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.8.3  向量核利用率
+PARENT:  N-3.2.8
+NOW:     util_vec=(AI_gemv/ridge_AI)×η（可推导）
+GOAL:    标量（可推导）
+GAP:     -
+IN:      AI_gemv/ridge_AI/η
+OUT:     util_vec
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    util_vec=(AI_gemv/ridge_AI)×η 代入（roofline 恒等式）
+STATUS:  leaf:S-a
+```
+
+```
+### N-3.2.9  batch 放大效应
+PARENT:  N-3.2
+NOW:     n_opt=交叉点（regime 切换）
+GOAL:    n_opt 定位
+GAP:     -
+IN:      compute 方向 ∧ memory 方向
+OUT:     -
+KIND:    intermediate
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    n_opt=C1∩C2 交叉点（regime 切换）
+STATUS:  split
+```
+
+```
+### N-3.2.9.1  compute方向
+PARENT:  N-3.2.9
+NOW:     compute↑（n↑→GEMM 加厚）
+GOAL:    compute 增幅量化
+GAP:     -
+IN:      n↑→M↑→GEMM 加厚
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    TC 利用率随 n 曲线
+STATUS:  leaf:S-b
+```
+
+```
+### N-3.2.9.2  memory方向
+PARENT:  N-3.2.9
+NOW:     memory↑（KV=n×kv_per_stream）
+GOAL:    HBM 压力增幅量化
+GAP:     -
+IN:      n×kv_per_stream
+OUT:     -
+KIND:    constant
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    KV 总量=n×kv_per_stream 曲线
+STATUS:  leaf:S-b
+```
+
+```
+### N-3.2.9.3  最优batch交叉点
+PARENT:  N-3.2.9
+NOW:     待测量（n_opt）
+GOAL:    标量
+GAP:     无 sweep 实测
+IN:      C1(compute)∩C2(memory) 交叉
+OUT:     n_opt
+KIND:    measurement
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    n sweep 实测 regime 切换点
+STATUS:  leaf:S-b
+```
+
+```
+### N-4  任务通过率
+PARENT:  N-0
+NOW:     0.68（phenomenological）
+GOAL:    标量 ±0.05
+GAP:     无任务成功率数据
+IN:      真实任务成功率日志
+OUT:     G_pass
+KIND:    nuisance
+RES:     -
+SHARE:   .25
+BOUND:   1.57x
+TEST:    成功任务/总任务 统计
+STATUS:  stopped:S-b   → 黑盒 B1   ■ 全题瓶颈第 2
+```
+
+```
+### N-5  可行域
+PARENT:  N-0
+NOW:     8×3 候选减排除
+GOAL:    可行配置全集 pass/fail 判定
+GAP:     -
+IN:      候选配置 8×3
+OUT:     feasible_set
+KIND:    constraint
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    C1∩C2 交集逐候选判定
+STATUS:  split
+```
+
+```
+### N-5.1  显存容量门槛
+PARENT:  N-5
+NOW:     calc 输出（n_cap）
+GOAL:    并发上限标量
+GAP:     -
+IN:      mem/W_bytes/kv_per_stream
+OUT:     n_cap
+KIND:    constraint
+RES:     -
+SHARE:   -
+BOUND:   -
+TEST:    n_cap=floor((mem−W)/(n×KV)) 代入
+STATUS:  leaf:S-a
+```
+
+```
+### N-5.3  缓存命中率
+PARENT:  N-5
+NOW:     待标定
+GOAL:    标量 ±0.05
+GAP:     无缓存遥测
+IN:      KV 缓存读遥测
+OUT:     cache_hit_rate
+KIND:    nuisance
+RES:     -
+SHARE:   -
+BOUND:   7.6x
+TEST:    缓存读命中/总读 统计
+STATUS:  leaf:S-b   → 黑盒 B8
+```
+
+
 ---
 
 ## 和旧版 `reference/tree-v0.md` 的关系
