@@ -11,7 +11,8 @@
 
 | 脚本 | 角色 |
 |---|---|
-| score_per_node_judge.py | 判分器（per-node LLM judge，当前尺子） |
+| ruler/score_per_node_judge.py | 判分器（per-node LLM judge，当前尺子；语义层 31/52 节点） |
+| ruler/mech_predicate_layer.py | 机械谓词层（零噪声，21/52 存在/数值/结构类节点，字段优先读 formula） |
 | aggregate-t0-v4.py | 聚合器（版本感知 v4/v5，敏感性剔除） |
 | run_t0_bare.py / run_t0_closure.py | 臂：bare / closure |
 | r5a_rework_agent.py / r5c_rework_contradiction.py / r5e_rework_compute.py | 干预臂：后处理agent / 带宽矛盾 / 计算矛盾 |

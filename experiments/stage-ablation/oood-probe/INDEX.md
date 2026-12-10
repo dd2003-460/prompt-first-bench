@@ -23,7 +23,7 @@
   `.t0-queue.sh`、`t0-*.json/md`（attribution/landmarks/results/depth-gradient/knowledge-probe/mc-probe/
   outofring/coverage-noisefloor-overlay 等 10 个）、`v5-results-20261201.md`（v5 收口判决）、
   `gate-verdict-override.md`、`carrier-design-draft.md`、`INSTRUMENTS.md`（仪器登记表）、`ROUTE.md`（路线图）。
-- **T0 判分/聚合仪器**：`score_per_node_judge.py`（唯一有效判分器）、`inventory_prompts.py`。
+- **T0 判分/聚合仪器**：`ruler/score_per_node_judge.py`（唯一有效判分器）、`ruler/mech_predicate_layer.py`（机械谓词层，零噪声 21/52 节点）、`ruler/aggregate-t0-v4.py`（聚合）、`inventory_prompts.py`。尺子目录说明：`ruler/README.md`。
 - **T0 SM 核代码（被 T0 run 脚本 sys.path 引用，原位保留）**：`s1/`（bare 核）、`s1-closure/`（收口核，
   run_t0_closure.py 断言解析到此副本）。
 - **idea53 系列（22 个）**：T0 GPU 推理链树的判分器+有效性验证（idea53-scorer*.py、tree-score-validity-batch1/2、
