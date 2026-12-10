@@ -304,9 +304,18 @@ def _t26_exempt(claim: str, is_root: bool) -> bool:
     return bool(T26_DIM_VERB_RE.match(claim.strip()))
 
 
-def _t26_needs_formula_rework(claim: str, is_root: bool) -> bool:
-    """T26 门禁判据：非豁免节点，claim 含具体数字但无公式形式标志 → 需公式 rework。"""
+def _t26_needs_formula_rework(claim: str, is_root: bool, formula: str = "") -> bool:
+    """T26 门禁判据（2026-12-10 字段感知版）：
+    ① formula 字段非空且含公式标志 → 直接过（机判 mech_predicate_layer 同序读
+       formula 字段，字段有公式 ⇒ 机判必过，零 NLP）；
+    ② formula 字段空/无公式 → fallback 旧 claim 正则（向后兼容旧臂：旧臂节点
+       formula 全空，行为与改前完全一致）。
+    关键对齐：门禁的"公式标志"正则与 mech_formula_judge.has_formula 完全一致
+    （[=≈]|×|÷|\\frac）——保证"门禁放过 ⇒ 机判必过"。
+    """
     if _t26_exempt(claim, is_root):
+        return False
+    if formula and T26_FORMULA_MARKER_RE.search(formula):
         return False
     if not T26_NUMBER_RE.search(claim):
         return False
@@ -1505,7 +1514,8 @@ class DecompStateMachine:
                    if n.source != "synthesis"
                    and int(str(n.level).lstrip("L")) >= 2
                    and gate_attempts.get(n.id, 0) < T27_MAX_GATE_ATTEMPTS
-                   and _t26_needs_formula_rework(n.claim, is_root=False)]
+                   and _t26_needs_formula_rework(n.claim, is_root=False,
+                                                formula=getattr(n, "formula", ""))]
         if not flagged:
             print("  [T27-gate] no formula rework needed", flush=True)
             return
