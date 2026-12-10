@@ -667,6 +667,11 @@ class NodeRecord:
     objective: Optional[dict] = None  # Decision 19: L0 终点目标函数（模型自估计，仅根节点带）
     edge_type: str = "cartesian"  # Decision 24 扩展 (idea #43): cartesian / quotient / stochastic
     search_query: str = ""  # D32: 模型生成的英文检索词（P1H_INDEX 已要求输出；之前被丢弃，导致检索永远用中文 claim）
+    # 生成端结构化契约 (design §1.3, D 12-10): LLM 只吐语义字段, 机械层直接读 formula (零 NLP)。
+    # 三者皆默认空 → 旧 run / 未升级的臂不受影响 (字段缺失时机械层 fallback 到 claim 正则)。
+    formula: str = ""        # 定量结论的公式形式 `量 = 表达式` (机械层判, 零 NLP)
+    description: str = ""    # 一句话文字描述 (语义层判)
+    reasoning: str = ""      # 推理链: 依据什么/怎么算的 (语义层判)
     retrieval_sources: list = field(default_factory=list)  # D32: 该节点实际拿到的来源 [{url,type,title}]——信息获取度量的原料
     wpoint: bool = False  # T20c 规则 B: 出生轮工作点打标（is_workpoint 命中）；True = 叶子，不进 frontier
 
@@ -880,6 +885,11 @@ class DecompStateMachine:
                 parent_ids=pids,
                 edge_type=valid_et,
                 search_query=(rn.get("search_query") or "").strip(),  # D32: 不再丢弃模型生成的检索词
+                # 生成端结构化契约 (design §1.3): LLM 吐语义字段, 机械层直接读 formula (零 NLP)。
+                # 缺失/为空 → 空串, 机械层自动 fallback 到 claim 正则 (兼容旧臂)。
+                formula=(rn.get("formula") or "").strip(),
+                description=(rn.get("description") or "").strip(),
+                reasoning=(rn.get("reasoning") or "").strip(),
             )
             new_recs.append(rec)
         return new_recs
