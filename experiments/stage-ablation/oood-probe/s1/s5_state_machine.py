@@ -116,7 +116,7 @@ class ObjectiveConfig:
     verify_threshold: float = 0.85
     # J_stop: 全局收敛
     stop_rounds: int = 2              # 连续 N 轮 gain < threshold → 停
-    max_rework: int = 2
+    max_rework: int = 3  # D 12-10: rework 要多，3 次；每次必须广泛搜索（≥5 角度）
     max_nodes: int = 150              # 硬顶（安全阀；v17 是无限→1930）
     max_depth: int = 4                # 最大层级深度（3-4 层 × 6-10 节点 ≈ 几十~百级）
     max_kids_per_parent: int = 8      # 单父节点子节点上限（正交维度数；2026-11-11 D 指出 18-21 是扁平化，正常应 ~6×6×6）
@@ -1125,7 +1125,8 @@ class DecompStateMachine:
         out, _ = _cll(prompt, max_tokens=800, temperature=0.3, retries=2)
         d = _extract_json(out or "") or {}
         queries = [str(q).strip() for q in (d.get("queries") or []) if str(q).strip()]
-        for q in queries[:2]:
+        # D 12-10: rework 必须广泛搜索——LLM 给 5 个不同角度，全部试完才算本轮失败
+        for q in queries[:5]:
             srcs, err = search_node({"id": node.id, "claim": node.claim,
                                      "search_query": q}, qid=self.qid)
             if err:
