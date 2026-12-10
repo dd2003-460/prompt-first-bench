@@ -20,10 +20,10 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 │  │  │  ├─ N-1.1.1.1  卡价     gpu_price  B4 2.2x leaf S-b  SHARED→N-1.1.2.2(损坏)
 │  │  │  └─ N-1.1.1.2  主机价   host_price          leaf S-a
 │  │  └─ N-1.1.2  价值衰减机制   持有期价值路径                    split
-│  │     │    残值(连续,有drift,−) + 损坏(离散事件,+) + 波动差(强drift,区间)
+│  │     │    = 残值(连续,有drift,−) + 损坏(离散事件,+) + 波动差(强drift,区间,σ_price)
 │  │     ├─ N-1.1.2.1  残值率(连续,有drift)  resid  B8  leaf S-b  期末回收(−) 技术淘汰贬值+AI溢价可反向
 │  │     ├─ N-1.1.2.2  损坏(离散)    p_fail    B8  leaf S-b   提前报废(+) ★原故障节点
-│  │     ├─ N-1.1.2.3  价值波动差(强drift) σ_price ■measurement  区间宽度可达点值数倍,符号可翻转;非确定性项不入加法
+│  │     ├─ N-1.1.2.3  价值波动差(强drift) σ_price ■measurement leaf S-b  区间宽度可达点值数倍,符号可翻转;非确定性项不入加法
 │  │     └─ N-1.1.2.4  摊销小时数   H         B8 2.02x leaf S-b  归一化周期
 │  └─ N-1.2  持续性成本(运营)    = 电费                        split
 │     │    = 整机功耗 × 电价
@@ -40,43 +40,51 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 │  ├─ N-3.1  prefill 时间        t_prefill                 ★F-A    split
 │  │  │    = prefill_FLOPs / (卡数 × 峰值TFLOPS × MFU × tp_eff)
 │  │  │    唯象层(MFU 糊成一团)↓ 过程级分解 = 算子潜力研究分支(第七刀)
-│  │  ├─ N-3.1.1  prefill 计算量 prefill_flops .30           leaf S-a
+│  │  ├─ N-3.1.1  prefill 计算量 prefill_FLOPs .30           leaf S-a
 │  │  ├─ N-3.1.2  峰值算力       tf_peak       .25           leaf S-a
 │  │  ├─ N-3.1.3  MFU            mfu           .45  B2 1.20x leaf S-b
 │  │  │    ↑ 唯象层(.1~.3)把利用率糊成一个数; ↓ 过程级(.4~.6)=算子潜力研究分支
 │  │  │      (第七刀, 对称 decode 侧 N-3.2.5~.9: 段直接挂 N-3.1, 不加容器, 不猛钻)
 │  │  ├─ N-3.1.4  GEMM段(QKV/O/FFN投影)  大M→compute-bound  ★第七刀 split
+│  │  │    = M_seq ≫ ridge_AI → compute-bound (util ≈ mfu)
 │  │  │  ├─ N-3.1.4.1  roofline定位  M_seq≫ridge_AI→compute-bound  leaf S-a
 │  │  │  └─ N-3.1.4.2  利用率+损失  util≈MFU(高)  损失=kernel launch/尾块/反量化  leaf S-b
 │  │  ├─ N-3.1.5  非GEMM段(softmax/norm/激活/KV写)  elementwise→memory-bound ★第七刀 split
+│  │  │    = util_elem = (AI_elem/ridge_AI) × η_bw ≪ 1 → memory-bound
 │  │  │  ├─ N-3.1.5.1  roofline定位  AI_elem≈1≪ridge_AI→memory-bound  leaf S-a
-│  │  │  └─ N-3.1.5.2  利用率+损失  util≈(AI/ridge)×η≈极低  损失=GEMM外死时间(HBM往返)  leaf S-a
-│  │  └─ N-3.1.6  算子优化潜力  融合非GEMM→省HBM往返  潜力=f(非GEMM段占比)  ■measurement
+│  │  │  └─ N-3.1.5.2  利用率+损失  util_elem=(AI_elem/ridge_AI)×η_bw≈极低  损失=GEMM外死时间(HBM往返)  leaf S-a
+│  │  └─ N-3.1.6  算子优化潜力  融合非GEMM→省HBM往返  ■measurement
+│  │  │    = op_potential ≈ (1 − GEMM段占比) × HBM往返时间
 │  └─ N-3.2  decode 时间         t_decode                  ★F-A    split
 │     │    = 输出tok × (W + n×KV) / (卡数 × 峰值BW × η_bw × tp_eff)
 │     │    过程级：两条访存流（权重顺序读 / KV gather 读）+ 计算单元利用率
-│     ├─ N-3.2.1  权重字节       w_bytes       .25           leaf S-a
+│     │    权重流: reuse_dist ≫ L2_cap → 直通HBM
+│     ├─ N-3.2.1  权重字节       W_bytes       .25           leaf S-a
 │     ├─ N-3.2.2  每流 KV 字节   kv_per_stream .20  B7 2.0x  leaf S-b  ★ 2倍分歧
-│     ├─ N-3.2.3  峰值带宽       bw_peak       .25           leaf S-a
+│     ├─ N-3.2.3  峰值带宽       bw            .25           leaf S-a
 │     ├─ N-3.2.4  有效带宽系数   eta_bw        .30  B3 1.43x leaf S-b  measurement（校准 .5/.6）
 │     ├─ N-3.2.5  权重流访问模式 顺序大读→近峰值BW   ★F-E   leaf S-a
 │     ├─ N-3.2.6  KV流访问模式   gather stride读（过程级，v6 切分）  ★F-E  split
-│     │  ├─ N-3.2.6.1  gather 粒度失配  seq位置gather→读粒度≠cache line→非连续访问  ★F-E leaf S-b
-│     │  └─ N-3.2.6.2  η_gather 有效带宽折损  gather→η_gather<1  ■measurement（校准.6.1）
+│     │  │    = KV读 = gather(stride) × η_gather
+│     │  ├─ N-3.2.6.1  gather 粒度失配  →η_gather<1（读粒度≠cache line→非连续访问）  ★F-E leaf S-b
+│     │  └─ N-3.2.6.2  η_gather 有效带宽折损  gather→η_gather<1  ■measurement leaf S-b（校准.6.1）
 │     ├─ N-3.2.7  L2 驻留判定    reuse_dist≫L2_cap→命中率≈0→直通HBM  ★F-E leaf S-a
 │     ├─ N-3.2.8  M=1 瘦GEMM     batch=1→GEMV（过程级，v6 切分）  ★F-E  split
-│     │  ├─ N-3.2.8.1  路由架构事实  M=1→cuBLAS路由向量核, 不走TC  ★F-E leaf S-a
+│     │  │    = M=1 → cuBLAS向量核(vec_route); AI = AI_gemv ≪ ridge_AI; util_vec = (AI_gemv/ridge_AI) × η
+│     │  ├─ N-3.2.8.1  路由架构事实  vec_route: M=1→cuBLAS向量核, 不走TC  ★F-E leaf S-a
 │     │  ├─ N-3.2.8.2  算术强度定位  GEMV=AI_gemv ≪ ridge_AI→深居memory-bound  ★F-E leaf S-a
-│     │  └─ N-3.2.8.3  向量核利用率  util=(AI_gemv/ridge_AI)×η  S-a  可推导（roofline 恒等式；参数层残差=η 有效带宽）
+│     │  └─ N-3.2.8.3  向量核利用率  util_vec=(AI_gemv/ridge_AI)×η  S-a leaf  可推导（roofline 恒等式；参数层残差=η 有效带宽）
 │     └─ N-3.2.9  batch 放大效应  n↑双向trade-off（过程级，v6 切分）  ★F-E  split  SHARED→N-5
+│       │    = n↑: GEMM加厚(compute↑) ∧ KV总量 = n × kv_per_stream (memory↑); n_opt = 交叉点(regime切换)
 │       ├─ N-3.2.9.1  compute方向  n↑→M↑→GEMM加厚→TC利用率↑  ★F-E leaf S-b
 │       ├─ N-3.2.9.2  memory方向   n↑→KV总量=n×kv_per_stream→HBM压力↑  ★F-E leaf S-b
-│       └─ N-3.2.9.3  最优batch交叉点  两方向竞争→regime切换位置  ■measurement（C1∩C2导出）
+│       └─ N-3.2.9.3  最优batch交叉点  n_opt=regime切换位置  ■measurement leaf S-b（C1∩C2导出）
 │     └─ (并发数 n  → 由 N-5 决定, S-c, SHARED)
 │
 ├─ N-4  任务通过率  G_pass [—]        nuisance              .25  B1 1.57x  stopped S-b  ■瓶颈#2
 │
 └─ N-5  可行域  feasible_set          constraint            —          split
+   │    feasible_set = {候选配置 : n×KV + W ≤ mem ∧ bw ≥ BW_floor(quant)}
    ├─ N-5.1  显存容量门槛   n×KV + W ≤ 可用显存   → n_cap            leaf S-a
    ├─ N-5.2  带宽准入下限   BW_floor(quant)                     leaf S-a
    │         → 划掉 bw<BW_floor(quant) 的候选（明细见变量表/排除清单节）
@@ -120,6 +128,21 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 | reuse_dist [GB] | 每 step 复用距离（过 L2 的数据字节量） | 常数 | N-3.2.7 | 39 |
 | L2_cap [GB] | L2 缓存容量 | 常数 | [待核验]（3090=6MB） | 0.006 |
 | BW_floor(quant) [GB/s] | 带宽准入下限（按量化方案查表） | 查表键 quant | N-5.2 | W4=774 / W8=1034 / W16=1574 |
+| duty_demand [—] | 业务需求占空比（有任务的时长占比） | 常数 | 黑盒 B6 | 区间 [0.10, 0.80]（点值待标定） |
+| sched_eff [—] | 调度效率（忙碌时长中真正干活的占比） | 常数 | 黑盒 B6 | 待标定（区间） |
+| t_prefill [s] | 每任务 prefill 段时间 | 派生 | N-3.1 恒等式 | calc 输出 |
+| t_decode [s] | 每任务 decode 段总时间 | 派生 | N-3.2 恒等式 | calc 输出 |
+| t_task [s] | 每任务总处理时间 = t_prefill + t_decode/n | 派生 | N-3 恒等式 | calc 输出 |
+| cache_hit_rate [—] | 缓存命中率（KV 读命中缓存的比例） | 常数 | B8 | 待标定 |
+| n_cap [—] | 显存容量门槛导出的并发上限 | 派生 | N-5.1 | calc 输出 |
+| η_gather [—] | KV gather 有效带宽折损（实际/峰值） | 常数 | measurement（N-3.2.6.1 校准） | 待标定 |
+| σ_price [$/卡] | 价值波动不确定区间宽度（强 drift） | 常数 | B8 | 待标定（宽度可达点值数倍） |
+| op_potential [s/task] | 非 GEMM 算子融合潜力（HBM 往返节省） | 派生 | N-3.1.6 | 待测量 |
+| util_elem [—] | 非 GEMM 段算术强度利用率 = (AI_elem/ridge_AI)×η_bw | 派生 | N-3.1.5.2 | 极低（≪1） |
+| vec_route [—] | 路由架构事实（M=1→cuBLAS 向量核，不走 TC） | 常数 | N-3.2.8.1（硬件事实） | 已确认 |
+| util_vec [—] | 向量核利用率（M=1 GEMV）= (AI_gemv/ridge_AI)×η | 派生 | N-3.2.8.3 | 可推导（roofline 恒等式） |
+| n_opt [—] | 最优 batch 交叉点（regime 切换位置） | 派生 | N-3.2.9.3（C1∩C2 导出） | 待测量 |
+| feasible_set [集合] | 可行配置集合（约束交集 C1∩C2∩C3） | 派生 | N-5 恒等式 | 8×3 候选空间减排除 |
 
 **图例**　`.25` SHARE（对父节点的弹性份额）｜`2.2x` BOUND｜`B4` 黑盒编号（见 [`L5`](L5-blackbox.md)）｜`S-a/b/c` 停止依据（见 [`README`](README.md)）｜`★` 本次分解订正的地方
 
