@@ -11,7 +11,10 @@
 
 用法:
   python3 mech_predicate_layer.py --run sm-t0-mech2-r1.json
-输出: {gold_id: {pred, verdict: HIT/MISS, evidence: 匹配到的片段}}
+输出: {gold_id: {pred, verdict: HIT/MISS, evidence: 匹配到的片段, via: field|regex}}
+
+字段优先策略 (design §1.3): 若节点带 formula 字段, 谓词先查 formula 字段
+(生成端结构化契约, 零 NLP); 未命中再 fallback 到全树 claim 正则 (兼容旧 run)。
 """
 import argparse
 import json
@@ -94,6 +97,15 @@ GOLD_PREDICATES = {
 }
 
 
+def _first_match(text, patterns):
+    """返回 patterns 中第一个命中的 Match, 无命中返回 None。"""
+    for pat in patterns:
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            return m
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
@@ -104,23 +116,34 @@ def main():
     nodes = d["nodes"]
     # 全树 claim 拼接 (同 id 多版本全部纳入, 与 judge 全树找证据口径一致)
     corpus = "\n".join(n.get("claim", "") for n in nodes)
-    corpus_l = corpus.lower()
+    # 字段优先: 结构化 run 的 formula 字段 (design §1.3 生成端契约)
+    formula_corpus = "\n".join(n.get("formula", "") for n in nodes if n.get("formula"))
+    has_fields = bool(formula_corpus)
 
     results = {}
     n_hit = 0
     for gid, (desc, patterns) in GOLD_PREDICATES.items():
-        hit, ev = False, ""
-        for pat in patterns:
-            m = re.search(pat, corpus, re.IGNORECASE)
+        hit, ev, via = False, "", ""
+        if has_fields:
+            m = _first_match(formula_corpus, patterns)
             if m:
+                hit, via = True, "field"
                 s = max(0, m.start() - 25)
-                hit, ev = True, corpus[s:m.end() + 25].replace("\n", " ")
-                break
+                ev = formula_corpus[s:m.end() + 25].replace("\n", " ")
+        if not hit:
+            m = _first_match(corpus, patterns)
+            if m:
+                hit, via = True, "regex"
+                s = max(0, m.start() - 25)
+                ev = corpus[s:m.end() + 25].replace("\n", " ")
         n_hit += hit
-        results[gid] = {"desc": desc, "verdict": "HIT" if hit else "MISS", "evidence": ev}
+        results[gid] = {"desc": desc, "verdict": "HIT" if hit else "MISS",
+                        "evidence": ev, "via": via}
 
-    out = {"run": args.run, "arm": d.get("arm"), "n_predicates": len(GOLD_PREDICATES),
-           "n_hit": n_hit, "coverage": round(n_hit / len(GOLD_PREDICATES), 4),
+    out = {"run": args.run, "arm": d.get("arm"), "structured": has_fields,
+           "n_predicates": len(GOLD_PREDICATES), "n_hit": n_hit,
+           "n_via_field": sum(1 for p in results.values() if p["via"] == "field"),
+           "coverage": round(n_hit / len(GOLD_PREDICATES), 4),
            "predicates": results}
     text = json.dumps(out, ensure_ascii=False, indent=1)
     if args.out:

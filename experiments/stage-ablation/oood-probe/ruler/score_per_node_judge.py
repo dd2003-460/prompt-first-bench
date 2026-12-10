@@ -96,9 +96,13 @@ NODE_PROMPT = """你是严格的学术评审。判断【gold 节点】的核心�
 """
 
 
-def judge_call(prompt, tries=3):
+def judge_call(prompt, tries=3, url=None, model=None):
+    # 2026-12-09: url/model 可注入 —— 异族判官交叉验证（qwen4-35b-a3b @8000 omlx）。
+    # 默认仍是同族 27b @8787，向后兼容既有 run。
+    u = url or JUDGE_URL
+    m = model or MODEL
     payload = json.dumps({
-        "model": MODEL,
+        "model": m,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0,
         "max_tokens": MAX_TOKENS,
@@ -106,7 +110,7 @@ def judge_call(prompt, tries=3):
     last_err = None
     for attempt in range(tries):
         try:
-            req = urllib.request.Request(JUDGE_URL, data=payload, headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(u, data=payload, headers={"Content-Type": "application/json"})
             with _NO_PROXY_OPENER.open(req, timeout=300) as r:
                 d = json.loads(r.read().decode("utf-8"))
             msg = d["choices"][0]["message"]
@@ -128,7 +132,7 @@ def parse_verdict(text):
             "reason": (o.get("reason") or "").strip()}
 
 
-def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
+def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
     # 2026-12-03 测量效度修复: r1/r2 跨轮判分 gold 集合 37→44 漂移且无迹可查
@@ -147,7 +151,7 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0):
         v = None
         for p_attempt in range(3):  # 2026-12-01: JSON 解析失败曾无重试直接计 miss (Q1 2/20=10% 污染); 解析层重试 3 次
             try:
-                v = parse_verdict(judge_call(prompt))
+                v = parse_verdict(judge_call(prompt, url=judge_url, model=judge_model))
                 break
             except Exception as e:
                 if p_attempt == 2:
@@ -183,8 +187,11 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--gold", default=GOLD_TREE_MD)
     ap.add_argument("--sleep", type=float, default=1.0)
+    # 2026-12-09: 异族判官参数（默认同族 27b @8787 不变）
+    ap.add_argument("--judge-url", default=None, help="覆盖判官 endpoint（如 http://localhost:8000/v1/chat/completions）")
+    ap.add_argument("--judge-model", default=None, help="覆盖判官 model id（如 Qwen4-35B-A3B-oQ4e-mtp）")
     a = ap.parse_args()
-    score(a.run, a.out, a.gold, a.sleep)
+    score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model)
 
 
 if __name__ == "__main__":
