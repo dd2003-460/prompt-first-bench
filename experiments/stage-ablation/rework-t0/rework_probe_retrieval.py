@@ -110,10 +110,31 @@ def _cost_hits(line):
 
 
 def extract_point_value(text, winner=None):
-    """结论区（最后 40%）最后一个成本值（¢/cent 优先，$/task 折算）。
-    D2a：若该值出处是一行 Markdown 表格且该行命名的硬件 ≠ winner（典型：
-    "次优选择"表里非 winner 配置的行），判为误归属，重锚到 winner 声明行之后至
-    下一个标题之间的第一个成本值；否则保留旧值。"""
+    """winner 锚定成本值（D5 修复 12-11，取代 D2a 的尾部最后值规则）。
+    规则：winner 声明行（最后一条含 winner 硬件名的显式声明行）上的第一个成本值
+    （¢/cent 或 $/task 折算）= winner 的点值；声明行无成本值 → 退回旧规则
+    （结论区最后 40% 最后一个成本值）。
+    实证（12-11 rejudge-d1 基线）：旧规则把 fam-q4 winner=MI300X 的点值抽成
+    A100 保底的 $0.0093（0.93¢）、ret-27b winner=MI300X 抽成对比行里 A100 的
+    0.563¢——"尾部最后值"在模型给"推荐+保底"双结论或敏感性对比时系统性误归属。"""
+    # D5（12-11）：winner 锚定——从 winner 声明行向后前瞻扫描，取第一个
+    # 每任务成本（¢/task 或 $/task）。跳过每小时/每卡等非每任务单位。
+    # 实证：模型常把 winner 点值放在声明行的下一行（"推荐：X" 后跟
+    # "- $0.0033/task"），旧"尾部最后值"规则会抓到保底/对比项的成本。
+    if winner is not None:
+        _lines = text.split("\n")
+        for _i, _ln, _hw in _decl_lines(text):
+            if _hw != winner:
+                continue
+            for _j in range(_i, min(_i + 6, len(_lines))):
+                _w = _lines[_j]
+                if _j > _i and (_MD_HEAD.match(_w) or DECL_LINE.search(_w)):
+                    break  # 撞到下一个标题/声明行，停
+                _hits = _cost_hits(_w)
+                if _hits:
+                    _hits.sort(key=lambda t: t[0])
+                    return _hits[0][1], _hits[0][2]
+            break  # 只用最后一条 winner 声明行（与 extract_winner 一致）
     tail40 = text[int(len(text) * 0.6):]
     cents = CENT.findall(tail40)
     usd = USD_TASK.findall(tail40)
