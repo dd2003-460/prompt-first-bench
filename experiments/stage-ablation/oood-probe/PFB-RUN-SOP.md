@@ -1,0 +1,70 @@
+# origin: ai · 2026-12-11 · pfb T0 分解 run 的派发/核验 SOP（宿主无关：DSH goal / cc ralph / 独立进程通用）
+
+**为什么有这个文件**：DSH loop 配方 preset 需要一个入口让 agent 能跑 pfb 的 T0 测试。
+SOP 放仓库（单一事实来源），preset 里只放指针——改测试流程只改这里，不动 DSH 配置。
+基础设施 2026-12-11 已解耦（commit 1e921371d）：prompt 在 `s1/prompts/`（改 prompt 直接编辑文件），
+LLM/检索/代码执行走 `s1/harness_backend.py`（默认 Local=8787，行为与历史 run 一致）。
+
+## 路径（全部相对本目录 `oood-probe/`）
+
+| 工件 | 路径 |
+|---|---|
+| runner | `oood-probe/run_t0_mech8.py <rep>`（rep=1,2,3...；输出已存在则跳过=幂等） |
+| 输出 | `oood-probe/sm-t0-mech8-r<rep>.json` |
+| 单 run 核验 | `oood-probe/verify_i1_i5.py <rep> <stdout_log>` |
+| 跨 run 聚合 | `oood-probe/s1_s3_aggregate.py <rep...>`（≥3 个 rep 才有 S1-S3） |
+| prompt 目录 | `oood-probe/s1/prompts/`（INDEX.md 有全量索引+占位符语法） |
+| 冒烟（不烧 LLM） | `python3 oood-probe/s1/smoke_test.py`（任意 cwd，exit 0 即过） |
+
+## 派发前检查（按序，任一不过先修再跑）
+
+1. **LLM 后端活着**：`curl -s http://127.0.0.1:8787/v1/models | head -5` 非空。
+   挂了 → 查 docker（容器有 watchdog 自动恢复，先看是不是真死）。
+2. **无孤儿 run**：`pgrep -fl run_t0_mech8`。多个并发 run 会抢同一输出文件+各起浏览器
+   → 内存耗尽 SIGKILL（2026-12-11 实证病根）。有旧进程先 `kill` 掉再起新的。
+3. **冒烟过**：`python3 oood-probe/s1/smoke_test.py` exit 0（秒级，不消耗 LLM 额度）。
+4. **单 run 时长预期**：~50-90 分钟（r2 wall=3281s, r3 wall=5113s, max_nodes=160）。
+
+## 启动（长任务必须脱离会话）
+
+```bash
+cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe
+setsid nohup python3 run_t0_mech8.py <rep> > r<rep>_stdout.log 2>&1 &
+echo $!  # 把真实 PID 记进 goal/todo，之后每次核验先 kill -0 探活
+```
+
+`setsid nohup` 是硬要求：普通 `&` 起的进程绑在当前进程组，会话/turn 结束会被回收
+（2026-11-15 实证：6 个 run 全死，无 traceback 无 checkpoint）。
+
+## 核验（三件事缺一不可，别只看日志停没停）
+
+1. `ps -o pid,etime,command -p <PID>` 还在不在——进程没了就是没了。
+2. `sm-t0-mech8-r<rep>.json` 的 mtime 是否新于启动时刻——产物落盘才算跑完。
+3. 跑完后：`python3 verify_i1_i5.py <rep> r<rep>_stdout.log`，输出 I1-I5 逐项 PASS/FAIL。
+
+## 验收判据（机器可验，详见 tasks/infra-uniqueness-20261211.md）
+
+- **I1** 检索被调用且非空：日志 [ADAPTIVE-SEARCH]/[EGO-DIRECT]/[RECON] ≥1 次成功
+- **I2** 核验被调用：verify 判定 + rework/edge-classify 触发 ≥1 次
+- **I3** 代码执行被调用：[CODE]/calc ≥1 次（注意：runner 只跑到 verify 阶段不到 synthesis，
+  分解 run 里 I3 结构性 out-of-scope，聚合时按此口径处理，不算回归）
+- **I4** 分解正常完成：checkpoint json parseable，节点数>0
+- **I5** 进程正常退出：exit 0（非 SIGKILL/-9）
+- **S1-S3**（≥3 个 rep）：连续 3 次 I 层全过 / 0 次 SIGKILL-timeout-traceback / 无某工具零调用
+
+## 失败处置
+
+| 症状 | 处置 |
+|---|---|
+| SIGKILL/-9 | 先查孤儿进程（派发前检查 2）+ 内存 `vm_stat`；不是代码 bug 时别改代码 |
+| traceback | 读 log 尾部；prompt 相关 → 查 `s1/prompts/` 最近改动（字节级回归基线 `/tmp/prompts-before.json`，21/21 sha256） |
+| 0 节点/parse fail | checkpoint 文件在 `oood-probe/` 下按 qid 找；I4 fail 直接判 run 作废重跑 |
+| LLM 超时 | 8787 端点查 watchdog；runner 自带重试，偶发不用管 |
+
+## 改 prompt 的流程（解耦后）
+
+1. 直接编辑 `s1/prompts/<file>.md|.tpl`（语法见该目录 INDEX.md）。
+2. 重跑冒烟：`python3 s1/smoke_test.py`。
+3. 字节级回归（对照 pre-refactor 快照）：21 项 sha256 全一致才算无行为变化；
+   有意改 prompt 时更新快照并注明原因。
+4. 跑一个 rep 验证 I1-I5。
