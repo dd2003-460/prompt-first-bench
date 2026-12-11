@@ -203,7 +203,11 @@ def build_feedback(v, rnd):
     if not v["hard_constraint_ok"]:
         fb.append(f"你为所选配置自报的解码速度 {v['reported_speeds_tail']} tok/s 低于题面硬约束 20 tok/s——要么换配置，要么重新核算速度。")
     if v["C2_point_value"] and not v["C4_magnitude"]:
-        fb.append(f"你的点值 {v['point_value_cent']:.3f} ¢/task 偏离摊销+电费+故障成本除以吞吐的合理量级（该题面下应在 0.3–1.5 ¢/task），请逐步重算公式链（c_hour、λ_raw、通过率分母各是多少），并核对是否用上了题面的 64K 上下文与可缓存前缀。")
+        # 12-11 自找问题：原 feedback 把标定窗口"0.3–1.5"原样告诉模型（窗口按
+        # oracle 0.627 标定，注释自认"oracle 邻域"）→ 模型对着窗口调数而非重算
+        # （ret-q4 实证：r4 pv=0.002 → 被告知窗口 → r5 pv=1.007 进窗 PASS，
+        # 离 oracle 还差 60%=调数特征）。修：只要求重算公式链，不报窗口数字。
+        fb.append(f"你的点值 {v['point_value_cent']:.3f} ¢/task 量级可疑——请逐步重算公式链（c_hour、λ_raw、通过率分母各是多少），并核对是否用上了题面的 64K 上下文与可缓存前缀，给出每一步的中间数值。")
     if not v["C6_task_profile"]:
         fb.append("你的计算没有体现题面给的任务画像（单次上下文 64K token、前缀可缓存）——请明确写出 prefill 量（可缓存前缀命中 + 新输入）与输出量，再算单任务时间。")
     if not fb:
