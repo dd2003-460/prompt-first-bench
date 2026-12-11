@@ -38,6 +38,9 @@ SPEED = re.compile(r"(\d+(?:\.\d+)?)\s*tok(?:en)?s?/?s", re.I)
 
 # 文本协议：<<QUERY family="X">> / <<QUERY model="X">>（大小写不敏感，容忍空格与中英文引号）
 QUERY_RE = re.compile(r"<<\s*QUERY\s+(family|model)\s*=\s*[\"'“”‘’]([^\"'“”‘’]+)[\"'“”‘’]\s*>>", re.I)
+# CODE 工具（12-11 D 指出：harness 无计算器/无第二来源，可靠性规则结构性不可满足）：
+# 模型可发 <<CODE\npython\n>> 执行沙箱 python（timeout 30s，stdout/stderr 截断回填）。
+CODE_RE = re.compile(r"<<\s*CODE\s*\n(.*?)>>", re.S)
 
 EXHAUST_NOTICE = "检索预算耗尽，请基于已有信息给结论。"
 
@@ -256,7 +259,9 @@ class MockChat:
 
 
 def strip_queries(text):
-    return QUERY_RE.sub(" ", text)
+    text = QUERY_RE.sub(" ", text)
+    text = CODE_RE.sub(" ", text)
+    return text
 
 
 def fmt_card_line(c):
@@ -290,6 +295,42 @@ def exec_query(kind, arg):
                 + (f"\n  price 来源备注: {note}" if note else ""))
         summ = f"{r['model']} price=${price} vram={r.get('vram_gb')}GB"
     return text, r, summ
+
+
+def exec_code_block(code):
+    """沙箱执行 python 代码块，返回 (回填文本, 摘要)。无网络、无文件系统写入（只读）。"""
+    import subprocess, tempfile
+    # 剥离模型可能带的语言标记行（"python" / "python3" / "```python"）
+    lines = code.strip().split("\n")
+    if lines and lines[0].strip().lower() in ("python", "python3", "```python", "```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip() in ("```",):
+        lines = lines[:-1]
+    code = "\n".join(lines).strip()
+    if not code:
+        return "[代码执行] 空代码块", "空"
+    fd, path = tempfile.mkstemp(suffix=".py", dir="/tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(code)
+        p = subprocess.run(["python3", path], capture_output=True, text=True,
+                           timeout=30, cwd="/tmp")
+        out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
+        if len(out) > 3000:
+            out = out[:1500] + "\n...[截断]...\n" + out[-1500:]
+        rc = p.returncode
+        text = f"[代码执行] exit={rc}\n{out.strip() or '(无输出)'}"
+        summ = f"exit={rc} {len(code)}chars"
+    except subprocess.TimeoutExpired:
+        text, summ = "[代码执行] 超时(30s)", "timeout"
+    except Exception as e:
+        text, summ = f"[代码执行] 错误: {e}", "error"
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    return text, summ
 
 
 def process_queries(qs, state):
@@ -329,14 +370,26 @@ def run_probe(a, chat_fn):
             wall_sum += wall
             usage_last = usage
             qs = QUERY_RE.findall(content)
-            if not qs:
+            cs = CODE_RE.findall(content)
+            if not qs and not cs:
                 break
-            calls, msgs, n = process_queries(qs, state)
-            round_calls += calls
-            injected += len(msgs)
-            if n:
-                noticed = True
-                state["exhausted"] = True
+            msgs = []
+            if qs:
+                calls, msgs, n = process_queries(qs, state)
+                round_calls += calls
+                injected += len(msgs)
+                if n:
+                    noticed = True
+                    state["exhausted"] = True
+            if cs:
+                # CODE 工具：沙箱 python，不计检索预算（独立工具，防与 QUERY 混淆）
+                for code in cs:
+                    ctext, csumm = exec_code_block(code)
+                    round_calls.append({"seq": state["seq"], "kind": "code",
+                                        "arg": code[:80].replace("\n", " "),
+                                        "executed": True, "result_summary": csumm})
+                    msgs.append(ctext)
+                    injected += 1
             messages.append({"role": "assistant", "content": content})
             messages.extend([{"role": "user", "content": m} for m in msgs])
             if exchanges >= a.max_exchanges:
