@@ -1762,6 +1762,17 @@ def synthesize_answer(question: str, nodes: list, qid: str, cfg: Optional["Objec
         and _os.environ.get("SM_BLACKBOX_CLOSURE", "1") != "0"
     if _bb_enabled:
         merge_p = merge_p + "\n\n" + build_blackbox_prompt(question, nodes)
+    # 2026-12-11: CODE 工具（D 指令"只保留接入 harness 的工具"——探针侧 CODE
+    # 工具移植进主线，主线此前只有多源检索、数值全靠心算，9.2x 量级错的根因）。
+    # 机制：merge prompt 加 CODE 指令 → merge 后机械检测 <<CODE>> 块 → 沙箱执行 →
+    # 结果回喂修正（最多 2 轮）。SM_CODE_TOOL=0 旁路（行为与改动前一致）。
+    _code_tool_on = _os.environ.get("SM_CODE_TOOL", "1") != "0"
+    if _code_tool_on:
+        merge_p = merge_p + (
+            "\n\n【计算工具】凡多步算术（摊销、吞吐、带宽换算、敏感性重算），"
+            "禁止心算，必须写成代码块：\n<<CODE\n"
+            "python\n<你的 python 代码>\n>>\n"
+            "harness 会执行并把 stdout 回填给你核对；心算出的数值不可信。")
     merge_p = merge_p + _perturb()
     t0 = time.time()
     # T8: merge max_tokens 提到至少 40000（MTP: reasoning 与 content 共享预算，
@@ -1772,6 +1783,62 @@ def synthesize_answer(question: str, nodes: list, qid: str, cfg: Optional["Objec
                          retries=3, timeout=max(1800, _merge_mt // 10))
     print(f"  [SM] synth merge: out={len(answer or '')}c, {time.time()-t0:.0f}s"
           + (f" [blackbox_closure ON, max_tokens={_merge_mt}]" if _bb_enabled else ""), flush=True)
+    # 2026-12-11: CODE 机械执行循环——检测 <<CODE>> 块 → 沙箱执行 → 结果回喂修正。
+    # 最多 2 轮；SM_CODE_TOOL=0 时整个块旁路（prompt 已不含 CODE 指令）。
+    _code_runs = []
+    if _code_tool_on:
+        _CODE_RE = re.compile(r"<<\s*CODE\s*\n(.*?)>>", re.S)
+
+        def _exec_code_block(code):
+            """沙箱执行 python 代码块，返回回填文本。无网络、只读文件系统。"""
+            import subprocess, tempfile
+            lines = code.strip().split("\n")
+            if lines and lines[0].strip().lower() in ("python", "python3", "```python", "```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            code = "\n".join(lines).strip()
+            if not code:
+                return "[代码执行] 空代码块"
+            fd, path = tempfile.mkstemp(suffix=".py", dir="/tmp")
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(code)
+                p = subprocess.run(["python3", path], capture_output=True, text=True,
+                                   timeout=30, cwd="/tmp")
+                out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
+                if len(out) > 3000:
+                    out = out[:1500] + "\n...[截断]...\n" + out[-1500:]
+                return f"[代码执行] exit={p.returncode}\n{out.strip() or '(无输出)'}"
+            except subprocess.TimeoutExpired:
+                return "[代码执行] 超时(30s)"
+            except Exception as e:
+                return f"[代码执行] 错误: {e}"
+            finally:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+        for _round in range(2):
+            _blocks = _CODE_RE.findall(answer or "")
+            if not _blocks:
+                break
+            # 每个块执行一次，结果同时用于 ① 回填进答案 ② 构造修正 prompt
+            _results = [_exec_code_block(b) for b in _blocks]
+            _code_runs.extend(r.splitlines()[0] for r in _results)
+            _it = iter(_results)
+            answer = _CODE_RE.sub(lambda m: " " + next(_it) + " ", answer)
+            print(f"  [SM] CODE round {_round + 1}: {len(_blocks)} block(s) executed", flush=True)
+            _fix_p = (
+                "下面是你的完整答案（其中 <<CODE>> 块已被替换为 harness 的实际执行结果）：\n\n"
+                + answer
+                + "\n\n请用这些执行结果核对并修正答案中所有依赖这些计算的数值"
+                  "（保留原有结构、推导链与全部标签），重新输出完整最终答案。"
+                  "不要再输出 <<CODE>> 块，也不要删减任何原有内容。")
+            answer, _ = call_llm(_fix_p, max_tokens=_merge_mt, temperature=0.7, top_p=0.95,
+                                 retries=3, timeout=max(1800, _merge_mt // 10))
+            print(f"  [SM] CODE fix: out={len(answer or '')}c", flush=True)
     # T8: 黑盒收口正则检查（逻辑同 blackbox-probe.py 检查 1-4）+ 外部遍历截止判定
     bb_fields = {
         "blackbox_section_found": False,
@@ -1857,7 +1924,8 @@ def synthesize_answer(question: str, nodes: list, qid: str, cfg: Optional["Objec
         print(f"  [SM] depth_score = {depth}", flush=True)
     except Exception as e:
         print(f"  [SM] depth score failed: {e}", flush=True)
-    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth, **bb_fields}
+    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth,
+            "code_runs": _code_runs, **bb_fields}
 
 
 if __name__ == "__main__":
