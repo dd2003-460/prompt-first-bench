@@ -19,6 +19,17 @@ Q3 证据消费反问（P6 knowing-doing gap 的直接攻击点）：
    问法：检索返回了 X/Y/Z 但你没选。对每个未选型号给一句排除理由
         （物理不可行/成本超界/性能不足），不允许"没注意到"。
    设计约束：只列型号名+要求给排除理由，不泄露 oracle 答案（与 build_feedback 同口径）。
+Q4 排除理由复查（D 12-11 追加："反问看看已经被排除的会不会有例外情况?"）：
+   Q3 只管"没提到的"，已给排除理由的不被复查——而排除理由本身可能是错的。
+   实证（ret-q4-cq round-2, 12-11）：V100 被"❌ 容量 32GB"排除——单卡确实不够，
+   但 V100×8=256GB 多卡池完全够用，模型只算了单卡没算多卡配置。
+   fire 条件（机械判定，不靠模型自觉）：答案里有排除行（❌/排除/淘汰 + 容量类词
+        容量/显存/装不下/放不下/内存不足），且该硬件没有任何多卡变体
+        （"N× 型号"，N≥2）出现在答案里 = 排除只基于单卡、多卡池未复算。
+   问法：你以容量为由排除了 X，但答案里没有 X 的多卡配置。多卡池化后容量
+        （N×单卡显存）是否仍不够？给一个数。若多卡可行，补进候选表重算。
+   设计约束：只点名"被排除+未复算多卡"的型号（模型自己文本里的），不引入
+   外部型号、不泄露 oracle。
 
 不泄露 oracle（winner/点值不进反问），与 rework_probe.py:15 的设计声明一致。
 用法：
@@ -88,9 +99,52 @@ def q_evidence_consumption(retrieval_calls, answer_text):
             "不允许'没注意到'或'不合适'这种无数字的回答。")
 
 
+def q_exclusion_recheck(answer_text):
+    """Q4: 被容量排除但没复算多卡的型号（D 12-11：已排除的会不会有例外?）。
+
+    机械判定：排除行（❌/排除/淘汰 + 容量类词）命中的白名单硬件，若在全文里
+    没有任何 "N× 型号"（N≥2）变体 = 排除只基于单卡、多卡池未复算。
+    用 HW 白名单匹配（非自由 token 抽取），只点名模型自己文本里的型号，
+    不引入外部型号、不泄露 oracle。
+    """
+    from rework_probe_retrieval import HW  # 同目录，白名单单一来源
+    cap_words = ("容量", "显存", "装不下", "放不下", "内存不足", "VRAM", "OOM")
+    excluded = set()
+    for ln in answer_text.splitlines():
+        if not re.search(r"❌|排除|淘汰|不可行|不可用", ln):
+            continue
+        if not any(w in ln for w in cap_words):
+            continue
+        # 词边界匹配：防 "INT4" 误中 "T4"、"MI300X" 误中 "MI300"
+        for hw in HW:
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", ln, re.I):
+                excluded.add(hw)
+    if not excluded:
+        return None
+    unmulti = []
+    for hw in sorted(excluded):
+        core = hw.split()[-1]  # "M3 Ultra" → Ultra; "V100" → V100
+        # 多卡变体两种写法: "3090 ×2"（型号在前）或 "2×3090"（数量在前），N≥2
+        pat = re.compile(
+            rf"(?:{re.escape(core)}\s*[×xX卡]\s*([2-9]|1\d))"
+            rf"|(?:([2-9]|1\d)\s*[×xX卡]\s*{re.escape(core)})", re.I)
+        if not pat.search(answer_text):
+            unmulti.append(hw)
+    if not unmulti:
+        return None
+    shown = unmulti[:6]
+    return (f"排除理由复查：你以容量/显存为由排除了 {shown}，但答案里没有这些型号的"
+            "多卡配置（N×单卡，N≥2）。多卡池化后容量=N×单卡显存——对每个给一个数："
+            "最少几张卡才装得下？若多卡可行（卡数≤8 且成本可算），补进候选表重算"
+            "¢/task；若多卡仍不可行，写出'N 张= M GB < 需求 K GB'的完整不等式。"
+            "不允许只写单卡容量就排除。")
+
+
 def build_counter_questions(v, retrieval_calls, answer_text):
     qs = []
-    for q in (q_completeness(v), q_contradiction(v), q_evidence_consumption(retrieval_calls, answer_text)):
+    for q in (q_completeness(v), q_contradiction(v),
+              q_evidence_consumption(retrieval_calls, answer_text),
+              q_exclusion_recheck(answer_text)):
         if q:
             qs.append(q)
     return qs
