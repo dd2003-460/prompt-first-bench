@@ -925,8 +925,14 @@ class DecompStateMachine:
             confirmed_block=confirmed_block + (contradiction_block or ""),
             parents_block=parents_block + edge_block,
             start=len(self.nodes) + 1,
-            recon_block=self._recon_candidates(),  # 2026-12-11: 候选族侦察检索（首次分解触发，缓存）
         )
+        # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
+        # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
+        recon_block = self._recon_candidates()
+        if recon_block:
+            anchor = "【已确认事实"
+            idx = prompt.find(anchor)
+            prompt = prompt[:idx] + recon_block + "\n\n" + prompt[idx:] if idx >= 0 else prompt + recon_block
         # 多父节点批次：要求模型给每个节点指定 parent 字段
         if len(parents) > 1:
             prompt += (
