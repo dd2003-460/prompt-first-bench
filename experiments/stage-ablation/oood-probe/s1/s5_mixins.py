@@ -1,0 +1,777 @@
+"""
+s5_mixins.py — s5 状态机类方法的 mixin 拆分 (M 层 2026-12-11).
+
+从 s5_state_machine.py 抽出, 按职责分三组。DecompStateMachine 继承这三个 mixin;
+跨组调用都落在主类保留的属性/方法上, MRO 干净无跨 mixin 方法调用。
+s5_state_machine 顶部 re-export 这三个 mixin 名 → 外部 import 面不变 (M2)。
+"""
+
+import json
+import prompts
+from concurrent.futures import ThreadPoolExecutor
+from s5_core import NodeRecord
+from s5_pipeline import _extract_json, decompose, search_node, verify_node
+from synthesis import (
+    synthesize_end2end_nodes,
+    synthesize_elasticity_rank_nodes,
+    variable_closure_gate,
+)
+from ablation_harness import call_llm
+
+class DecomposeMixin:
+    """分解层: L1 骨架/候选侦察/INDEX 分解。
+    """
+
+    def _decompose_l1(self, skip_if_seeded: bool = False):
+        """第 0 轮: L1 骨架——只取顶层正交维度（3-7 个），不往下钻。
+
+        旧实现调 decompose()（P1_DECOMPOSE）要求模型一次拆出整棵多层树再全部标 L1，
+        导致层级拍平：逐卡规格/公式推导混进第一层，S_alpha 层级贡献失真。
+        现在用 P1_L1_SKELETON 专用 prompt，严格约束只输出顶层目录。
+        """
+        if skip_if_seeded and self.nodes:
+            print(f"  [SM] L1 already seeded ({len(self.nodes)} nodes from checkpoint), skipping decompose", flush=True)
+            return
+        print("  [SM] L1 skeleton (top-level dimensions only)...", flush=True)
+        from s5_pipeline import P1_L1_SKELETON, P1_L1_TEXT, P1_L1_MINIMAL, P1_L1_METHOD, P1_L1_METHOD_CHALLENGE, _extract_json
+        if self.objective_mode == "text":
+            prompt = P1_L1_TEXT.format(question=self.question)
+        elif self.objective_mode == "minimal":
+            prompt = P1_L1_MINIMAL.format(question=self.question)
+        elif self.objective_mode == "method":
+            prompt = P1_L1_METHOD.format(question=self.question)
+        elif self.objective_mode == "method_challenge":
+            prompt = P1_L1_METHOD_CHALLENGE.format(question=self.question)
+        else:
+            prompt = P1_L1_SKELETON.format(question=self.question)
+        out, _ = call_llm(prompt, max_tokens=2048, temperature=0.7, top_p=0.95, retries=3)
+        d = _extract_json(out or "") or {}
+        # D-质询落盘（2026-11-16）：challenge 字段此前解析后直接丢弃，
+        # 现在存到 self.challenge_log 并随 checkpoint 持久化——质询过程可审计。
+        if isinstance(d.get("challenge"), dict):
+            self.challenge_log.append({"layer": "L1", "question": self.question[:100], **d["challenge"]})
+        # Decision 19: 模型自估计的终点目标函数——落盘到根节点，不进后续 prompt。
+        # 角色：机器侧对照基准（G9 gold 维度集的免费替代初稿），不是刷分目标。
+        objective = d.get("objective")
+        if isinstance(objective, dict):
+            self.objective = objective
+            print(f"  [SM] objective (model-estimated): {str(objective.get('composition',''))[:100]}", flush=True)
+            for f_ in (objective.get("factors") or [])[:8]:
+                print(f"    factor: {str(f_)[:80]}", flush=True)
+        else:
+            self.objective = None
+            print("  [SM] objective: model returned no objective block", flush=True)
+        dims = d.get("dimensions") or []
+        dims = [x for x in dims if isinstance(x, dict) and (x.get("name") or x.get("scope"))]
+        if not dims:
+            raise RuntimeError("L1 skeleton empty")
+        # 上限 7 个（防模型不守规矩）
+        dims = dims[:7]
+        for i, dim in enumerate(dims):
+            name = dim.get("name", "").strip()
+            scope = dim.get("scope", "").strip()
+            claim = f"{name}：{scope}" if scope else name
+            self._nid += 1
+            rec = NodeRecord(
+                id=f"N{self._nid}",  # C3: 用全局计数器（L1 也消耗编号），避免 L2 从 N1 起编与 L1 撞号
+                claim=claim,
+                level="L1",
+                source="given",  # 顶层维度是结构性的，不需要检索
+            )
+            self.nodes.append(rec)
+        print(f"  [SM] L1: {len(self.nodes)} top-level dimensions", flush=True)
+        for n in self.nodes:
+            print(f"    [{n.id}] {n.claim[:80]}", flush=True)
+
+
+    def _recon_candidates(self) -> str:
+        """2026-12-11: 候选族侦察（D 指令"完整 harness 可以检索"——分解前先枚举候选族）。
+        ① 域弹药（ammo_provider 注册的确定性候选清单，主弹药）② 模型出探索 query → research_hook 真检索（补充）。
+        全程只跑一次（_recon_cache）；全部失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。
+        2026-12-11 D/P 层解耦: 域关键词/KB 路径/卡片解析全在 ammo_provider, 核心只调 recon_block(question)。"""
+        if self._recon_cache is not None:
+            return self._recon_cache
+        parts = []
+        # 域弹药(解耦): 核心不认识任何域关键词, 由 ammo_provider 注册表判定+供给
+        from ammo_provider import recon_block as _ammo_recon
+        ammo = _ammo_recon(self.question)
+        if ammo:
+            parts.append(ammo)
+            print(f"  [RECON] 域弹药 {ammo.count(chr(10)) + 1} 行", flush=True)
+        try:
+            if not self.network_degraded:
+                out, _ = call_llm(prompts.P1H_RECON.format(question=self.question),
+                                  max_tokens=500, temperature=0.3, top_p=0.95, retries=2)
+                qs = json.loads(out[out.index("{"):out.rindex("}") + 1]).get("queries", [])
+                qs = [str(q).strip() for q in qs if str(q).strip()][:3]
+                if qs:
+                    from s5_pipeline import research_hook
+                    lines = []
+                    for q in qs:
+                        try:
+                            srcs = research_hook("s5-recon", q, max_results=5,
+                                                 enable_local=(self.qid == "gpu"))
+                        except Exception:
+                            srcs = []
+                        for s in (srcs or [])[:5]:
+                            t = (s.get("title") or "").strip()
+                            u = s.get("url") or ""
+                            if t:
+                                lines.append(f"- {t} ({u[:60]})")
+                    if lines:
+                        parts.append("【补充检索（web，查价格/市场动态）】\n" + "\n".join(lines[:15]))
+                        print(f"  [RECON] {len(qs)} queries → {len(lines)} 来源", flush=True)
+        except Exception as e:
+            print(f"  [RECON] web 补充跳过: {e}", flush=True)
+        block = ("\n\n【候选侦察（分解前必读）】以下来源构成本题候选族的下限——"
+                 "选型/比较题分解时，清单里出现的候选实例必须逐一判断是否纳入比较集合，"
+                 "不得因『不熟』而遗漏；纳入的候选标 source=search 去查参数。\n\n"
+                 + "\n\n".join(parts) + "\n") if parts else ""
+        self._recon_cache = block
+        return block
+
+
+    def _decompose_layer(self, parents: list[NodeRecord]) -> list[NodeRecord]:
+        """对一组父节点做 INDEX 分解，返回新子节点（含 edge_type 标注）。"""
+        from prompts import P1H_INDEX  # 2026-12-11: 原从 s5_pipeline 导入 stale 副本(无候选族枚举段), 切到 prompts 单一来源
+        parents_block = "\n".join(
+            f"{p.id} [{p.level}] (edge={p.edge_type}): {p.claim}" for p in parents)
+        confirmed_block = (
+            "\n".join(f"- {i}: {c} [{s}]" for i, c, s in self.confirmed[-40:])
+            if self.confirmed else "（暂无）"
+        )
+        # 三边规则注入：告诉模型当前父节点的边类型，约束展开行为
+        edge_hints = []
+        for p in parents:
+            if p.edge_type == "quotient":
+                edge_hints.append(
+                    f"⚠️ 父节点 {p.id} 是商/约束结构（{p.claim[:40]}）："
+                    f"其子维度通过运算组合、存在 trade-off。"
+                    f"不要穷举所有分量组合——只沿 frontier 列 2-4 个代表性工作点"
+                    f"（如高性低成/中性价比最优/高成本低性），每个工作点是一个子节点。")
+            elif p.edge_type == "stochastic":
+                edge_hints.append(
+                    f"⚠️ 父节点 {p.id} 是随机耦合结构（{p.claim[:40]}）："
+                    f"多个子维度共享同一个随机源。"
+                    f"先列一个「共享随机源」子节点描述该源，再列各下游投影；"
+                    f"不要把同一随机源复制成多个独立噪声节点。")
+        edge_block = ("\n【边类型约束】\n" + "\n".join(edge_hints) + "\n") if edge_hints else ""
+
+        # D35: 矛盾反馈注入——把上一轮检出的树内矛盾喂给 decompose 层，
+        # 让模型看到"你之前拆的定义和已核验事实打架了"，定向修正而不是盲展开。
+        # 这是旧流程"外部校验→内部修正"闭环的恢复：decompose 层第一次收到验证层信号。
+        # （D35 修复：必须在 prompt 构造前算好；D34 崩溃根因是它被放在 call_llm 之后。）
+        contradiction_block = ""
+        if getattr(self, "contradiction_events", None):
+            recent = self.contradiction_events[-10:]
+            lines = "\n".join(
+                f"- {c['a']}({c['a_claim'][:50]}) vs {c['b']}({c['b_claim'][:50]}): {c['desc'][:80]}"
+                for c in recent)
+            contradiction_block = (
+                "\n【已检出的树内矛盾（来自上一轮全局扫描）】\n" + lines +
+                "\n如果本轮要展开与上述矛盾相关的父节点，先判断哪个数值/定义更可信"
+                "（看 evidence 的来源质量），在子节点 claim 里显式修正错误的一方，"
+                "并在 evidence 栏注明「修正自矛盾检测」。不要回避矛盾、两边都保留。\n")
+
+
+        prompt = self._safe_prompt(P1H_INDEX,
+            question=self.question,
+            confirmed_block=confirmed_block + (contradiction_block or ""),
+            parents_block=parents_block + edge_block,
+            start=len(self.nodes) + 1,
+        )
+        # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
+        # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
+        recon_block = self._recon_candidates()
+        if recon_block:
+            anchor = "【已确认事实"
+            idx = prompt.find(anchor)
+            prompt = prompt[:idx] + recon_block + "\n\n" + prompt[idx:] if idx >= 0 else prompt + recon_block
+        # 多父节点批次：要求模型给每个节点指定 parent 字段
+        if len(parents) > 1:
+            prompt += (
+                f"\n\n【重要】本批次有 {len(parents)} 个父节点：{', '.join(p.id for p in parents)}。"
+                f"每个子节点必须加 `parent` 字段指定它属于哪个父节点（值必须是上述 id 之一）。"
+                f"不要把所有子节点都挂在同一个父节点下。"
+            )
+        out, _ = call_llm(prompt, max_tokens=8000, temperature=0.7, top_p=0.95, retries=4)
+        d = _extract_json(out or "")
+        d = d if isinstance(d, dict) else {}
+        raw_nodes = [n for n in (d.get("nodes") or [])
+                     if isinstance(n, dict) and n.get("claim")]
+
+        # 防泄漏: 检查新节点 claim 是否回显题目
+        for rn in raw_nodes:
+            self._check_output_leak(rn["claim"], "decompose")
+
+        # 编号 + 层级 + edge_type
+        parent_levels = {int(str(p.level).lstrip("L")) for p in parents}
+        next_lv = max(parent_levels) + 1 if parent_levels else 1
+        parent_id_set = {p.id for p in parents}
+        new_recs = []
+        for k, rn in enumerate(raw_nodes):
+            # edge_type: LLM 可在节点里标（可选字段），否则继承父节点类型
+            et = rn.get("edge_type", "")
+            valid_et = et if et in ("cartesian", "quotient", "stochastic") else ""
+            if not valid_et:
+                # 继承：取第一个父节点的 edge_type
+                valid_et = parents[0].edge_type if parents else "cartesian"
+            # parent_ids: 优先用模型指定的 parent 字段，没指定才 fallback 到第一个父节点
+            specified_parent = rn.get("parent", "")
+            if specified_parent in parent_id_set:
+                pids = [specified_parent]
+            else:
+                pids = [p.id for p in parents]  # fallback: 挂整批父节点
+            self._nid += 1
+            rec = NodeRecord(
+                id=f"N{self._nid}",
+                claim=rn["claim"],
+                level=f"L{next_lv}",
+                source=rn.get("source", "search"),
+                parent_ids=pids,
+                edge_type=valid_et,
+                search_query=(rn.get("search_query") or "").strip(),  # D32: 不再丢弃模型生成的检索词
+                # 生成端结构化契约 (design §1.3): LLM 吐语义字段, 机械层直接读 formula (零 NLP)。
+                # 缺失/为空 → 空串, 机械层自动 fallback 到 claim 正则 (兼容旧臂)。
+                formula=(rn.get("formula") or "").strip(),
+                description=(rn.get("description") or "").strip(),
+                reasoning=(rn.get("reasoning") or "").strip(),
+            )
+            new_recs.append(rec)
+        return new_recs
+
+
+class VerifyReworkMixin:
+    """核验+重拆层: 批量核验/父节点核验/rework/矛盾扫描。
+    """
+
+    def _verify_batch(self, batch: list[NodeRecord]) -> list[NodeRecord]:
+        """核验一批节点。返回带 status/evidence 的节点。
+
+        D-质询并行（2026-11-16）：verify_node 是纯 LLM 调用，短上下文批量并发
+        实测提速明显（8787 qwen3.8-27b：6 并发总耗时 ≈ 最慢单个，而非累加）。
+        search 节点的检索仍串行（ego-browser 有状态），LLM 核验部分并发。"""
+        from concurrent.futures import ThreadPoolExecutor
+        # 先串行做检索（search 节点），收集 (node, srcs_list)
+        prepared = []
+        for node in batch:
+            if node.source == "search":
+                if self.network_degraded:
+                    srcs, err = [], "network_degraded: 出口探针失败，跳过联网检索"
+                else:
+                    srcs, err = search_node(
+                        {"id": node.id, "claim": node.claim,
+                         "search_query": node.search_query or node.claim}, qid=self.qid)
+                if err:
+                    node.status = "degraded"
+                    node.evidence = f"检索失败: {err}"
+                    node.corrected_claim = node.claim
+                    self.confirmed.append((node.id, node.claim, "degraded"))
+                    continue
+                srcs_list = srcs if isinstance(srcs, list) else []
+                node.retrieval_sources = [
+                    {"url": s.get("url"), "type": s.get("source_type"),
+                     "title": (s.get("title") or "")[:80]} for s in srcs_list]
+            else:
+                srcs_list, err = [], None
+            prepared.append((node, srcs_list))
+        # 并发 LLM 核验（含反方质询）
+        def _do_verify(item):
+            node, srcs_list = item
+            return verify_node(
+                {"id": node.id, "claim": node.claim,
+                 "source": node.source}, srcs_list)
+        if not prepared:
+            return batch  # 整批在检索阶段已处理完（如检索失败→degraded），无 LLM 核验可做
+        with ThreadPoolExecutor(max_workers=min(len(prepared), 4)) as ex:
+            results = list(ex.map(_do_verify, prepared))
+        for (node, _), (status, evidence, corrected, _r) in zip(prepared, results):
+            node.status = status
+            node.evidence = evidence
+            node.corrected_claim = corrected or node.claim
+            self.confirmed.append((node.id, node.corrected_claim, status))
+        return batch
+
+
+    def _verify_parent_nodes(self):
+        """父节点级核验（2026-11-18 D提议）。
+
+        一个父节点下所有子节点都 verify 完 + 正交/完备/冗余检查通过后，
+        才标父节点 verified。
+
+        检查项：
+        1. 所有子节点 status == "verified"
+        2. 正交性：子节点之间是否正交（不重复、不矛盾）
+        3. 完备性：子节点是否覆盖父节点的 claim
+        4. 冗余：子节点是否有可压缩成参数/变量的内容
+
+        全部通过 → 父节点标 verified
+        任一失败 → 父节点不标 verified（保持 pending），记录原因
+        """
+        from ablation_harness import call_llm as _cll
+        import json as _json
+
+        # 按父节点分组
+        parent_children: dict[str, list[NodeRecord]] = {}
+        for n in self.nodes:
+            for pid in n.parent_ids:
+                if pid not in parent_children:
+                    parent_children[pid] = []
+                parent_children[pid].append(n)
+
+        # 对每个有子节点的父节点做核验
+        for parent_id, children in parent_children.items():
+            parent = next((n for n in self.nodes if n.id == parent_id), None)
+            if parent is None:
+                continue
+
+            # 检查 1：所有子节点都 verified
+            unverified_children = [c for c in children if c.status != "verified"]
+            if unverified_children:
+                # 子节点还没 verify 完，父节点保持 pending
+                continue
+
+            # 检查 2-4：正交性、完备性、冗余（LLM 判断）
+            child_claims = [c.claim for c in children]
+            prompt = prompts.parent_check_prompt(parent.claim, len(children), child_claims)
+            try:
+                resp, _usage = _cll(prompt, max_tokens=500, timeout=60)
+                # 解析 JSON
+                resp_clean = resp.strip()
+                if resp_clean.startswith("```"):
+                    resp_clean = resp_clean.split("```")[1]
+                    if resp_clean.startswith("json"):
+                        resp_clean = resp_clean[4:]
+                    resp_clean = resp_clean.strip()
+                check = _json.loads(resp_clean)
+
+                if check.get("orthogonal") and check.get("complete") and not check.get("redundant"):
+                    # 全部通过 → 父节点标 verified
+                    parent.status = "verified"
+                    parent.evidence = f"父节点级核验通过：正交+完备+无冗余（{check.get('reason', '')}）"
+                    self.confirmed.append((parent.id, parent.claim, "verified"))
+                    print(f"    [SM] parent {parent_id} verified: {len(children)} children, orthogonal+complete+no-redundant", flush=True)
+                else:
+                    # 任一失败 → 父节点保持 pending，记录原因
+                    issues = []
+                    if not check.get("orthogonal"):
+                        issues.append("非正交")
+                    if not check.get("complete"):
+                        issues.append("不完备")
+                    if check.get("redundant"):
+                        issues.append("有冗余")
+                    parent.status = "pending"
+                    parent.evidence = f"父节点级核验未通过：{', '.join(issues)}（{check.get('reason', '')}）"
+                    # 记录到 rework_events
+                    self.rework_events.append({
+                        "parent_id": parent_id,
+                        "issues": issues,
+                        "suggestions": check.get("suggestions", []),
+                        "round": len(self.rounds_log),
+                    })
+                    print(f"    [SM] parent {parent_id} NOT verified: {', '.join(issues)}", flush=True)
+            except Exception as e:
+                # LLM 调用失败 → 父节点保持 pending
+                parent.status = "pending"
+                parent.evidence = f"父节点级核验失败（LLM 错误）：{e}"
+                print(f"    [SM] parent {parent_id} verify failed: {e}", flush=True)
+
+
+    def _should_rework(self, batch: list[NodeRecord]) -> bool:
+        """J_verify: 核验质量是否低于阈值。"""
+        if not batch:
+            return False
+        verified = sum(1 for n in batch if n.status == "verified")
+        rate = verified / len(batch)
+        return rate < self.cfg.verify_threshold
+
+
+    def _rework(self, failed: list[NodeRecord]):
+        """REWORK: 对核验失败的节点，换角度重新拆解其父节点。
+        最多 K 次。
+
+        D34 (2026-11-12): 旧实现是"加 alternative 后缀盲重搜一次"——没有判断失败原因、
+        没有换检索词、没有利用矛盾证据，等于把同一个坏 query 再掷一次骰子。
+        现在分两类处理：
+          (a) 有矛盾证据的（contradiction_events 涉及该节点）→ 定向修正 rework：
+              LLM 拿到双方 evidence + 来源，判哪边可信，产出 corrected claim + 新 search_query；
+              用新 query 重搜 + 重验，成功则更新 claim/evidence 并标 fixed=True。
+          (b) 无矛盾证据的普通 failed → 换角度重拆：LLM 给 2 个改写后的 search_query
+              （不同角度/同义替换/英文化），逐个试，任一 verified 即收。
+        度量：rework_fix_rate = 定向修正成功数 / 定向修正尝试数。
+        """
+        from ablation_harness import call_llm as _cll
+        # 建矛盾索引：node_id -> [event, ...]
+        contra_idx: dict[str, list[dict]] = {}
+        for ev in getattr(self, "contradiction_events", []):
+            if not ev.get("fixed"):
+                for k in ("a", "b"):
+                    contra_idx.setdefault(ev[k], []).append(ev)
+
+        n_directed = n_directed_ok = 0
+        for node in failed:
+            if node.rework_count >= self.cfg.max_rework:
+                node.status = "degraded"  # 放弃
+                continue
+            node.rework_count += 1
+            events = contra_idx.get(node.id, [])
+            mode = "directed" if events else "angle"
+            self.rework_events.append({
+                "node_id": node.id,
+                "claim": node.claim[:60],
+                "attempt": node.rework_count,
+                "mode": mode,
+                "reason": node.evidence[:80],
+            })
+            ok = False
+            try:
+                if events:
+                    ok = self._rework_directed(node, events)
+                    n_directed += 1
+                    if ok:
+                        n_directed_ok += 1
+                else:
+                    ok = self._rework_angle(node)
+            except Exception as e:
+                print(f"  [SM] rework {node.id} ({mode}) error: {e}", flush=True)
+            if not ok and node.status != "verified":
+                node.status = "degraded"
+        if n_directed:
+            rate = n_directed_ok / n_directed
+            print(f"  [SM] rework directed: {n_directed_ok}/{n_directed} fixed (fix_rate={rate:.2f})", flush=True)
+
+
+    def _rework_directed(self, node: "NodeRecord", events: list[dict]) -> bool:
+        """D34: 定向矛盾修正——拿双方 evidence 让 LLM 裁决，产出修正 claim + 新检索词。"""
+        from ablation_harness import call_llm as _cll
+        by_id = {n.id: n for n in self.nodes}
+        blocks = []
+        for ev in events[:3]:
+            other_id = ev["b"] if ev["a"] == node.id else ev["a"]
+            other = by_id.get(other_id)
+            if not other:
+                continue
+            a_node = by_id.get(ev["a"])
+            blocks.append(
+                f"节点A {ev['a']}: {ev['a_claim']}\n  evidence: {(a_node.evidence[:200] if a_node else '（缺失）')}\n"
+                f"节点B {ev['b']}: {ev['b_claim']}\n  evidence: {other.evidence[:200]}\n"
+                f"矛盾描述: {ev['desc']}"
+            )
+        prompt = prompts.contradiction_adjudication_prompt(blocks, node.id, node.claim)
+        out, _ = _cll(prompt, max_tokens=1500, temperature=0.0, retries=2)
+        d = _extract_json(out or "") or {}
+        corrected = str(d.get("corrected_claim") or "").strip()
+        new_q = str(d.get("search_query") or "").strip()
+        if not corrected:
+            return False
+        # 用新 query 重搜 + 重验
+        srcs, err = search_node({"id": node.id, "claim": corrected,
+                                 "search_query": new_q or corrected}, qid=self.qid)
+        if err:
+            return False
+        status, evidence, corr2, _r = verify_node(
+            {"id": node.id, "claim": corrected}, srcs if isinstance(srcs, list) else [])
+        if status == "verified":
+            node.claim = corr2 or corrected
+            node.search_query = new_q or node.search_query
+            node.status = "verified"
+            node.evidence = f"[rework-directed r{node.rework_count}] {evidence}"
+            node.corrected_claim = corr2 or corrected
+            for ev in events:
+                ev["fixed"] = True
+            print(f"  [SM] rework-directed {node.id}: FIXED → {node.claim[:60]}", flush=True)
+            return True
+        return False
+
+
+    def _rework_angle(self, node: "NodeRecord") -> bool:
+        """D34: 换角度重拆——LLM 给 2 个改写检索词（不同角度/英文化），逐个重试。"""
+        from ablation_harness import call_llm as _cll
+        prompt = prompts.rework_angle_prompt(node.claim, node.evidence[:150])
+        out, _ = _cll(prompt, max_tokens=800, temperature=0.3, retries=2)
+        d = _extract_json(out or "") or {}
+        queries = [str(q).strip() for q in (d.get("queries") or []) if str(q).strip()]
+        # D 12-10: rework 必须广泛搜索——LLM 给 5 个不同角度，全部试完才算本轮失败
+        for q in queries[:5]:
+            srcs, err = search_node({"id": node.id, "claim": node.claim,
+                                     "search_query": q}, qid=self.qid)
+            if err:
+                continue
+            status, evidence, corrected, _r = verify_node(
+                {"id": node.id, "claim": node.claim}, srcs if isinstance(srcs, list) else [])
+            if status == "verified":
+                node.status = "verified"
+                node.search_query = q
+                node.evidence = f"[rework-angle r{node.rework_count}] {evidence}"
+                node.corrected_claim = corrected or node.claim
+                print(f"  [SM] rework-angle {node.id}: verified via '{q[:40]}'", flush=True)
+                return True
+        return False
+
+
+    def _scan_contradictions(self, rnd: int):
+        """D33: 全局矛盾扫描——对已 verified 节点批量问 LLM 有没有互相矛盾的数值。
+
+        单节点 P3_VERIFY 只查"该节点 vs 自己的来源"；树内节点 A 和 B 的数值打架
+        （如 H100 带宽两处差 10 倍）没有任何一步会抓。这里每轮一次、批处理，
+        命中后：(a) 记入 contradiction_events 喂回下一轮 decompose（定向修正）；
+        (b) 度量 contradiction_rate / fix_success_rate（信息获取提升度量的核心项）。
+        只对 verified 节点扫（degraded 的 claim 本身不完整，扫了是噪声）。
+        """
+        from ablation_harness import call_llm as _cll
+        ver = [n for n in self.nodes if n.status == "verified"]
+        if len(ver) < 4:
+            return
+        # 控制成本：每轮最多扫最近 30 个 verified 节点
+        sample = ver[-30:]
+        block = "\n".join(f"{n.id}: {n.claim[:120]}" for n in sample)
+        prompt = prompts.contradiction_scan_prompt(block)
+        try:
+            out, _ = _cll(prompt, max_tokens=2000, temperature=0.0, retries=2)
+        except Exception:
+            return
+        d = _extract_json(out or "") or {}
+        items = d.get("contradictions") or []
+        by_id = {n.id: n for n in sample}
+        found = 0
+        for it in items[:5]:
+            a, b = it.get("a"), it.get("b")
+            if a not in by_id or b not in by_id:
+                continue
+            found += 1
+            self.contradiction_events.append({
+                "round": rnd, "a": a, "b": b,
+                "a_claim": by_id[a].claim[:80], "b_claim": by_id[b].claim[:80],
+                "desc": str(it.get("desc", ""))[:120],
+                "fixed": False,
+            })
+            print(f"  [SM] r{rnd} CONTRADICTION: {a} vs {b} — {str(it.get('desc',''))[:60]}", flush=True)
+        if found:
+            print(f"  [SM] r{rnd}: {found} contradiction(s) → fed back to next decompose round", flush=True)
+
+
+class GatesSynthMixin:
+    """门禁+合成层: 公式门禁/端到端合成/变量闭环/弹性合成。
+    """
+
+    def _t26_formula_rework(self, node, max_attempts: int = 2) -> "str | None":
+        """T26: 把含数字但无公式形式的 claim 改写为 量=表达式。
+        T27 改动一（修 B 类·单次无重试）：加逻辑重试 max_attempts=2——第一次失败
+        （返回 None：JSON 解析失败或改写结果仍无公式标志）时，换提示角度（追加
+        "上次改写未包含公式标志，请把数值关系显式写成 量 = 表达式，例如 带宽 = 2039 GB/s"）
+        再试一次，成功即返回新 claim。
+        注：内部 _cll(retries=2) 是网络层重试，不是逻辑重试；max_attempts 才是逻辑重试。
+        返回改写后的 claim（含公式标志）；全部尝试失败返回 None（调用方保留原 claim）。
+        只改 claim 的"形式"，不重核验、不改数值结论方向（保留原 status）。"""
+        from ablation_harness import call_llm as _cll
+        base_p = (
+            "你是严谨的研究员。下面的事实节点 claim 是一个定量判断（含具体数字），"
+            "但没写成公式形式。请把它改写为 `量 = 表达式` 或 `量 ∈ 区间` 形式，"
+            "保留原有数值与含义，不要新增事实，不要改变结论方向。\n"
+            "输出 JSON：{\"claim\": \"<改写后的完整 claim>\"}。\n"
+            "改写后的 claim 必须包含 = 或 ≈ 或 × 或 ÷ 之一（公式形式标志）。\n\n"
+            f"【原 claim】\n{node.claim}\n\n"
+            "【输出】"
+        )
+        # T27: 第二次尝试换提示角度——显式强调"量 = 表达式"并给例子
+        retry_hint = (
+            "\n【重要·上次改写未包含公式标志】请把数值关系显式写成 `量 = 表达式`，"
+            "例如 带宽 = 2039 GB/s、成本 = 3.5 USD/hour。"
+            "输出必须含 = 或 ≈ 或 × 或 ÷ 之一。"
+        )
+        for attempt in range(1, max_attempts + 1):
+            p = base_p + (retry_hint if attempt >= 2 else "")
+            try:
+                out, _ = _cll(p, max_tokens=500, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                new_claim = str(d.get("claim") or "").strip()
+                if new_claim and T26_FORMULA_MARKER_RE.search(new_claim):
+                    if attempt > 1:
+                        print(f"  [T27-gate] rework {node.id} OK on attempt {attempt}",
+                              flush=True)
+                    return new_claim
+            except Exception as e:
+                print(f"  [T26-gate] rework {node.id} attempt {attempt} error: {e}",
+                      flush=True)
+        return None
+
+
+    def _maybe_formula_gate(self):
+        """T26/T27: 公式形式门禁（cfg.use_formula_gate 开时）。
+        对每个非根(level≥L2)非合成节点，claim 含数字但无公式形式标志
+        (= ≈ × ÷ \\frac，与 mech_formula_judge.has_formula 对齐) → 触发公式 rework
+        （LLM 改写 claim 为 量=表达式）。
+        T27 改动二（修 A 类·时序漏网 + 幂等）：
+        - 非根判据从 `n.parent_ids` 改为 level≥L2。实证 A 类漏网节点 N21/N24/N108
+          的 parent_ids=[]（质询 rework 改写后/检索失败路径不回填 parent），旧判据
+          结构性看不见它们；level≥L2 稳健排除 L1 根维度、覆盖 L2/L3/L4 定量节点。
+        - 幂等保护：已被门禁 rework 过的节点（rework_events 里 type=t26_formula_rework
+          且 new_claim 已含公式标志）不重复 rework；失败尝试也计入上限，防循环内每轮
+          重复 rework 同一节点烧 LLM 调用（每节点合计 ≤ T27_MAX_GATE_ATTEMPTS 次）。
+        调用点：分解主循环每轮 decompose+质询完成后各调一次 + 循环结束后合成前再调
+        一次（见 run()）——"分解后/合成前"语义不变，合成的 L5 锚点(source=synthesis)
+        本就排除，不扰动 L3b 锚点(7/7)。默认关：不改变既有臂行为。"""
+        if not getattr(self.cfg, "use_formula_gate", False):
+            return
+        # 幂等：统计每节点已被门禁 rework 的次数（成功/失败都计，防失败节点每轮重试）
+        gate_attempts: dict[str, int] = {}
+        for ev in self.rework_events:
+            if ev.get("type") == "t26_formula_rework":
+                nid = ev.get("node_id")
+                if nid:
+                    gate_attempts[nid] = gate_attempts.get(nid, 0) + 1
+        flagged = [n for n in self.nodes
+                   if n.source != "synthesis"
+                   and int(str(n.level).lstrip("L")) >= 2
+                   and gate_attempts.get(n.id, 0) < T27_MAX_GATE_ATTEMPTS
+                   and _t26_needs_formula_rework(n.claim, is_root=False,
+                                                formula=getattr(n, "formula", ""))]
+        if not flagged:
+            print("  [T27-gate] no formula rework needed", flush=True)
+            return
+        print(f"  [T27-gate] {len(flagged)} node(s) need formula rework: "
+              f"{[n.id for n in flagged][:20]}", flush=True)
+        from concurrent.futures import ThreadPoolExecutor
+        def _do_rework(node):
+            return node.id, self._t26_formula_rework(node)
+        by_id = {n.id: n for n in flagged}
+        with ThreadPoolExecutor(max_workers=min(len(flagged), 4)) as ex:
+            results = list(ex.map(_do_rework, flagged))
+        fixed = 0
+        for nid, new_claim in results:
+            node = by_id.get(nid)
+            if node is None:
+                continue
+            old = node.claim
+            if new_claim:
+                node.claim = new_claim
+                node.rework_count += 1
+                node.evidence = (f"[t26-formula-gate r{node.rework_count}] 公式形式改写: "
+                                 f"{old[:40]} → {new_claim[:40]}")
+                self.rework_events.append({
+                    "type": "t26_formula_rework",
+                    "node_id": nid,
+                    "old_claim": old[:80],
+                    "new_claim": new_claim[:80],
+                    "ok": True,
+                })
+                fixed += 1
+            else:
+                # 失败也落 event（幂等计数依据）：该节点已烧过 LLM，不再重试
+                self.rework_events.append({
+                    "type": "t26_formula_rework",
+                    "node_id": nid,
+                    "old_claim": old[:80],
+                    "new_claim": "",
+                    "ok": False,
+                })
+        print(f"  [T27-gate] {fixed}/{len(flagged)} node(s) reformatted to formula form",
+              flush=True)
+
+
+    def _maybe_end2end_synthesis(self):
+        """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。
+        把三主链最终点值落成新树节点（source=synthesis, parent 指对应主链根）。
+        失败不抛——合成是加分项，挂了也不影响已跑完的因子树。"""
+        if not getattr(self.cfg, "use_end2end_synthesis", False):
+            return
+        print("  [T22-synth] end2end synthesis enabled — synthesizing final point values...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = synthesize_end2end_nodes(self.question, nodes_dicts, self.qid)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            mm = diag.get("model_matches_canonical", {})
+            print(f"  [T22-synth] added {len(new_nodes)} synthesis nodes "
+                  f"{[nd['id'] for nd in new_nodes]} | model_matches_canonical={mm} "
+                  f"| chain_roots={diag.get('chain_roots')}", flush=True)
+            self.rework_events.append({"type": "t22_end2end_synthesis",
+                                       "n_added": len(new_nodes),
+                                       "model_matches_canonical": mm,
+                                       "chain_roots": diag.get("chain_roots")})
+        except Exception as e:
+            print(f"  [T22-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t22_end2end_synthesis_failed", "error": str(e)})
+
+
+    def _maybe_variable_closure_gate(self):
+        """T31: 变量闭环门禁（cfg.suggested_variable_closure_gate 开时）。
+        合成终态后检查 L2 闭包：对树内无定义的变量注入显式定义节点。
+        0 LLM、确定性、只增节点、不改既有节点 claim（判据层 import
+        mech_formula_judge，不复制逻辑）。在 T22/T24 合成之后跑，
+        覆盖合成节点消费的新变量。失败不抛——门禁是加分项，挂了不影响
+        已跑完的树（同 T22/T24 非致命口径）。"""
+        if not getattr(self.cfg, "suggested_variable_closure_gate", False):
+            return
+        print("  [T31-closure] variable closure gate enabled...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = variable_closure_gate(nodes_dicts)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            print(f"  [T31-closure] injected {len(new_nodes)} definition nodes "
+                  f"(defined={diag['n_defined']}, assumed={diag['n_assumed']}, "
+                  f"still_missing={diag['n_still_missing']})", flush=True)
+            self.rework_events.append({"type": "t31_variable_closure",
+                                       "n_added": len(new_nodes), **diag})
+        except Exception as e:
+            print(f"  [T31-closure] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t31_variable_closure_failed", "error": str(e)})
+
+
+    def _maybe_elasticity_synthesis(self):
+        """T24: 分解跑完后补因子弹性 + 配置排名合成（cfg.use_elasticity_synthesis 开时）。
+        在 T22 端到端合成之后跑（弹性/排名依赖同一 canonical 口径）。
+        让模型对关键因子算弹性 dln(c_pass)/dln(param) + 对 V100×8/3090×4 两配置
+        各算 c_pass 对比排名，落成新树节点（source=synthesis, L5）。
+        失败不抛——合成是加分项，挂了也不影响已跑完的因子树。"""
+        if not getattr(self.cfg, "use_elasticity_synthesis", False):
+            return
+        print("  [T24-synth] elasticity + config-ranking synthesis enabled...", flush=True)
+        try:
+            nodes_dicts = [{
+                "id": n.id, "claim": n.claim, "level": n.level,
+                "parent_ids": n.parent_ids,
+            } for n in self.nodes]
+            new_nodes, diag = synthesize_elasticity_rank_nodes(
+                self.question, nodes_dicts, self.qid)
+            for nd in new_nodes:
+                self._nid += 1
+                rec = NodeRecord(
+                    id=nd["id"], claim=nd["claim"], level=nd["level"],
+                    source=nd["source"], status=nd["status"],
+                    evidence=nd.get("evidence", ""),
+                    parent_ids=nd["parent_ids"], edge_type=nd.get("edge_type", "cartesian"),
+                )
+                self.nodes.append(rec)
+            mm = diag.get("model_matches_canonical", {})
+            print(f"  [T24-synth] added {len(new_nodes)} elasticity/rank nodes "
+                  f"{[nd['id'] for nd in new_nodes]} | model_matches_canonical={mm}", flush=True)
+            self.rework_events.append({"type": "t24_elasticity_synthesis",
+                                       "n_added": len(new_nodes),
+                                       "model_matches_canonical": mm})
+        except Exception as e:
+            print(f"  [T24-synth] FAILED (non-fatal, tree unchanged): {e}", flush=True)
+            self.rework_events.append({"type": "t24_elasticity_synthesis_failed", "error": str(e)})
+
+
