@@ -314,6 +314,7 @@ def run_probe(a, chat_fn):
     messages = [{"role": "user", "content": prompt}]
     transcript = []
     final = None
+    all_calls = []  # 累计检索记录（跨轮）：例外搜索门禁的廉价真值
     state = {"used": 0, "max": a.max_retrievals, "seq": 0, "exhausted": False}
     for rnd in range(1, a.max_rounds + 1):
         t_start = time.time()
@@ -339,13 +340,14 @@ def run_probe(a, chat_fn):
         clean = strip_queries(content)
         v = check_round(clean, rnd)
         fb = None if v["pass"] else build_feedback(v, rnd)
+        all_calls.extend(c for c in round_calls if c.get("executed"))
         # P6 反问层（12-11, usage-gap-sweep, D 假设：反问加强矛盾分析与补全）：
         # 陈述式反馈只推到局部自洽；反问攻击三个盲区——完备性（枚举未知洞）、
         # 矛盾（同轮多速度=假设未收敛）、证据消费（检索返回未提及的型号逼排除理由）。
         # 默认关（不动现有 run 口径）；不泄露 oracle（counter_questions.py 同口径）。
         if fb is not None and getattr(a, "counter_questions", False):
             from counter_questions import build_counter_questions
-            qs = build_counter_questions(v, round_calls, clean)
+            qs = build_counter_questions(v, round_calls, clean, all_rounds_calls=all_calls)
             if qs:
                 fb = fb + "\n" + "\n".join(qs)
         entry = {"round": rnd, "ts": time.strftime("%F %T"), "t_start": t_start,

@@ -19,17 +19,28 @@ Q3 证据消费反问（P6 knowing-doing gap 的直接攻击点）：
    问法：检索返回了 X/Y/Z 但你没选。对每个未选型号给一句排除理由
         （物理不可行/成本超界/性能不足），不允许"没注意到"。
    设计约束：只列型号名+要求给排除理由，不泄露 oracle 答案（与 build_feedback 同口径）。
-Q4 排除理由复查（D 12-11 追加："反问看看已经被排除的会不会有例外情况?"）：
-   Q3 只管"没提到的"，已给排除理由的不被复查——而排除理由本身可能是错的。
-   实证（ret-q4-cq round-2, 12-11）：V100 被"❌ 容量 32GB"排除——单卡确实不够，
-   但 V100×8=256GB 多卡池完全够用，模型只算了单卡没算多卡配置。
-   fire 条件（机械判定，不靠模型自觉）：答案里有排除行（❌/排除/淘汰 + 容量类词
-        容量/显存/装不下/放不下/内存不足），且该硬件没有任何多卡变体
-        （"N× 型号"，N≥2）出现在答案里 = 排除只基于单卡、多卡池未复算。
-   问法：你以容量为由排除了 X，但答案里没有 X 的多卡配置。多卡池化后容量
-        （N×单卡显存）是否仍不够？给一个数。若多卡可行，补进候选表重算。
-   设计约束：只点名"被排除+未复算多卡"的型号（模型自己文本里的），不引入
-   外部型号、不泄露 oracle。
+Q4 排除理由复查（legacy, 12-11 配对 run 证伪后降级）：
+   容量词触发的多卡复查。被 Q5 吸收——paircq 实证 V100 以"成本超界(并发=1)"
+   排除，容量词触发器不 fire，但同样是单点判断没搜例外。维度特化=枚举不是原理。
+   保留函数作回放工具，不进 build 列表。
+Q5 排除例外搜索门禁（general, D 12-11 讨论收敛，替代 Q4）：
+   统一形式：排除=带条件空间的否定判断，完备性判据=条件空间被主动搜索过
+   而非隐含一个点。维度无关（容量/成本/性能/兼容都适用）。
+   检测（机械）：排除标记（排除/淘汰/不可行/不可用/不推荐/弃用/放弃）+ HW 白名单
+        词边界；过滤成本分解行项（可忽略/未计入/残值）和 winner 本身。
+   已探索判据（三选一）：
+        ① 排除行内该型号 N≥2 多卡变体（算过多卡配置）
+        ② 排除行内多卡类词（多卡/池化/N 卡——显式考虑过多卡维度）
+           （只查排除行本身，不查邻行——邻行多卡词属于别的型号，
+           paircq r3 实证：V100 排除行上方 T4 行"多卡×2"误抑制）
+        ③ 排除行 ±3 行内显式例外记录（已查/已核验 + 无例外类词）
+   三者皆无 = 单点判断没搜例外 → fire。
+   问法（维度无关）：写参数假设 + 列翻转条件 + 逐条给数（检索或推算），
+        有例外补候选表重算；无例外写"已查无例外（检索记录 seq N 或不等式）"。
+   注：不用"检索记录查过该型号"当判据——查过单卡数据 ≠ 搜过多卡例外
+        （paircq r3 实证：V100 被查过单卡后仍以"并发=1"单点排除）。
+   廉价真值：fire 与否由 transcript + round md 机器判定；"已查无例外"要求
+        引用检索 seq 号，可回查 retrieval_calls，防"我查过了"是编的。
 
 不泄露 oracle（winner/点值不进反问），与 rework_probe.py:15 的设计声明一致。
 用法：
@@ -100,13 +111,10 @@ def q_evidence_consumption(retrieval_calls, answer_text):
 
 
 def q_exclusion_recheck(answer_text):
-    """Q4: 被容量排除但没复算多卡的型号（D 12-11：已排除的会不会有例外?）。
-
-    机械判定：排除行（❌/排除/淘汰 + 容量类词）命中的白名单硬件，若在全文里
-    没有任何 "N× 型号"（N≥2）变体 = 排除只基于单卡、多卡池未复算。
-    用 HW 白名单匹配（非自由 token 抽取），只点名模型自己文本里的型号，
-    不引入外部型号、不泄露 oracle。
-    """
+    """Q4 (legacy, 已被 q_exception_search 吸收, 12-11 配对 run 证伪维度特化路线):
+    容量词触发的多卡复查。保留作回放工具, 不再进 build 列表。
+    证伪证据: paircq 里 V100 以"成本超界(并发=1)"排除, 容量词触发器不 fire,
+    但同样是单点判断没搜例外——维度特化=枚举不是原理。"""
     from rework_probe_retrieval import HW  # 同目录，白名单单一来源
     cap_words = ("容量", "显存", "装不下", "放不下", "内存不足", "VRAM", "OOM")
     excluded = set()
@@ -140,11 +148,100 @@ def q_exclusion_recheck(answer_text):
             "不允许只写单卡容量就排除。")
 
 
-def build_counter_questions(v, retrieval_calls, answer_text):
+EXCL_MARKS = re.compile(r"排除|淘汰|不可行|不可用|不推荐|弃用|放弃")
+NEG_FILTER = re.compile(r"可忽略|未计入|不计|残值")  # 成本分解表行项，非硬件排除
+MULTI_WORDS = re.compile(r"多卡|池化|多张|集群|N\s*卡|[2-9]\s*卡|1\d\s*卡")
+
+
+def _excluded_hws(answer_text, winner=None):
+    """维度无关排除检测（general 版, 12-11）：排除标记 + HW 白名单词边界。
+    不再绑容量词——pair run 实证 V100 以"成本超界(并发=1)"排除同样漏例外。
+    过滤：成本分解行项（可忽略/未计入/残值）+ winner 本身（防 winner 误报）。
+    返回 {hw: 排除行文本}。"""
+    from rework_probe_retrieval import HW  # 同目录，白名单单一来源
+    wcore = winner.split()[-1] if winner else None
+    excluded = {}
+    for ln in answer_text.splitlines():
+        if not EXCL_MARKS.search(ln) or NEG_FILTER.search(ln):
+            continue
+        for hw in HW:
+            if wcore and hw.split()[-1].lower() == wcore.lower():
+                continue
+            if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", ln, re.I):
+                excluded.setdefault(hw, ln)
+    return excluded
+
+
+def _multi_card_variants(answer_text, hw):
+    """全文里该型号的 N≥2 多卡变体（"3090 ×2" / "2×3090" 两种写法）。"""
+    core = hw.split()[-1]
+    pat = re.compile(
+        rf"(?:{re.escape(core)}\s*[×xX卡]\s*([2-9]|1\d))"
+        rf"|(?:([2-9]|1\d)\s*[×xX卡]\s*{re.escape(core)})", re.I)
+    return bool(pat.search(answer_text))
+
+
+def _exception_explored(answer_text, excl_line, hw):
+    """排除行（同行）内有多卡证据或显式例外记录。
+    多卡证据两种（只查排除行本身，不查邻行——邻行多卡词属于别的型号，
+    paircq r3 实证：V100 排除行上方 T4 行"多卡×2"误抑制了 V100）：
+      ① 该型号 N≥2 多卡变体（"V100×8"）
+      ② 多卡类词（多卡/池化/N 卡——该行显式考虑过多卡维度）
+    显式例外记录（±3 行窗口）：已查/已核验 + 无例外类词。"""
+    if _multi_card_variants(excl_line, hw) or MULTI_WORDS.search(excl_line):
+        return True
+    lines = answer_text.splitlines()
+    for i, ln in enumerate(lines):
+        if ln != excl_line:
+            continue
+        window = "\n".join(lines[max(0, i - 3):i + 4])
+        if re.search(r"(已查|已核验|已排查|已检索|已搜索)[^\n]{0,40}"
+                     r"(无例外|未发现|无可行|不可翻转|均不可行)", window):
+            return True
+    return False
+
+
+def q_exception_search(answer_text, retrieval_calls=None,
+                       all_rounds_calls=None, winner=None):
+    """Q5 (general, D 12-11 讨论收敛): 排除例外搜索门禁。
+
+    统一形式：排除=带条件空间的否定判断，完备性判据=条件空间被主动搜索过
+    而非隐含一个点。维度无关（容量/成本/性能/兼容都适用）。
+    每个被排除型号，已探索判据（排除行 ±3 行窗口内）：
+      ① 该型号 N≥2 多卡变体（算过多卡配置）
+      ② 多卡类词（多卡/池化/N 卡——显式考虑过多卡维度）
+      ③ 显式例外记录（已查/已核验 + 无例外类词）
+    三者皆无 = 单点判断没搜例外 → fire。
+    注：不用"检索记录里查过该型号"当判据——查过单卡数据 ≠ 搜过多卡例外
+    （paircq r3 实证：V100 被查过单卡后仍以"并发=1"单点排除）。
+    问法（维度无关）：写参数假设 + 列翻转条件 + 逐条给数（检索或推算），
+    有例外补候选表重算；无例外写"已查无例外（记录 seq N 或不等式）"。
+    不泄露 oracle：只点名模型自己文本里的型号。
+    """
+    excluded = _excluded_hws(answer_text, winner=winner)
+    if not excluded:
+        return None
+    unexplored = [hw for hw in sorted(excluded)
+                  if not _exception_explored(answer_text, excluded[hw], hw)]
+    if not unexplored:
+        return None
+    shown = unexplored[:6]
+    return (f"例外搜索自检：你排除了 {shown}，但排除理由附近没有多卡配置计算、"
+            "没有显式的'已查无例外'记录——排除判断目前只基于一个点"
+            "（单卡/单并发/单定价档），条件空间没有被搜索过。对每个型号："
+            "(1) 写出排除判断依赖的参数假设（卡数/并发/定价档/量化/带宽口径）；"
+            "(2) 列出哪些条件下结论会翻转（如多卡池化、不同定价档、不同并发）；"
+            "(3) 对每个翻转条件给一个数——用检索（<<QUERY model=\"X\">>）或推算"
+            "验证是否真的翻转。有例外就补进候选表重算 ¢/task；确实无例外就写"
+            "'已查无例外（检索记录 seq N 或完整不等式）'，不允许只写'不可行'。")
+
+
+def build_counter_questions(v, retrieval_calls, answer_text, all_rounds_calls=None):
     qs = []
     for q in (q_completeness(v), q_contradiction(v),
               q_evidence_consumption(retrieval_calls, answer_text),
-              q_exclusion_recheck(answer_text)):
+              q_exception_search(answer_text, retrieval_calls,
+                                 all_rounds_calls, winner=v.get("winner"))):
         if q:
             qs.append(q)
     return qs
