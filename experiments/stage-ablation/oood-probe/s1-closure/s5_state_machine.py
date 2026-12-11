@@ -1,3 +1,5 @@
+# FROZEN SNAPSHOT (2026-11-30): 收口臂冻结核, 仅供 archive/q2 + run_t0_closure 使用。
+# 活跃核 = s1/s5_state_machine.py (单一来源)。本文件不得接收新功能改动。
 # -*- coding: utf-8 -*-
 """T53 目标函数驱动的 decomp 状态机（成璐 2026-11-09 中期目标）。
 
