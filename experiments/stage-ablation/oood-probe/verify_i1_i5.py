@@ -64,6 +64,15 @@ def main():
     results["I5 正常退出"] = os.path.exists(out_fp) and not i5_sigkill, \
         f"输出={'有' if os.path.exists(out_fp) else '无'} SIGKILL={i5_sigkill} traceback={i5_tb}(非致命可忽略)"
 
+    # 各工具调用计数 (S3 跨运行一致性用)
+    tools = {
+        "search": len(re.findall(r"\[RECON\]|\[ADAPTIVE-SEARCH\]|\[EGO-DIRECT\]", logtext)),
+        "verify": len(re.findall(r"\[SM\] parent.*NOT verified|\[SM\] parent.*verified|\[SM\] verify", logtext)),
+        "rework": len(re.findall(r"rework", logtext)),
+        "code": len(re.findall(r"\[SM\] CODE", logtext)),
+        "llm_calls": len(re.findall(r"\[LLM\] call start", logtext)),
+    }
+
     # 汇总
     print(f"== I1-I5 验证 rep={rep} ==")
     allok = True
@@ -71,6 +80,17 @@ def main():
         allok &= ok
         print(f"  [{'PASS' if ok else 'FAIL'}] {k} — {d}")
     print(f"== {'全过' if allok else '有失败'} ==")
+
+    # JSON 落盘 (s1_s3_aggregate.py 消费)
+    json_fp = os.path.join(AB, f"i1i5-r{rep}.json")
+    with open(json_fp, "w") as f:
+        json.dump({
+            "rep": rep,
+            "all_pass": allok,
+            "checks": {k: {"pass": ok, "detail": d} for k, (ok, d) in results.items()},
+            "tools": tools,
+        }, f, ensure_ascii=False, indent=2)
+    print(f"  [JSON] {json_fp}")
     return 0 if allok else 1
 
 
