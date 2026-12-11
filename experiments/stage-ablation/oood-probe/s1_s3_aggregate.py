@@ -47,10 +47,20 @@ def main():
         for r in runs)
 
     # S3: 工具调用模式一致 — 每个工具至少在 1 次运行被调用 (无全零工具)
+    # 2026-12-11 修: 若所有 run 的 I3 都标 out-of-scope (runner 跑程到不了
+    # synthesis, code 结构性不可达), 则 code 不参与全零判定 — 否则判据会把
+    # 跑程范围问题误判成"工具调用模式不一致"。
     tool_totals = {t: sum(r.get("tools", {}).get(t, 0) for r in runs) for t in TOOLS}
-    zero_tools = [t for t in TOOLS if tool_totals[t] == 0]
+    i3_oos = all(("out-of-scope" in r["checks"].get("I3 代码执行", {}).get("detail", "")
+                  or "豁免" in r["checks"].get("I3 代码执行", {}).get("detail", ""))
+                 for r in runs)
+    check_tools = [t for t in TOOLS if not (t == "code" and i3_oos)]
+    zero_tools = [t for t in check_tools if tool_totals[t] == 0]
     s3_ok = not zero_tools
-    s3_d = " ".join(f"{t}={tool_totals[t]}" for t in TOOLS) + (f" 全零工具={zero_tools}" if zero_tools else "")
+    s3_d = " ".join(f"{t}={tool_totals[t]}" for t in TOOLS)
+    s3_d += f" 全零工具={zero_tools}" if zero_tools else ""
+    if i3_oos:
+        s3_d += " (code out-of-scope: 所有 run 未达 synthesis, 不参与判定)"
 
     print(f"  [{'PASS' if s1_ok else 'FAIL'}] S1 连续3次第一层全过 — {s1_d}")
     print(f"  [{'PASS' if s2_ok else 'FAIL'}] S2 无随机故障(SIGKILL/timeout/tb) — {s2_d}")

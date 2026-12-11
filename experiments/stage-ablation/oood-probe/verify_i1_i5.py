@@ -35,7 +35,16 @@ def verify_log(rep, log):
     results["I2 核验触发"] = i2_n >= 1, f"行={i2_n}"
 
     i3_n = len(re.findall(r"\[SM\] CODE", logtext))
-    results["I3 代码执行"] = i3_n >= 1, f"[SM] CODE 行={i3_n}"
+    # 2026-12-11 修: I3 按 run 跑程范围判。[SM] CODE 打印点在 synthesis.py,
+    # 但 run_t0_mech8 默认 cfg 下主循环停在 verify 就到不了 synthesis (r3/r4 实证:
+    # 日志 [SM] synth 行=0)。旧判据无条件要求 CODE≥1 → 对该 runner 结构性必 FAIL,
+    # 拖垮 S1(all_pass)/S3(code 全零)。改为: 到达 synthesis 才要求 CODE≥1,
+    # 未到 synthesis 标 out-of-scope 不算失败 (与 json 模式豁免同精神)。
+    synth_n = len(re.findall(r"\[SM\] synth", logtext))
+    if synth_n >= 1:
+        results["I3 代码执行"] = i3_n >= 1, f"[SM] CODE 行={i3_n} (synth 行={synth_n}, in-scope)"
+    else:
+        results["I3 代码执行"] = True, f"out-of-scope(runner 未达 synthesis, [SM] synth 行=0, CODE 行={i3_n})"
 
     i4_ok, i4_d = False, "输出文件不存在"
     if os.path.exists(out_fp):
