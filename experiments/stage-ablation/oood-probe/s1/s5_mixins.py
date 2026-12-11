@@ -180,6 +180,11 @@ class DecomposeMixin:
             parents_block=parents_block + edge_block,
             start=len(self.nodes) + 1,
         )
+        # 2026-12-11: general 思考动作分阶段注入——分解阶段喂"质疑"。
+        # 开关默认关（cfg.use_general_stages=False）= 行为字节级一致。
+        if self.cfg.use_general_stages:
+            from general_stages import DECOMP_FRAGMENT
+            prompt += DECOMP_FRAGMENT
         # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
         # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
         recon_block = self._recon_candidates()

@@ -799,6 +799,11 @@ def verify_node(node, srcs):
         node_id=node["id"], claim=node["claim"],
         source=node.get("source", "search"),
         sources_block=sources_block(srcs)) + _perturb()
+    # 2026-12-11: general 思考动作分阶段注入——核验阶段喂"清洗"。
+    # 模块级开关（由 DecompStateMachine.__init__ 线程 cfg.use_general_stages），默认关 = 字节级一致。
+    from general_stages import VERIFY_FRAGMENT, is_enabled as _gs_on
+    if _gs_on():
+        prompt += VERIFY_FRAGMENT
     # verify 是短结构化任务（JSON 输出），不需要内部推理——thinking 会把
     # budget 烧在 reasoning_content 上导致 content 为空。关掉后单请求 ~3s vs 20s+。
     out, _ = call_llm(prompt, max_tokens=1200, temperature=0, top_p=1.0, enable_thinking=False)

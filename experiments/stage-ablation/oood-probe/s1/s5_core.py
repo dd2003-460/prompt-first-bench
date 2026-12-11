@@ -161,6 +161,10 @@ class ObjectiveConfig:
     # 数值中间量全部来自 canonical 参数表（calc.py 同源），模型只做"代入+算术"；
     # 解析失败/算术越界时用 canonical 真值兜底（同 T22 pick() 模式，保证节点不落到垃圾值）。
     use_elasticity_synthesis: bool = False
+    # ── general 思考动作分阶段注入（2026-12-11 D 指令），默认关 = 行为字节级一致 ──
+    # 质疑(分解) / 清洗(核验) / 反思(综合) 三段片段，分阶段喂进主线三阶段，
+    # 不塞 rework 单轮（单轮无意义）。片段在 general_stages.py，追加式注入。
+    use_general_stages: bool = False
     # ── T26 (2026-12-04): 公式形式门禁开关，默认关 = 行为字节级一致（任务 t0-task-table T26）──
     # 根因（Lead 诊断，已核）：规则9 只要求"数值/公式/可计算表达式"三选一，模型选"数值+散文"
     # 即合规 → T24 臂 L1 含公式率仅 69.8%。27b 对软性 prompt 指令遵循差（T2c 实证：软性自查

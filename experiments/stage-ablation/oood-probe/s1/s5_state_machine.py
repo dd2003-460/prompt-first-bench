@@ -91,6 +91,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
         self._no_ness_streak = 0
         self.network_degraded = False  # E8: 出口探针结果，run() 开头设置
         self._recon_cache: Optional[str] = None  # 2026-12-11: 候选族侦察检索结果（全程一次，喂分解 prompt）
+        # 2026-12-11: general 思考动作分阶段注入开关线程到模块级（供 verify_node/synthesize_answer 独立函数读）
+        from general_stages import set_enabled as _gs_set
+        _gs_set(getattr(self.cfg, "use_general_stages", False))
 
     def _safe_prompt(self, template: str, **kwargs) -> str:
         """填充 prompt 后做 leak check。

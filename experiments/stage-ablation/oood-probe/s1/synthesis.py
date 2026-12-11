@@ -108,6 +108,11 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
                f"纯定性判断豁免本条。"
                f"如果各层之间存在矛盾（如同一参数在不同节点的取值），取多数一致的值并注明分歧。\n\n【问题】\n{question}\n\n"
                + "\n\n".join(parts))
+    # 2026-12-11: general 思考动作分阶段注入——综合收口阶段喂"反思"（最终答案前自问）。
+    # 模块级开关（由 DecompStateMachine.__init__ 线程 cfg.use_general_stages），默认关 = 字节级一致。
+    from general_stages import SYNTH_FRAGMENT, is_enabled as _gs_on
+    if _gs_on():
+        merge_p = merge_p + SYNTH_FRAGMENT
     # 2026-12-11: CODE 工具（D 指令"去掉没工具的探针，只保留接入 harness 的工具"——
     # 探针侧 CODE 工具移植进主线 merge 步。主线此前有多源检索但无代码执行，
     # 数值全靠心算，q5e 9.2x 量级错的根因之一）。机制：merge prompt 加 CODE 指令
