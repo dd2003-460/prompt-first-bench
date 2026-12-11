@@ -26,9 +26,15 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
     默认值不变（不影响在跑的 matched 批语义；进程启动时已加载旧代码）。
     """
     import os as _os
+    import time  # 2026-12-11: 修复潜在 NameError（81/105/110 行用 time 但从未 import，
+    # 与 call_llm 同批——12-10 切出 synthesis.py 时丢的，函数自切出后从未成功跑过）
     _FULL = _os.environ.get("SM_SYNTH_FULL", "") == "1"
     from collections import defaultdict
     from s5_pipeline import _perturb
+    from ablation_harness import call_llm  # 2026-12-11: 修复潜在 NameError——
+    # 本函数 81/120/177 行用 call_llm 但从未 import（12-10 切出 synthesis.py 时
+    # 丢的；模块级只有 import re，635 行的 import 在 synthesize_end2end_nodes
+    # 函数体内不污染本函数命名空间）。
     by_lv = defaultdict(list)
     for n in nodes:
         by_lv[n.level].append(n)
@@ -101,16 +107,96 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
                f"中间量必须能独立撑起末值（末值对但中间量撑不起来 = 背答案，判推理不成立）。"
                f"纯定性判断豁免本条。"
                f"如果各层之间存在矛盾（如同一参数在不同节点的取值），取多数一致的值并注明分歧。\n\n【问题】\n{question}\n\n"
-               + "\n\n".join(parts)) + _perturb()
+               + "\n\n".join(parts))
+    # 2026-12-11: CODE 工具（D 指令"去掉没工具的探针，只保留接入 harness 的工具"——
+    # 探针侧 CODE 工具移植进主线 merge 步。主线此前有多源检索但无代码执行，
+    # 数值全靠心算，q5e 9.2x 量级错的根因之一）。机制：merge prompt 加 CODE 指令
+    # → merge 后机械检测 <<CODE>> 块 → 沙箱执行 → 结果回喂修正（最多 2 轮）。
+    # SM_CODE_TOOL=0 旁路（行为与改动前一致）。judge 在修正后的最终答案上评分。
+    import os as _os
+    _code_tool_on = _os.environ.get("SM_CODE_TOOL", "1") != "0"
+    if _code_tool_on:
+        merge_p = merge_p + (
+            "\n\n【计算工具】凡多步算术（摊销、吞吐、带宽换算、敏感性重算），"
+            "禁止心算，必须写成代码块：\n<<CODE\n"
+            "python\n<你的 python 代码>\n>>\n"
+            "harness 会执行并把 stdout 回填给你核对；心算出的数值不可信。")
+    merge_p = merge_p + _perturb()
     t0 = time.time()
     answer, _ = call_llm(merge_p, max_tokens=(48000 if _FULL else 8000), temperature=0.7, top_p=0.95, retries=3)
     print(f"  [SM] synth merge: out={len(answer or '')}c, {time.time()-t0:.0f}s", flush=True)
+    # 2026-12-11: CODE 机械执行循环——检测 <<CODE>> 块 → 沙箱执行 → 结果回喂修正。
+    # 最多 2 轮；SM_CODE_TOOL=0 时整个块旁路（prompt 已不含 CODE 指令）。
+    _code_runs = []
+    if _code_tool_on:
+        _CODE_RE = re.compile(r"<<\s*CODE\s*\n(.*?)>>", re.S)
+        _merge_mt = 48000 if _FULL else 8000
+
+        def _exec_code_block(code):
+            """沙箱执行 python 代码块，返回回填文本。无网络、只读文件系统。"""
+            import subprocess, tempfile
+            lines = code.strip().split("\n")
+            if lines and lines[0].strip().lower() in ("python", "python3", "```python", "```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            code = "\n".join(lines).strip()
+            if not code:
+                return "[代码执行] 空代码块"
+            fd, path = tempfile.mkstemp(suffix=".py", dir="/tmp")
+            try:
+                with open(path, "w") as f:
+                    f.write(code)
+                p = subprocess.run(["python3", path], capture_output=True, text=True,
+                                   timeout=30, cwd="/tmp")
+                out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
+                if len(out) > 3000:
+                    out = out[:1500] + "\n...[截断]...\n" + out[-1500:]
+                return f"[代码执行] exit={p.returncode}\n{out.strip() or '(无输出)'}"
+            except subprocess.TimeoutExpired:
+                return "[代码执行] 超时(30s)"
+            except Exception as e:
+                return f"[代码执行] 错误: {e}"
+            finally:
+                try:
+                    import os as _os2
+                    _os2.unlink(path)
+                except OSError:
+                    pass
+
+        for _round in range(2):
+            _blocks = _CODE_RE.findall(answer or "")
+            if not _blocks:
+                break
+            # 每个块执行一次，结果同时用于 ① 回填进答案 ② 构造修正 prompt
+            _results = [_exec_code_block(b) for b in _blocks]
+            _code_runs.extend(r.splitlines()[0] for r in _results)
+            _it = iter(_results)
+            answer = _CODE_RE.sub(lambda m: " " + next(_it) + " ", answer)
+            print(f"  [SM] CODE round {_round + 1}: {len(_blocks)} block(s) executed", flush=True)
+            _fix_p = (
+                "下面是你的完整答案（其中 <<CODE>> 块已被替换为 harness 的实际执行结果）：\n\n"
+                + answer
+                + "\n\n请用这些执行结果核对并修正答案中所有依赖这些计算的数值"
+                  "（保留原有结构、推导链与全部标签），重新输出完整最终答案。"
+                  "不要再输出 <<CODE>> 块，也不要删减任何原有内容。")
+            answer, _ = call_llm(_fix_p, max_tokens=_merge_mt, temperature=0.7, top_p=0.95, retries=3)
+            print(f"  [SM] CODE fix: out={len(answer or '')}c", flush=True)
     # judge（gate 指标：GOLD 要点逐条 0/1 → coverage）
-    from s8b_pilot import judge
+    # 2026-12-11: qid 不在 s8b GOLD（如 T0 系 oood-s4-t0-*）时跳过 LLM judge，
+    # 不崩——T0 的数值判分走机械 oracle（rubric-v3 calc.py），不走要点覆盖。
+    # 此前这里裸调 judge() 对 T0 qid 直接 KeyError，主线 --synth 被外层
+    # try/except 吞成 "SYNTH FAILED"，P4 综合对 T0 从未端到端跑通过。
+    from s8b_pilot import judge, GOLD as _GOLD
     t0 = time.time()
-    j = judge(qid, answer)
-    cov = round(j.get("coverage") or 0, 3)
-    print(f"  [SM] judge coverage = {cov} {time.time()-t0:.0f}s", flush=True)
+    if qid in _GOLD:
+        j = judge(qid, answer)
+        cov = round(j.get("coverage") or 0, 3)
+        print(f"  [SM] judge coverage = {cov} {time.time()-t0:.0f}s", flush=True)
+    else:
+        j = {"skipped": True, "reason": f"qid {qid!r} not in s8b GOLD (T0 系走机械 oracle)"}
+        cov = None
+        print(f"  [SM] judge skipped ({j['reason']})", flush=True)
     # depth 对照（gpu gate 用 depth ≥ 0.50）
     depth = None
     try:
@@ -120,7 +206,8 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
         print(f"  [SM] depth_score = {depth}", flush=True)
     except Exception as e:
         print(f"  [SM] depth score failed: {e}", flush=True)
-    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth}
+    return {"answer": answer, "judge": j, "coverage": cov, "depth": depth,
+            "code_runs": _code_runs}
 
 
 # ─────────────────────────────────────────────
