@@ -802,45 +802,75 @@ class DecompStateMachine:
         for n in self.nodes:
             print(f"    [{n.id}] {n.claim[:80]}", flush=True)
 
+    def _kb_candidate_lines(self) -> list[str]:
+        """2026-12-11: 本地硬件 KB 候选族清单（确定性弹药，含 V100/3090）。
+        arxiv 关键词通道对硬件枚举 query 是垃圾（实测捞回 CERN 云室论文），
+        而本地 KB 有 61 张卡完整规格——侦察块以此为主，web 检索为补充。"""
+        from pathlib import Path
+        kb = Path(__file__).resolve().parents[5] / "knowledgebase" / "hardware"
+        lines = []
+        for fn in ("datacenter-cards.json", "consumer-cards.json"):
+            fp = kb / fn
+            if not fp.exists():
+                continue
+            try:
+                d = json.loads(fp.read_text())
+                cards = d if isinstance(d, list) else d.get("cards", d.get("data", []))
+                for c in cards:
+                    if not isinstance(c, dict) or not c.get("name"):
+                        continue
+                    spec = " | ".join(str(c[k]) for k in
+                                      ("vendor", "arch", "mem_size", "mem_bw", "tdp")
+                                      if c.get(k))
+                    lines.append(f"{c['name']} ({spec})" if spec else c["name"])
+            except Exception:
+                continue
+        return lines
+
     def _recon_candidates(self) -> str:
-        """2026-12-11: 候选族侦察检索（D 指令"完整 harness 可以检索"——分解前先真检索枚举候选族）。
-        模型出 2-3 个探索 query → research_hook 真实检索 → 来源标题喂回分解 prompt。
-        全程只跑一次（_recon_cache）；失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。"""
+        """2026-12-11: 候选族侦察（D 指令"完整 harness 可以检索"——分解前先枚举候选族）。
+        ① 本地 KB 候选清单（确定性，主弹药）② 模型出探索 query → research_hook 真检索（补充，查价格/市场）。
+        全程只跑一次（_recon_cache）；全部失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。"""
         if self._recon_cache is not None:
             return self._recon_cache
-        block = ""
+        parts = []
+        if self.qid == "gpu":
+            kb_lines = self._kb_candidate_lines()
+            if kb_lines:
+                parts.append("【候选族清单（本地知识库，已核验规格）】本题域候选硬件的下限集合："
+                              "分解时必须逐一判断是否纳入比较集合，不得因『不熟』而遗漏；"
+                              "纳入的候选标 source=search 去查二手价/市场价等时效参数。\n"
+                              + "\n".join(kb_lines))
+                print(f"  [RECON] KB 候选 {len(kb_lines)} 张卡", flush=True)
         try:
-            if self.network_degraded:
-                raise RuntimeError("network_degraded")
-            out, _ = call_llm(prompts.P1H_RECON.format(question=self.question),
-                              max_tokens=500, temperature=0.3, top_p=0.95, retries=2)
-            qs = json.loads(out[out.index("{"):out.rindex("}") + 1]).get("queries", [])
-            qs = [str(q).strip() for q in qs if str(q).strip()][:3]
-            if not qs:
-                self._recon_cache = ""
-                return ""
-            from s5_pipeline import research_hook
-            lines = []
-            for q in qs:
-                try:
-                    srcs = research_hook("s5-recon", q, max_results=5,
-                                         enable_local=(self.qid == "gpu"))
-                except Exception:
-                    srcs = []
-                for s in (srcs or [])[:5]:
-                    t = (s.get("title") or "").strip()
-                    u = s.get("url") or ""
-                    if t:
-                        lines.append(f"- {t} ({u[:60]})")
-            if lines:
-                block = ("\n\n【候选侦察（真实检索结果，分解前必读）】以下来源标题来自对本题域的"
-                         "探索性检索。若本题是选型/比较/排序类：这些来源里出现的候选实例（型号/厂商/"
-                         "代际/档位）构成候选族的下限——分解时必须逐一判断是否纳入比较集合，"
-                         "不得因『不熟』而遗漏；纳入的候选标 source=search 去查参数。\n"
-                         + "\n".join(lines[:20]) + "\n")
-                print(f"  [RECON] {len(qs)} queries → {len(lines)} 来源标题", flush=True)
+            if not self.network_degraded:
+                out, _ = call_llm(prompts.P1H_RECON.format(question=self.question),
+                                  max_tokens=500, temperature=0.3, top_p=0.95, retries=2)
+                qs = json.loads(out[out.index("{"):out.rindex("}") + 1]).get("queries", [])
+                qs = [str(q).strip() for q in qs if str(q).strip()][:3]
+                if qs:
+                    from s5_pipeline import research_hook
+                    lines = []
+                    for q in qs:
+                        try:
+                            srcs = research_hook("s5-recon", q, max_results=5,
+                                                 enable_local=(self.qid == "gpu"))
+                        except Exception:
+                            srcs = []
+                        for s in (srcs or [])[:5]:
+                            t = (s.get("title") or "").strip()
+                            u = s.get("url") or ""
+                            if t:
+                                lines.append(f"- {t} ({u[:60]})")
+                    if lines:
+                        parts.append("【补充检索（web，查价格/市场动态）】\n" + "\n".join(lines[:15]))
+                        print(f"  [RECON] {len(qs)} queries → {len(lines)} 来源", flush=True)
         except Exception as e:
-            print(f"  [RECON] 跳过: {e}", flush=True)
+            print(f"  [RECON] web 补充跳过: {e}", flush=True)
+        block = ("\n\n【候选侦察（分解前必读）】以下来源构成本题候选族的下限——"
+                 "选型/比较题分解时，清单里出现的候选实例必须逐一判断是否纳入比较集合，"
+                 "不得因『不熟』而遗漏；纳入的候选标 source=search 去查参数。\n\n"
+                 + "\n\n".join(parts) + "\n") if parts else ""
         self._recon_cache = block
         return block
 
