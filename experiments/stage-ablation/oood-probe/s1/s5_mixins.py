@@ -173,10 +173,24 @@ class DecomposeMixin:
                 "（看 evidence 的来源质量），在子节点 claim 里显式修正错误的一方，"
                 "并在 evidence 栏注明「修正自矛盾检测」。不要回避矛盾、两边都保留。\n")
 
+        # 2026-12-11: 跨阶段回退注入——verify 阶段模型判定"根因在上游分解"的信号
+        # （return_to="decompose"），喂回本轮分解 prompt 做定向重拆。与 contradiction_block
+        # 回流同构：decompose 层收到验证层信号。开关关时 _pending_returns 恒空，无行为变化。
+        return_block = ""
+        if getattr(self, "_pending_returns", None):
+            recent = self._pending_returns[-10:]
+            lines = "\n".join(
+                f"- {r['node_id']}: {r['reason'][:100]}" for r in recent)
+            return_block = (
+                "\n【上游分解回退信号（来自上一轮核验）】\n" + lines +
+                "\n核验阶段判定上述节点的失败根因在分解层（父节点拆错方向/漏维度/前提不立）。"
+                "本轮展开相关父节点时，先按回退原因调整分解方向，不要原样重拆；"
+                "若判断回退原因不成立，在子节点 evidence 栏注明「回退信号已驳回」。\n")
+
 
         prompt = self._safe_prompt(P1H_INDEX,
             question=self.question,
-            confirmed_block=confirmed_block + (contradiction_block or ""),
+            confirmed_block=confirmed_block + (contradiction_block or "") + (return_block or ""),
             parents_block=parents_block + edge_block,
             start=len(self.nodes) + 1,
         )

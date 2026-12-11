@@ -94,6 +94,14 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
         # 2026-12-11: general 思考动作分阶段注入开关线程到模块级（供 verify_node/synthesize_answer 独立函数读）
         from general_stages import set_enabled as _gs_set
         _gs_set(getattr(self.cfg, "use_general_stages", False))
+        # 2026-12-11: 跨阶段回退信号累积（verify 阶段模型可选 return_to="decompose"，
+        # 主循环每轮 drain 模块级缓冲到这里，_decompose_layer 下一轮喂回分解 prompt）。
+        self._pending_returns: list[dict] = []
+        # 防御：模块级缓冲跨实例共享，开关关时清掉残留，防上个开着的实例留下的
+        # return 信号被无关实例意外消费（开关是实例级，缓冲是模块级）。
+        if not getattr(self.cfg, "use_general_stages", False):
+            from general_stages import drain_returns as _dr_clear
+            _dr_clear()
 
     def _safe_prompt(self, template: str, **kwargs) -> str:
         """填充 prompt 后做 leak check。
@@ -555,6 +563,12 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
                     print(f"  [SM] LEAK in decompose r{rnd}: {e} — ABORT (AC2 zero-tolerance)", flush=True)
                     raise
 
+            # ── 2026-12-11: 跨阶段回退信号 consume-once ──
+            # 本轮 decompose 已把 _pending_returns 喂进各 batch 的 prompt，消费完即清，
+            # 防同一信号在后续轮次重复注入变陈旧指令（与 contradiction 每轮重算同精神）。
+            if getattr(self, "_pending_returns", None):
+                self._pending_returns = []
+
             # ── Q2: 正交性判据（2026-11-18）──
             # 同一父节点下的子节点两两 n-gram 重叠 > 0.5 的对，调 LLM 判"B 能否从 A 推出"。
             # 能推出 → 丢弃 B（redundant）。防 Goodhart：拆出来的如果是同义变体，S_α 不涨。
@@ -775,6 +789,18 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
             if unverified and self._should_rework(deduped):
                 self.state = State.REWORK
                 self._rework(unverified)
+
+            # ── 2026-12-11: 跨阶段回退信号 drain（verify 阶段模型可选 return_to="decompose"）──
+            # 机械层：把本轮 verify 记下的回退信号累积到 _pending_returns，
+            # 下一轮 _decompose_layer 构建 return_block 喂回分解 prompt（定向重拆）。
+            # 开关关时 verify 不解析 return_to，缓冲恒空，无行为变化。drain 也 gate 在
+            # 开关后，防模块级缓冲跨实例残留被关着的实例消费。
+            from general_stages import drain_returns as _dr, is_enabled as _gs_on2
+            if _gs_on2():
+                _new_rets = _dr()
+                if _new_rets:
+                    self._pending_returns.extend(_new_rets)
+                    print(f"  [SM] r{rnd}: {len(_new_rets)} 跨阶段回退信号 (累计 {len(self._pending_returns)})", flush=True)
 
             # ── T27 改动二: 公式门禁每轮兜底（修 A 类·时序漏网）──
             # 放在本轮 decompose+质询 rework 之后、进入下一轮之前：质询 rework 会改写

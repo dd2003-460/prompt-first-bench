@@ -801,9 +801,9 @@ def verify_node(node, srcs):
         sources_block=sources_block(srcs)) + _perturb()
     # 2026-12-11: general 思考动作分阶段注入——核验阶段喂"清洗"。
     # 模块级开关（由 DecompStateMachine.__init__ 线程 cfg.use_general_stages），默认关 = 字节级一致。
-    from general_stages import VERIFY_FRAGMENT, is_enabled as _gs_on
+    from general_stages import VERIFY_FRAGMENT, RETURN_TO_FRAGMENT, is_enabled as _gs_on, record_return
     if _gs_on():
-        prompt += VERIFY_FRAGMENT
+        prompt += VERIFY_FRAGMENT + RETURN_TO_FRAGMENT
     # verify 是短结构化任务（JSON 输出），不需要内部推理——thinking 会把
     # budget 烧在 reasoning_content 上导致 content 为空。关掉后单请求 ~3s vs 20s+。
     out, _ = call_llm(prompt, max_tokens=1200, temperature=0, top_p=1.0, enable_thinking=False)
@@ -815,6 +815,16 @@ def verify_node(node, srcs):
     ch = d.get("challenge", "")
     if ch and ch != "无可信攻击点":
         ev = f"[质询]{ch} | {ev}"
+    # 2026-12-11: 跨阶段回退信号——模型可选 return_to="decompose"（根因在上游分解）。
+    # 机械检测：只认 stage=="decompose"，记模块级缓冲供状态机 drain 后喂回下一轮分解。
+    # 不改返回签名（7 个调用点全 4 元组解包，接口冻结）。
+    # 解析也 gate 在开关后：默认关时 fragment 未注入、模型不会输出 return_to，
+    # 但若模型因故自发输出，开关关时也不应被消费——保证默认关 = 零行为变化。
+    if _gs_on():
+        rt = d.get("return_to")
+        if rt == "decompose":
+            rr = str(d.get("return_reason", "")).strip()
+            record_return(node["id"], "decompose", rr)
     return status, ev, d.get("corrected_claim", ""), out
 
 
