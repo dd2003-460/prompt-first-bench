@@ -24,7 +24,7 @@ research_hook._WEBLLM_BROKEN["flag"] = True
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
 
 # 裸核: 题面 = T0 原文, 不拼任何 warning
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q, "bare arm must not contain audit warning"
 
 REPS = sys.argv[1:] or ["1", "2"]
@@ -45,6 +45,7 @@ for REP in REPS:
            "nodes": [{"id": n.id, "claim": n.claim, "level": n.level, "source": n.source,
                       "status": n.status, "edge_type": n.edge_type, "parent_ids": n.parent_ids}
                      for n in res.nodes],
+           "rework_events": res.rework_events,
            "rounds_log": res.rounds_log[-20:]}
     json.dump(out, open(out_fp, "w"), ensure_ascii=False, indent=1)
     print(f"[done] rep {REP}: {out['n_nodes']} nodes, {out['wall_sec']}s, state={out['final_state']} {time.strftime('%H:%M:%S')}", flush=True)
