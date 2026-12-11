@@ -326,6 +326,15 @@ def run_probe(a, chat_fn):
         clean = strip_queries(content)
         v = check_round(clean, rnd)
         fb = None if v["pass"] else build_feedback(v, rnd)
+        # P6 反问层（12-11, usage-gap-sweep, D 假设：反问加强矛盾分析与补全）：
+        # 陈述式反馈只推到局部自洽；反问攻击三个盲区——完备性（枚举未知洞）、
+        # 矛盾（同轮多速度=假设未收敛）、证据消费（检索返回未提及的型号逼排除理由）。
+        # 默认关（不动现有 run 口径）；不泄露 oracle（counter_questions.py 同口径）。
+        if fb is not None and getattr(a, "counter_questions", False):
+            from counter_questions import build_counter_questions
+            qs = build_counter_questions(v, round_calls, clean)
+            if qs:
+                fb = fb + "\n" + "\n".join(qs)
         entry = {"round": rnd, "ts": time.strftime("%F %T"), "t_start": t_start,
                  "wall_s": round(wall_sum, 1), "exchanges": exchanges,
                  "finish_reason": finish, "usage": usage_last,
@@ -452,6 +461,8 @@ def main():
     ap.add_argument("--max-exchanges", type=int, default=16, help="每轮最多 chat 往返（防 QUERY 死循环）")
     ap.add_argument("--mock", default=None, help="mock 回复 JSON 文件（字符串数组），dry-run 用")
     ap.add_argument("--selftest", action="store_true", help="内置 dry-run 自测后退出")
+    ap.add_argument("--counter-questions", action="store_true",
+                    help="P6 反问层(12-11): 反馈追加完备性/矛盾/证据消费反问。默认关。")
     a = ap.parse_args()
     if a.selftest:
         raise SystemExit(selftest())
