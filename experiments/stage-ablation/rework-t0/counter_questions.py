@@ -77,7 +77,11 @@ def q_contradiction(v):
 
 
 def q_evidence_consumption(retrieval_calls, answer_text):
-    """Q3: 检索返回但未提及的型号卡，逼模型给排除理由。"""
+    """Q3: 检索返回但未提及的型号卡，逼模型给排除理由。
+    输入必须是累计检索（harness 传 all_calls）——q5b 实证：只看当轮时
+    r1 检索返回的 V100 在 r2+ 永远不可见，沉默遗漏层漏检。
+    点名不截断——q5b r1 实证：16 个未提及时 [:6] 窗口把 V100 挤出，
+    模型没法对没被点名的型号给排除理由。"""
     if not retrieval_calls:
         return None
     models = set()
@@ -106,7 +110,7 @@ def q_evidence_consumption(retrieval_calls, answer_text):
     unmentioned = sorted(m for m in models if m.lower() not in low)
     if not unmentioned:
         return None
-    shown = unmentioned[:6]
+    shown = sorted(unmentioned)  # 不截断：q5b r1 实证 16 个未提及时 [:6] 挤出 V100
     return (f"证据消费自检：你检索返回过的型号里有 {len(unmentioned)} 个最终答案完全没有提到：{shown}。"
             "对每个未选型号给一句排除理由（物理不可行/成本超界/性能不足，各带一个数），"
             "不允许'没注意到'或'不合适'这种无数字的回答。")
@@ -266,8 +270,11 @@ def q_exception_search(answer_text, retrieval_calls=None,
 
 def build_counter_questions(v, retrieval_calls, answer_text, all_rounds_calls=None):
     qs = []
+    # Q3 用累计检索（all_rounds_calls）：q5b 实证只看当轮时 r1 返回的 V100
+    # 在 r2+ 不可见，沉默遗漏层漏检；Q5 两参都用（当轮+累计）
+    q3_source = all_rounds_calls if all_rounds_calls else retrieval_calls
     for q in (q_completeness(v), q_contradiction(v),
-              q_evidence_consumption(retrieval_calls, answer_text),
+              q_evidence_consumption(q3_source, answer_text),
               q_exception_search(answer_text, retrieval_calls,
                                  all_rounds_calls, winner=v.get("winner"))):
         if q:
