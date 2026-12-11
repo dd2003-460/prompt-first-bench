@@ -29,7 +29,7 @@ JUDGE_URL = "http://localhost:8787/v1/chat/completions"
 MODEL = "qwen3.8-27b-mtp"
 MAX_TOKENS = 4000  # thinking 模型: thinking + JSON 短输出; 2000 实测会截断 thinking (N-2.2/N-3.3 JUDGE_ERROR)
 
-GOLD_TREE_MD = f"{WS}/projects/decomp/bench/gold/tree.md"  # 2026-12-01: 主线 T0（40 节点树, 解析 36）; Q1 树 gold-gpu-h100-pcie-sxm/ 备用
+GOLD_TREE_MD = f"{WS}/pfb/bench/gold/tree.md"  # 2026-12-11 修正: 旧默认路径 projects/decomp/bench/gold/tree.md 已搬走(只剩 README-MOVED.md), 实际 52 节点 T0 gold 在 pfb/bench/gold/tree.md (sha256_16=b2abc6dea53e3422, 与 pernode-v6 各 run 指纹一致)
 
 
 def parse_gold_nodes(md_path):
@@ -132,7 +132,7 @@ def parse_verdict(text):
             "reason": (o.get("reason") or "").strip()}
 
 
-def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None):
+def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None, mech=False):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
     # 2026-12-03 测量效度修复: r1/r2 跨轮判分 gold 集合 37→44 漂移且无迹可查
@@ -141,11 +141,29 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, jud
     _gh = hashlib.sha256(open(gold_md, "rb").read()).hexdigest()[:16]
     model = render_model_nodes(d)
     n_model = d.get('n_nodes', len(d.get('nodes', [])) or 1)
+    # P3 落地（2026-12-11, usage-gap-sweep）: 机械谓词层前置短路。
+    # HIT → 直接判覆盖免 LLM（精度 0.928, 24 run 对账 500 判定, 详见 mech-vs-llm-accuracy.json）;
+    # MISS → 照旧走 LLM（分歧 79% 在召回侧, 机械漏了 LLM 还能捞）。默认关, 不动现有判分口径。
+    mech_pred = {}
+    if mech:
+        from mech_predicate_layer import evaluate_run
+        _m = evaluate_run(run_fp)
+        mech_pred = {gid: p for gid, p in _m["predicates"].items() if p["verdict"] == "HIT"}
+        print(f"[pernode] mech 层: {len(mech_pred)}/{_m['n_predicates']} 谓词 HIT (structured={_m['structured']}), 短路免 LLM", flush=True)
     print(f"[pernode] run={os.path.basename(run_fp)} n_gold={len(gold_nodes)} "
           f"n_model={n_model} {'(plain-text fallback)' if 'nodes' not in d else ''} {time.strftime('%H:%M:%S')}", flush=True)
     results = []
     t0 = time.time()
+    n_shortcut = 0
     for i, g in enumerate(gold_nodes):
+        mp = mech_pred.get(g["id"])
+        if mp is not None:
+            v = {"hit": True, "matched_node_id": None,
+                 "reason": f"MECH_SHORTCUT: 谓词'{mp['desc']}'命中 ({mp['via']}): {mp['evidence'][:80]}"}
+            n_shortcut += 1
+            results.append({"gold_id": g["id"], "kind": g["kind"], **v})
+            print(f"  [{i+1}/{len(gold_nodes)}] ✓ {g['id']} MECH :: {mp['desc']}", flush=True)
+            continue
         prompt = NODE_PROMPT.format(gid=g["id"], kind=g["kind"], label=g["label"],
                                     card=g["card"] or "（无独立卡片, 以树内标注为准）", model=model)
         v = None
@@ -168,6 +186,7 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, jud
     out = {
         "run": os.path.basename(run_fp), "qid": d.get("qid"), "arm": d.get("arm"),
         "judge": MODEL, "mode": "per-node-independent", "temperature": 0,
+        "mech_shortcut": mech, "n_mech_shortcut": n_shortcut if mech else 0,
         "n_gold": len(gold_nodes), "n_hit": n_hit,
         "coverage": round(n_hit / len(gold_nodes), 4),
         "gold_fingerprint": {"path": gold_md, "sha256_16": _gh, "n_parsed": len(gold_nodes)},
@@ -190,8 +209,10 @@ def main():
     # 2026-12-09: 异族判官参数（默认同族 27b @8787 不变）
     ap.add_argument("--judge-url", default=None, help="覆盖判官 endpoint（如 http://localhost:8000/v1/chat/completions）")
     ap.add_argument("--judge-model", default=None, help="覆盖判官 model id（如 Qwen4-35B-A3B-oQ4e-mtp）")
+    ap.add_argument("--mech", action="store_true",
+                    help="P3 落地(2026-12-11): 机械谓词层前置短路, HIT 免 LLM 调用。默认关。")
     a = ap.parse_args()
-    score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model)
+    score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model, mech=a.mech)
 
 
 if __name__ == "__main__":

@@ -106,13 +106,9 @@ def _first_match(text, patterns):
     return None
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True)
-    ap.add_argument("--out", default=None)
-    args = ap.parse_args()
-
-    d = json.load(open(args.run, encoding="utf-8"))
+def evaluate_run(run_fp):
+    """对单个 run 跑全部谓词，返回落盘格式的 dict（main 与 judge 管线共用）。"""
+    d = json.load(open(run_fp, encoding="utf-8"))
     nodes = d["nodes"]
     # 全树 claim 拼接 (同 id 多版本全部纳入, 与 judge 全树找证据口径一致)
     corpus = "\n".join(n.get("claim", "") for n in nodes)
@@ -140,15 +136,24 @@ def main():
         results[gid] = {"desc": desc, "verdict": "HIT" if hit else "MISS",
                         "evidence": ev, "via": via}
 
-    out = {"run": args.run, "arm": d.get("arm"), "structured": has_fields,
-           "n_predicates": len(GOLD_PREDICATES), "n_hit": n_hit,
-           "n_via_field": sum(1 for p in results.values() if p["via"] == "field"),
-           "coverage": round(n_hit / len(GOLD_PREDICATES), 4),
-           "predicates": results}
+    return {"run": run_fp, "arm": d.get("arm"), "structured": has_fields,
+            "n_predicates": len(GOLD_PREDICATES), "n_hit": n_hit,
+            "n_via_field": sum(1 for p in results.values() if p["via"] == "field"),
+            "coverage": round(n_hit / len(GOLD_PREDICATES), 4),
+            "predicates": results}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+
+    out = evaluate_run(args.run)
     text = json.dumps(out, ensure_ascii=False, indent=1)
     if args.out:
         json.dump(out, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        print(f"{args.run}: {n_hit}/{len(GOLD_PREDICATES)}={out['coverage']} -> {args.out}")
+        print(f"{args.run}: {out['n_hit']}/{out['n_predicates']}={out['coverage']} -> {args.out}")
     else:
         print(text)
 
