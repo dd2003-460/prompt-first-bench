@@ -834,7 +834,10 @@ class DecompStateMachine:
         if self._recon_cache is not None:
             return self._recon_cache
         parts = []
-        if self.qid == "gpu":
+        # 2026-12-11: 原 gate 是 qid=="gpu"，但主线 T0 run 的 qid 是 oood-s4-t0-mech8-sm-rN，
+        # 字面值永远不匹配 → KB 主弹药从未注入（实测 r2 只有 web 补充）。改题面关键词判定。
+        _hw_kw = any(k in self.question for k in ("硬件", "GPU", "显卡", "加速卡", "推理卡", "GPU 选型"))
+        if _hw_kw:
             kb_lines = self._kb_candidate_lines()
             if kb_lines:
                 parts.append("【候选族清单（本地知识库，已核验规格）】本题域候选硬件的下限集合："
