@@ -170,16 +170,17 @@ def _mentioned_hws(answer_text):
 
 
 def _selected_hws(answer_text, winner=None):
-    """已评估/入选的型号：✅/选用/排名 N 标记行，或排名表行（| N | 型号 |），
-    排除否定句（"未排除，在最终表中"）；winner 本身强制算入选。
-    排名表行算已评估（ret-q4-q5 r1 实证：M2/M3 Ultra 有完整成本+排名表位
-    却因表行无 ✅ 被误判为丢弃）。"""
+    """最终选用的型号：✅/选用/最终候选 标记行，排除否定句；winner 强制入选。
+    排名表行（| N | 型号 |）不算入选——进对比表=只评估了一个点（单卡/单并发），
+    不等于例外搜索做过（q5c r2 实证：V100 进排名表第5位+显式排除理由，
+    RANK_ROW 豁免使其逃过 Q5，多卡翻转从没被算）。RANK_ROW 常量保留仅供
+    其他用途，此处不消费。"""
     from rework_probe_retrieval import HW  # 同目录，白名单单一来源
     sel = set()
     for ln in answer_text.splitlines():
         if NOT_SEL_NEG.search(ln):
             continue
-        if SEL_MARKS.search(ln) or RANK_ROW.match(ln):
+        if SEL_MARKS.search(ln):
             for hw in HW:
                 if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", ln, re.I):
                     sel.add(hw)
@@ -256,7 +257,10 @@ def q_exception_search(answer_text, retrieval_calls=None,
         unexplored.append(hw)
     if not unexplored:
         return None
-    shown = unexplored[:6]
+    # 不截断：点名列表必须完整（q5c r2 实证：V100 在 unexplored 末位，
+    # [:6] 截断后模型看不到 V100 的名字 → 没法对它做例外搜索，
+    # 与 Q3 的 unmentioned[:6] 同型 bug）
+    shown = unexplored
     return (f"例外搜索自检：你评估了 {shown} 但最终没有选它们（显式排除或未进"
             "最终表），但没有这些型号的多卡配置计算、也没有显式的'已查无例外'"
             "记录——对它们的否定判断目前只基于一个点（单卡/单并发/单定价档），"
