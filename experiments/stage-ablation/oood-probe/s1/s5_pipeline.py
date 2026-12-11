@@ -602,7 +602,7 @@ def _ego_direct_fetch(claim, qid="gpu"):
     import subprocess as _sp
     import os as _os
 
-    EGO_BROWSER = "/Users/a1-6/.local/bin/ego-browser"
+    from config import EGO_BROWSER_BIN as EGO_BROWSER
     if not _os.path.exists(EGO_BROWSER):
         return []
 

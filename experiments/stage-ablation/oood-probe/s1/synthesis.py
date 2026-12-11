@@ -242,10 +242,11 @@ def _t22_canonical_truth():
     """canonical 真值（优先 import calc.py 同源，失败退回内联参数表复算）。"""
     try:
         import importlib.util
+        from config import REPO_ROOT
         spec = importlib.util.spec_from_file_location(
             "t22_calc_ref",
-            "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
-            "T0-local-27b/reference/calc.py")
+            str(REPO_ROOT / "bench/rubric-v3/tasks/"
+              "T0-local-27b/reference/calc.py"))
         if spec is None or spec.loader is None:
             raise ImportError("calc.py spec unavailable")
         mod = importlib.util.module_from_spec(spec)
@@ -405,10 +406,11 @@ T31_MAX_INJECT = 21
 def _t31_norm(nodes):
     """nodes（dict 或 NodeRecord）→ (norm_claims: dict[id]->归一化claim, ids 有序列表)。"""
     import importlib.util
+    from config import REPO_ROOT
     spec = importlib.util.spec_from_file_location(
         "t31_mfj",
-        "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/"
-        "mech_formula_judge.py")
+        str(REPO_ROOT / "experiments/stage-ablation/oood-probe/"
+          "mech_formula_judge.py"))
     mfj = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mfj)
     norm, ids = {}, []
@@ -819,10 +821,11 @@ def _t24_elasticity_truth():
     """canonical 弹性 + 排名真值（优先 import calc.py 同源，失败退回内联参数表复算）。"""
     try:
         import importlib.util
+        from config import REPO_ROOT
         spec = importlib.util.spec_from_file_location(
             "t24_calc_ref",
-            "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/tasks/"
-            "T0-local-27b/reference/calc.py")
+            str(REPO_ROOT / "bench/rubric-v3/tasks/"
+              "T0-local-27b/reference/calc.py"))
         if spec is None or spec.loader is None:
             raise ImportError("calc.py spec unavailable")
         mod = importlib.util.module_from_spec(spec)

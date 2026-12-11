@@ -802,49 +802,20 @@ class DecompStateMachine:
         for n in self.nodes:
             print(f"    [{n.id}] {n.claim[:80]}", flush=True)
 
-    def _kb_candidate_lines(self) -> list[str]:
-        """2026-12-11: 本地硬件 KB 候选族清单（确定性弹药，含 V100/3090）。
-        arxiv 关键词通道对硬件枚举 query 是垃圾（实测捞回 CERN 云室论文），
-        而本地 KB 有 61 张卡完整规格——侦察块以此为主，web 检索为补充。"""
-        from pathlib import Path
-        kb = Path(__file__).resolve().parents[5] / "knowledgebase" / "hardware"
-        lines = []
-        for fn in ("datacenter-cards.json", "consumer-cards.json"):
-            fp = kb / fn
-            if not fp.exists():
-                continue
-            try:
-                d = json.loads(fp.read_text())
-                cards = d if isinstance(d, list) else d.get("cards", d.get("data", []))
-                for c in cards:
-                    if not isinstance(c, dict) or not c.get("name"):
-                        continue
-                    spec = " | ".join(str(c[k]) for k in
-                                      ("vendor", "arch", "mem_size", "mem_bw", "tdp")
-                                      if c.get(k))
-                    lines.append(f"{c['name']} ({spec})" if spec else c["name"])
-            except Exception:
-                continue
-        return lines
-
     def _recon_candidates(self) -> str:
         """2026-12-11: 候选族侦察（D 指令"完整 harness 可以检索"——分解前先枚举候选族）。
-        ① 本地 KB 候选清单（确定性，主弹药）② 模型出探索 query → research_hook 真检索（补充，查价格/市场）。
-        全程只跑一次（_recon_cache）；全部失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。"""
+        ① 域弹药（ammo_provider 注册的确定性候选清单，主弹药）② 模型出探索 query → research_hook 真检索（补充）。
+        全程只跑一次（_recon_cache）；全部失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。
+        2026-12-11 D/P 层解耦: 域关键词/KB 路径/卡片解析全在 ammo_provider, 核心只调 recon_block(question)。"""
         if self._recon_cache is not None:
             return self._recon_cache
         parts = []
-        # 2026-12-11: 原 gate 是 qid=="gpu"，但主线 T0 run 的 qid 是 oood-s4-t0-mech8-sm-rN，
-        # 字面值永远不匹配 → KB 主弹药从未注入（实测 r2 只有 web 补充）。改题面关键词判定。
-        _hw_kw = any(k in self.question for k in ("硬件", "GPU", "显卡", "加速卡", "推理卡", "GPU 选型"))
-        if _hw_kw:
-            kb_lines = self._kb_candidate_lines()
-            if kb_lines:
-                parts.append("【候选族清单（本地知识库，已核验规格）】本题域候选硬件的下限集合："
-                              "分解时必须逐一判断是否纳入比较集合，不得因『不熟』而遗漏；"
-                              "纳入的候选标 source=search 去查二手价/市场价等时效参数。\n"
-                              + "\n".join(kb_lines))
-                print(f"  [RECON] KB 候选 {len(kb_lines)} 张卡", flush=True)
+        # 域弹药(解耦): 核心不认识任何域关键词, 由 ammo_provider 注册表判定+供给
+        from ammo_provider import recon_block as _ammo_recon
+        ammo = _ammo_recon(self.question)
+        if ammo:
+            parts.append(ammo)
+            print(f"  [RECON] 域弹药 {ammo.count(chr(10)) + 1} 行", flush=True)
         try:
             if not self.network_degraded:
                 out, _ = call_llm(prompts.P1H_RECON.format(question=self.question),
