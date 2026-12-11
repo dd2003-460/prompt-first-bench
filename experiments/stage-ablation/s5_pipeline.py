@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# DEPRECATED (2026-12-11): 本文件是历史快照(最后更新 2026-11-18), 非活跃核。
+# 活跃核 = oood-probe/s1/ (单一来源, 含 mech6 七门禁 + recon/ammo_provider)。
+# 主线 runner (run_t0_mech*) 均有 assert 守卫强制 s1/; 本文件仅被历史诊断/QC 脚本引用。
+# 勿在此开发新功能, 勿用于新实验。详见 projects/AI-计算科学/D1-persona-align/tasks/infra-uniqueness-20261211.md。
 """S5: 完整 pfb 多步管道臂 — 分解 → 逐节点[搜索→逻辑校验→外部核验] loop → 封闭推理。
 
 设计 (2026-11-08 成璐指令): "pfb本来就应该完整跑，直接在无泄漏状态跑" +

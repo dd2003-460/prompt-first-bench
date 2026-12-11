@@ -1,3 +1,7 @@
+# DEPRECATED (2026-12-11): 本文件是历史快照(最后更新 2026-11-18), 非活跃核。
+# 活跃核 = oood-probe/s1/ (单一来源, 含 mech6 七门禁 + recon/ammo_provider)。
+# 主线 runner (run_t0_mech*) 均有 assert 守卫强制 s1/; 本文件仅被历史诊断/QC 脚本引用。
+# 勿在此开发新功能, 勿用于新实验。详见 projects/AI-计算科学/D1-persona-align/tasks/infra-uniqueness-20261211.md。
 # -*- coding: utf-8 -*-
 """T53 目标函数驱动的 decomp 状态机（成璐 2026-11-09 中期目标）。
 
