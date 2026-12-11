@@ -26,9 +26,9 @@
   修 _UNIT_SCALE 补 k=1e3 后消除 (commit e293559e0)
 - 自指环声明: 86 节点 verified 中 79 含数值但无显式等式, 无独立工具证据, 属自报标签
 
-## Q 层 (score_per_node_judge.py) — PENDING
-- relay (pid 63609) 自动链: 判 r4 → 判 r5 → 起 r6(general_stages=True) → 判 r6 → 趋势表
-- 基线 r1=31/52=0.596; 趋势 r1→r4→r5→r6 出来后回填本节
+## Q 层 (score_per_node_judge.py) — 已回填
+- 覆盖 33/52 = 0.635; gold 指纹与 r1/r4/r6 一致 (四臂可比)
+- 趋势: r1=0.596 → r4=0.673 → r5=0.635 → r6(gs)=0.673 (详见 verdict-mech8-gs-r1.md)
 - 同族 judge 偏差声明: 覆盖率仅跨 rep 相对有效, 绝对值不对外宣称
 
 ## 已知限制
