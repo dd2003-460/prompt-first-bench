@@ -724,6 +724,7 @@ class DecompStateMachine:
         self.ckpt_round = 0  # 2026-11-16: resume 时记录 ckpt round（verify-only 批次号基准）
         self._no_ness_streak = 0
         self.network_degraded = False  # E8: 出口探针结果，run() 开头设置
+        self._recon_cache: Optional[str] = None  # 2026-12-11: 候选族侦察检索结果（全程一次，喂分解 prompt）
 
     def _safe_prompt(self, template: str, **kwargs) -> str:
         """填充 prompt 后做 leak check。
@@ -801,6 +802,48 @@ class DecompStateMachine:
         for n in self.nodes:
             print(f"    [{n.id}] {n.claim[:80]}", flush=True)
 
+    def _recon_candidates(self) -> str:
+        """2026-12-11: 候选族侦察检索（D 指令"完整 harness 可以检索"——分解前先真检索枚举候选族）。
+        模型出 2-3 个探索 query → research_hook 真实检索 → 来源标题喂回分解 prompt。
+        全程只跑一次（_recon_cache）；失败/空 → 返回空串（分解行为与改动前一致，不阻塞）。"""
+        if self._recon_cache is not None:
+            return self._recon_cache
+        block = ""
+        try:
+            if self.network_degraded:
+                raise RuntimeError("network_degraded")
+            out, _ = call_llm(prompts.P1H_RECON.format(question=self.question),
+                              max_tokens=500, temperature=0.3, top_p=0.95, retries=2)
+            qs = json.loads(out[out.index("{"):out.rindex("}") + 1]).get("queries", [])
+            qs = [str(q).strip() for q in qs if str(q).strip()][:3]
+            if not qs:
+                self._recon_cache = ""
+                return ""
+            from s5_pipeline import research_hook
+            lines = []
+            for q in qs:
+                try:
+                    srcs = research_hook("s5-recon", q, max_results=5,
+                                         enable_local=(self.qid == "gpu"))
+                except Exception:
+                    srcs = []
+                for s in (srcs or [])[:5]:
+                    t = (s.get("title") or "").strip()
+                    u = s.get("url") or ""
+                    if t:
+                        lines.append(f"- {t} ({u[:60]})")
+            if lines:
+                block = ("\n\n【候选侦察（真实检索结果，分解前必读）】以下来源标题来自对本题域的"
+                         "探索性检索。若本题是选型/比较/排序类：这些来源里出现的候选实例（型号/厂商/"
+                         "代际/档位）构成候选族的下限——分解时必须逐一判断是否纳入比较集合，"
+                         "不得因『不熟』而遗漏；纳入的候选标 source=search 去查参数。\n"
+                         + "\n".join(lines[:20]) + "\n")
+                print(f"  [RECON] {len(qs)} queries → {len(lines)} 来源标题", flush=True)
+        except Exception as e:
+            print(f"  [RECON] 跳过: {e}", flush=True)
+        self._recon_cache = block
+        return block
+
     def _decompose_layer(self, parents: list[NodeRecord]) -> list[NodeRecord]:
         """对一组父节点做 INDEX 分解，返回新子节点（含 edge_type 标注）。"""
         from prompts import P1H_INDEX  # 2026-12-11: 原从 s5_pipeline 导入 stale 副本(无候选族枚举段), 切到 prompts 单一来源
@@ -849,6 +892,7 @@ class DecompStateMachine:
             confirmed_block=confirmed_block + (contradiction_block or ""),
             parents_block=parents_block + edge_block,
             start=len(self.nodes) + 1,
+            recon_block=self._recon_candidates(),  # 2026-12-11: 候选族侦察检索（首次分解触发，缓存）
         )
         # 多父节点批次：要求模型给每个节点指定 parent 字段
         if len(parents) > 1:
