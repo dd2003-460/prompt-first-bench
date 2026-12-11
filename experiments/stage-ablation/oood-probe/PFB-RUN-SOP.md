@@ -52,6 +52,22 @@ echo $!  # 把真实 PID 记进 goal/todo，之后每次核验先 kill -0 探活
 - **I5** 进程正常退出：exit 0（非 SIGKILL/-9）
 - **S1-S3**（≥3 个 rep）：连续 3 次 I 层全过 / 0 次 SIGKILL-timeout-traceback / 无某工具零调用
 
+### V 层：有效分解判据（D 2026-12-11 指令："cc/dsh 必须跑出有效的分解结果"）
+
+I 层验工具链跑通，V 层验**跑出来的分解本身有效**（正交第二层）。
+`python3 check_decomp_validity.py sm-t0-mech8-r<rep>.json` 全过才算验收通过：
+- **V1** 节点规模 n_nodes ≥ 50（低于=没展开）
+- **V2** 层级覆盖 L1..L4 各 ≥1（缺层=断链）
+- **V3** L1 顶层扇出 ∈[3,7]（红线0 扇出标准）
+- **V4** 核验覆盖 verified 占比 ≥ 0.5（多数未核验=无效）
+- **V5** claim 非空：100% 节点 claim ≥15 char（碎片=塌缩）
+- **V6** L1 正交性：pairwise 2-gram Jaccard < 0.5（同义膨胀=塌缩）
+
+性质：V 层是**有效性下限门槛**（判"是不是垃圾/空/塌缩"），不是质量上限——
+质量上限（对不对/覆盖 gold 多少）由 score_per_node_judge.py 管，两者正交。
+阈值用 r4 单正例标定（n=1），是"明显无效"下界，非统计量。
+r5 验收 = I1-I5 全过（I3 out-of-scope 除外）∧ V1-V6 全过，两层都写进 verdict。
+
 ## 失败处置
 
 | 症状 | 处置 |
