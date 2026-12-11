@@ -803,7 +803,7 @@ class DecompStateMachine:
 
     def _decompose_layer(self, parents: list[NodeRecord]) -> list[NodeRecord]:
         """对一组父节点做 INDEX 分解，返回新子节点（含 edge_type 标注）。"""
-        from s5_pipeline import P1H_INDEX
+        from prompts import P1H_INDEX  # 2026-12-11: 原从 s5_pipeline 导入 stale 副本(无候选族枚举段), 切到 prompts 单一来源
         parents_block = "\n".join(
             f"{p.id} [{p.level}] (edge={p.edge_type}): {p.claim}" for p in parents)
         confirmed_block = (
