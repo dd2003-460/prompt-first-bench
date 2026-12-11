@@ -223,7 +223,18 @@ def chat(base, model, messages, max_tokens):
     wall = time.time() - t0
     ch = d["choices"][0]
     usage = d.get("usage", {})
-    return ch["message"]["content"] or "", ch.get("finish_reason"), usage, wall
+    # MTP 特性（12-11 实证）：reasoning 与 content 共享 max_tokens 预算；reasoning
+    # 烧满时 omlx 直接省略 content key（非空串），ch["message"]["content"] 会 KeyError。
+    # 防御：缺失当空串 + 打警告（带 usage），让 MTP 预算耗尽可见而非崩探针。
+    msg = ch.get("message") or {}
+    content = msg.get("content")
+    if content is None:
+        rt = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        print(f"  [CHAT-WARN] content key 缺失 (finish={ch.get('finish_reason')}, "
+              f"completion={usage.get('completion_tokens')}, reasoning={rt}) — "
+              f"MTP reasoning 烧满预算，本轮按空回复处理", file=sys.stderr)
+        content = ""
+    return content or "", ch.get("finish_reason"), usage, wall
 
 
 class MockChat:

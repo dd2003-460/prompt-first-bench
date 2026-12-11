@@ -18,7 +18,7 @@ D 2026-12-09 指令：不专门测试，直接给"27-35B 本地部署选性价�
 
 oracle 仅供终止判定与事后对账（winner 表 + 点值），不进反馈。
 """
-import argparse, json, re, time, urllib.request, os, hashlib
+import argparse, json, re, time, urllib.request, os, hashlib, sys
 
 PROMPT_PATH = "/Users/a1-6/Desktop/workspace/pfb/bench/rubric-v3/ablation/prompt-V0.txt"
 
@@ -217,7 +217,16 @@ def chat(base, model, messages, max_tokens):
     wall = time.time() - t0
     ch = d["choices"][0]
     usage = d.get("usage", {})
-    return ch["message"]["content"] or "", ch.get("finish_reason"), usage, wall
+    # MTP 特性（12-11 实证）：reasoning 与 content 共享 max_tokens；烧满时 omlx
+    # 省略 content key → 防御当空串 + 警告（同 rework_probe_retrieval.py）。
+    msg = ch.get("message") or {}
+    content = msg.get("content")
+    if content is None:
+        rt = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        print(f"  [CHAT-WARN] content key 缺失 (finish={ch.get('finish_reason')}, "
+              f"completion={usage.get('completion_tokens')}, reasoning={rt})", file=sys.stderr)
+        content = ""
+    return content or "", ch.get("finish_reason"), usage, wall
 
 
 def main():
