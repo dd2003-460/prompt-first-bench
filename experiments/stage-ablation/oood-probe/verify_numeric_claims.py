@@ -44,7 +44,9 @@ _EQUATION = re.compile(
 _UNIT_SCALE = {
     "gflops": 1e9, "tflops": 1e12, "pflops": 1e15,
     "gflop": 1e9, "tflop": 1e12, "pflop": 1e15,
-    "gb": 1e9, "tb": 1e12, "gib": 1.074e9, "tib": 1.0995e12,
+    "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
+    "kib": 1.024e3, "mib": 1.0486e6, "gib": 1.074e9, "tib": 1.0995e12,
+    "k": 1e3,          # kilo 后缀 (327k 之类), 单独字母 k 不与其它单位冲突
     "ms": 1e-3,
 }
 
