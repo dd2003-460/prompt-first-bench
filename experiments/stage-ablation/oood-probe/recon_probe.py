@@ -3,10 +3,11 @@
 用法: python3 recon_probe.py  (在 oood-probe/ 下, 需 vLLM 8787 + 网络)"""
 import sys, os
 sys.path.insert(0, ".")
+sys.path.insert(0, "..")
 sys.path.insert(0, "s1")
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-q = open("../../bench/questions/q0-deploy-27b.txt").read().strip()
+q = open("../../../bench/questions/q0-deploy-27b.txt").read().strip()
 print("题面:", q[:120], "...")
 
 from s5_state_machine import DecompStateMachine
