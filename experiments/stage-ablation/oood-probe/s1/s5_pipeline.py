@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ablation_harness import call_llm, LLM_MODEL
+from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化), LLM_MODEL
 from s8b_pilot import build_prompt, judge, QUESTIONS
 from judge_v2_depth import score_run
 from research_hook import research_hook, ResearchHookUnavailable
@@ -505,7 +505,7 @@ def _run_research(query, claim, qid, has_chinese):
 
 def _check_relevance(claim, srcs):
     """LLM 检查：检索来源是否真的支持 claim。返回 True/False。"""
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     src_lines = "\n".join(
         f"  [{i}] {s.get('title','?')[:80]} | {s.get('snippet','')[:100]}"
         for i, s in enumerate(srcs[:4], 1)
@@ -536,7 +536,7 @@ Claim: {claim[:200]}
 
 def _generate_new_query(claim, old_query, srcs):
     """LLM 生成新 query：基于 claim 和旧 query 的失败原因，换一个角度/关键词。"""
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     src_titles = "\n".join(f"  - {s.get('title','?')[:60]}" for s in srcs[:3])
     prompt = f"""旧 query 检索到的来源与 claim 不相关。请生成一个新的检索 query（英文优先，≤8 词），
 换角度/换关键词/用更具体的术语。
@@ -598,7 +598,7 @@ def _ego_direct_fetch(claim, qid="gpu"):
     比"换 query 再跑 research_hook"强：research_hook 是固定通道，
     直接访问可以是任何网站（NVIDIA 官网/TechPowerUp/AnandTech 等）。
     """
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     import subprocess as _sp
     import os as _os
 

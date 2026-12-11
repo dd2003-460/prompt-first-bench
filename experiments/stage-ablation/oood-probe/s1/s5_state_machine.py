@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
-from ablation_harness import call_llm
+from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local=ablation_harness.call_llm, 零行为变化)
 from s5_pipeline import (
     _extract_json, _perturb, decompose, gap_check,
     search_node, verify_node,

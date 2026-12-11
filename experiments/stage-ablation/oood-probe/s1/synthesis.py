@@ -31,7 +31,7 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
     _FULL = _os.environ.get("SM_SYNTH_FULL", "") == "1"
     from collections import defaultdict
     from s5_pipeline import _perturb
-    from ablation_harness import call_llm  # 2026-12-11: 修复潜在 NameError——
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)  # 2026-12-11: 修复潜在 NameError——
     # 本函数 81/120/177 行用 call_llm 但从未 import（12-10 切出 synthesis.py 时
     # 丢的；模块级只有 import re，635 行的 import 在 synthesize_end2end_nodes
     # 函数体内不污染本函数命名空间）。
@@ -133,36 +133,11 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
         _merge_mt = 48000 if _FULL else 8000
 
         def _exec_code_block(code):
-            """沙箱执行 python 代码块，返回回填文本。无网络、只读文件系统。"""
-            import subprocess, tempfile
-            lines = code.strip().split("\n")
-            if lines and lines[0].strip().lower() in ("python", "python3", "```python", "```"):
-                lines = lines[1:]
-            if lines and lines[-1].strip() == "```":
-                lines = lines[:-1]
-            code = "\n".join(lines).strip()
-            if not code:
-                return "[代码执行] 空代码块"
-            fd, path = tempfile.mkstemp(suffix=".py", dir="/tmp")
-            try:
-                with open(path, "w") as f:
-                    f.write(code)
-                p = subprocess.run(["python3", path], capture_output=True, text=True,
-                                   timeout=30, cwd="/tmp")
-                out = (p.stdout or "") + (("\n[stderr]\n" + p.stderr) if p.stderr else "")
-                if len(out) > 3000:
-                    out = out[:1500] + "\n...[截断]...\n" + out[-1500:]
-                return f"[代码执行] exit={p.returncode}\n{out.strip() or '(无输出)'}"
-            except subprocess.TimeoutExpired:
-                return "[代码执行] 超时(30s)"
-            except Exception as e:
-                return f"[代码执行] 错误: {e}"
-            finally:
-                try:
-                    import os as _os2
-                    _os2.unlink(path)
-                except OSError:
-                    pass
+            """沙箱执行 python 代码块，返回回填文本。无网络、只读文件系统。
+            2026-12-11: 委托 harness_backend.exec_code (默认 LocalCodeExecBackend,
+            行为与旧内联实现一致); 换宿主 backend 时此处自动跟着换。"""
+            from harness_backend import exec_code
+            return exec_code(code, timeout=30)
 
         for _round in range(2):
             _blocks = _CODE_RE.findall(answer or "")
@@ -649,7 +624,7 @@ def synthesize_end2end_nodes(question, nodes, qid):
     解析失败/模型算术越界时，对应节点用 canonical 真值兜底（保证节点不落到垃圾值），
     diag 记录 model_matches_canonical 供审计。
     """
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     canon = _t22_canonical_truth()
     roots = _t22_route_chain_roots(nodes)
     p = T22_CANONICAL
@@ -858,7 +833,7 @@ def synthesize_elasticity_rank_nodes(question, nodes, qid):
     模型只做"代入+算术"（数值中间量全部来自 canonical 参数表）；
     解析失败/算术越界时 pick() 用 canonical 真值兜底，diag 记录 model_matches_canonical。
     """
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     truth = _t24_elasticity_truth()
     roots = _t22_route_chain_roots(nodes)
     p = T22_CANONICAL

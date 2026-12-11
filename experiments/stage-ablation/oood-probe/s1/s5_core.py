@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Optional
 
-from ablation_harness import call_llm
+from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
 from s5_pipeline import (
     _extract_json, _perturb, decompose, gap_check,
     search_node, verify_node,
@@ -449,7 +449,7 @@ def judge_necessary_batch(candidates: list[tuple[str, list[str]]],
     """批量 necessary-judge：一次 LLM 调用判定多个候选节点。
     candidates: [(claim, parent_claims), ...]
     返回与 candidates 等长的 bool 列表。失败时全部返回 False。"""
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     if not candidates:
         return []
     confirmed_block = "\n".join(f"- {i}: {c}" for i, c, _s in confirmed[-30:]) or "（暂无）"
@@ -518,7 +518,7 @@ def classify_edge(parent_claim: str, child_claims: list[str],
     返回 (edge_type, reason, contribution, high_var)。
     child_claims 为空时用 EDGE_PREDICT_PROMPT 做概念结构预判。
     失败时默认 (cartesian, error, 1.0, False)——保守：按可展开处理。"""
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     if not child_claims:
         prompt = EDGE_PREDICT_PROMPT.format(concept=parent_claim)
     else:
@@ -552,7 +552,7 @@ def classify_edge_var(parent_claim: str, child_claims: list[str],
     - cfg.contrib_samples=1 且 contrib_temperature=0.0 时退化为 classify_edge 行为（std=0）
     - 全部采样失败 → 保守默认 (cartesian, error, 1.0, 0.0, False)
     """
-    from ablation_harness import call_llm
+    from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
     if not child_claims:
         prompt = EDGE_PREDICT_PROMPT.format(concept=parent_claim)
     else:
