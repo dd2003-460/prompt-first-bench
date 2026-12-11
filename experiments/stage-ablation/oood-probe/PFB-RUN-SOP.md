@@ -83,6 +83,15 @@ I 层验工具链跑通，V 层验**跑出来的分解本身有效**（正交第
 阈值用 r4 单正例标定（n=1），是"明显无效"下界，非统计量。
 r5 验收 = I1-I5 全过（I3 out-of-scope 除外）∧ V1-V6 全过，两层都写进 verdict。
 
+### Q 层：质量提升度量（D 2026-12-12 裁决：机械=门禁，LLM judge=提升度量）
+
+judge 分工定稿：机械层守算术/结构（pass/fail），LLM judge 管机械不可靠的语义
+判断（覆盖/正交/方向一致）。`python3 score_per_node_judge.py --run sm-t0-mech8-r<N>.json --out pernode-v6-mech8-r<N>.json`
+（52 节点 gold 覆盖判定，temp=0，~15min/run）。**基线：mech8-r1 覆盖 31/52=0.596**
+（pernode-v6-mech8-r1.json）。r5 验收后补判 r4+r5，趋势 r1(0.596)→r4→r5 写进
+verdict。同族 judge 偏差声明照旧：覆盖率仅相对有效，跨 rep 趋势可比，绝对值
+不对外宣称。
+
 ## 失败处置
 
 | 症状 | 处置 |
