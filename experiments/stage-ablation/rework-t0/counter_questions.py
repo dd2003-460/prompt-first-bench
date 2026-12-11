@@ -23,17 +23,19 @@ Q4 排除理由复查（legacy, 12-11 配对 run 证伪后降级）：
    容量词触发的多卡复查。被 Q5 吸收——paircq 实证 V100 以"成本超界(并发=1)"
    排除，容量词触发器不 fire，但同样是单点判断没搜例外。维度特化=枚举不是原理。
    保留函数作回放工具，不进 build 列表。
-Q5 排除例外搜索门禁（general, D 12-11 讨论收敛，替代 Q4）：
-   统一形式：排除=带条件空间的否定判断，完备性判据=条件空间被主动搜索过
-   而非隐含一个点。维度无关（容量/成本/性能/兼容都适用）。
-   检测（机械）：排除标记（排除/淘汰/不可行/不可用/不推荐/弃用/放弃）+ HW 白名单
-        词边界；过滤成本分解行项（可忽略/未计入/残值）和 winner 本身。
+Q5 未入选例外搜索门禁（general, D 12-11 讨论收敛 + ret-q4-q5 真跑修正，替代 Q4）：
+   统一形式：任何"被评估但未入选"的候选都是带条件空间的否定判断，完备性判据
+   =条件空间被主动搜索过而非隐含一个点。维度无关（容量/成本/性能/兼容都适用）。
+   触发器（ret-q4-q5 实证修正）：提及但未入选（显式排除 ⊂ 未入选）。
+   排除标记词触发器被真跑证伪：①漏隐式丢弃（V100 "成本超界…高于 3090" 算了
+   单卡成本但没进最终表、无排除标记词 → 从没被例外搜索 → winner 留 MI300）
+   ②误报条件句（"单卡不可行"）和非排除型号（"❌ 排除型号" 表注行）。
    已探索判据（三选一）：
-        ① 排除行内该型号 N≥2 多卡变体（算过多卡配置）
-        ② 排除行内多卡类词（多卡/池化/N 卡——显式考虑过多卡维度）
-           （只查排除行本身，不查邻行——邻行多卡词属于别的型号，
-           paircq r3 实证：V100 排除行上方 T4 行"多卡×2"误抑制）
-        ③ 排除行 ±3 行内显式例外记录（已查/已核验 + 无例外类词）
+        ① 全文该型号 N≥2 多卡变体（算过多卡配置）
+        ② 该型号提及行 ±3 行内显式例外记录（已查/已核验 + 无例外类词；
+           型号锚定防一个型号的记录抑制其他型号）
+        ③ 该型号在最终选择表里（✅/选用/排名 N，排除"未排除/并非排除"否定句；
+           winner 强制算入选）
    三者皆无 = 单点判断没搜例外 → fire。
    问法（维度无关）：写参数假设 + 列翻转条件 + 逐条给数（检索或推算），
         有例外补候选表重算；无例外写"已查无例外（检索记录 seq N 或不等式）"。
@@ -148,28 +150,41 @@ def q_exclusion_recheck(answer_text):
             "不允许只写单卡容量就排除。")
 
 
-EXCL_MARKS = re.compile(r"排除|淘汰|不可行|不可用|不推荐|弃用|放弃")
-NEG_FILTER = re.compile(r"可忽略|未计入|不计|残值")  # 成本分解表行项，非硬件排除
-MULTI_WORDS = re.compile(r"多卡|池化|多张|集群|N\s*卡|[2-9]\s*卡|1\d\s*卡")
+SEL_MARKS = re.compile(r"✅|选用|入选|排名\s*\d|最终候选|最终表")
+NOT_SEL_NEG = re.compile(r"未排除|未入选|并非排除|不是排除|并未排除")
+RANK_ROW = re.compile(r"^\s*\|\s*\d+\s*\|")  # 排名表行：| 8 | M3 Ultra | 36¢ | …
 
 
-def _excluded_hws(answer_text, winner=None):
-    """维度无关排除检测（general 版, 12-11）：排除标记 + HW 白名单词边界。
-    不再绑容量词——pair run 实证 V100 以"成本超界(并发=1)"排除同样漏例外。
-    过滤：成本分解行项（可忽略/未计入/残值）+ winner 本身（防 winner 误报）。
-    返回 {hw: 排除行文本}。"""
+def _mentioned_hws(answer_text):
+    """全文提及过的白名单型号（词边界，防 INT4 误中 T4）。"""
     from rework_probe_retrieval import HW  # 同目录，白名单单一来源
-    wcore = winner.split()[-1] if winner else None
-    excluded = {}
+    mentioned = set()
+    for hw in HW:
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", answer_text, re.I):
+            mentioned.add(hw)
+    return mentioned
+
+
+def _selected_hws(answer_text, winner=None):
+    """已评估/入选的型号：✅/选用/排名 N 标记行，或排名表行（| N | 型号 |），
+    排除否定句（"未排除，在最终表中"）；winner 本身强制算入选。
+    排名表行算已评估（ret-q4-q5 r1 实证：M2/M3 Ultra 有完整成本+排名表位
+    却因表行无 ✅ 被误判为丢弃）。"""
+    from rework_probe_retrieval import HW  # 同目录，白名单单一来源
+    sel = set()
     for ln in answer_text.splitlines():
-        if not EXCL_MARKS.search(ln) or NEG_FILTER.search(ln):
+        if NOT_SEL_NEG.search(ln):
             continue
+        if SEL_MARKS.search(ln) or RANK_ROW.match(ln):
+            for hw in HW:
+                if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", ln, re.I):
+                    sel.add(hw)
+    if winner:
+        wcore = winner.split()[-1]
         for hw in HW:
-            if wcore and hw.split()[-1].lower() == wcore.lower():
-                continue
-            if re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])", ln, re.I):
-                excluded.setdefault(hw, ln)
-    return excluded
+            if hw.split()[-1].lower() == wcore.lower():
+                sel.add(hw)
+    return sel
 
 
 def _multi_card_variants(answer_text, hw):
@@ -181,59 +196,72 @@ def _multi_card_variants(answer_text, hw):
     return bool(pat.search(answer_text))
 
 
-def _exception_explored(answer_text, excl_line, hw):
-    """排除行（同行）内有多卡证据或显式例外记录。
-    多卡证据两种（只查排除行本身，不查邻行——邻行多卡词属于别的型号，
-    paircq r3 实证：V100 排除行上方 T4 行"多卡×2"误抑制了 V100）：
-      ① 该型号 N≥2 多卡变体（"V100×8"）
-      ② 多卡类词（多卡/池化/N 卡——该行显式考虑过多卡维度）
-    显式例外记录（±3 行窗口）：已查/已核验 + 无例外类词。"""
-    if _multi_card_variants(excl_line, hw) or MULTI_WORDS.search(excl_line):
-        return True
-    lines = answer_text.splitlines()
-    for i, ln in enumerate(lines):
-        if ln != excl_line:
-            continue
-        window = "\n".join(lines[max(0, i - 3):i + 4])
-        if re.search(r"(已查|已核验|已排查|已检索|已搜索)[^\n]{0,40}"
-                     r"(无例外|未发现|无可行|不可翻转|均不可行)", window):
-            return True
-    return False
+EXCEPTION_RECORD = re.compile(
+    r"(已查|已核验|已排查|已检索|已搜索)[^\n]{0,40}"
+    r"(无例外|未发现|无可行|不可翻转|均不可行)")
 
 
 def q_exception_search(answer_text, retrieval_calls=None,
                        all_rounds_calls=None, winner=None):
-    """Q5 (general, D 12-11 讨论收敛): 排除例外搜索门禁。
+    """Q5 (general, D 12-11 讨论收敛 + ret-q4-q5 真跑修正): 未入选例外搜索门禁。
 
-    统一形式：排除=带条件空间的否定判断，完备性判据=条件空间被主动搜索过
-    而非隐含一个点。维度无关（容量/成本/性能/兼容都适用）。
-    每个被排除型号，已探索判据（排除行 ±3 行窗口内）：
-      ① 该型号 N≥2 多卡变体（算过多卡配置）
-      ② 多卡类词（多卡/池化/N 卡——显式考虑过多卡维度）
-      ③ 显式例外记录（已查/已核验 + 无例外类词）
+    统一形式：任何"被评估但未入选"的候选都是带条件空间的否定判断，
+    完备性判据=条件空间被主动搜索过而非隐含一个点。维度无关。
+    触发器（ret-q4-q5 实证修正）：提及但未入选（显式排除 ⊂ 未入选）——
+    排除标记词触发器漏掉隐式丢弃（V100 "成本超界…高于 3090" 算了成本但
+    没进最终表、无排除标记词 → 从没被例外搜索过 → winner 留在 MI300），
+    又误报条件句（"单卡不可行"）和非排除型号（"❌ 排除型号" 表注）。
+    已探索判据（三选一）：
+      ① 全文该型号 N≥2 多卡变体（算过多卡配置）
+      ② 该型号提及行 ±3 行内显式例外记录（已查/已核验 + 无例外类词；
+         型号锚定防一个型号的记录抑制其他型号）
+      ③ 该型号在最终选择表里（✅/选用/排名 N，排除否定句；winner 强制入选）
     三者皆无 = 单点判断没搜例外 → fire。
-    注：不用"检索记录里查过该型号"当判据——查过单卡数据 ≠ 搜过多卡例外
+    注：不用"检索记录查过该型号"当判据——查过单卡数据 ≠ 搜过多卡例外
     （paircq r3 实证：V100 被查过单卡后仍以"并发=1"单点排除）。
     问法（维度无关）：写参数假设 + 列翻转条件 + 逐条给数（检索或推算），
     有例外补候选表重算；无例外写"已查无例外（记录 seq N 或不等式）"。
     不泄露 oracle：只点名模型自己文本里的型号。
     """
-    excluded = _excluded_hws(answer_text, winner=winner)
-    if not excluded:
+    mentioned = _mentioned_hws(answer_text)
+    if not mentioned:
         return None
-    unexplored = [hw for hw in sorted(excluded)
-                  if not _exception_explored(answer_text, excluded[hw], hw)]
+    selected = _selected_hws(answer_text, winner=winner)
+    not_selected = mentioned - selected
+    if not not_selected:
+        return None
+    unexplored = []
+    lines = answer_text.splitlines()
+    for hw in sorted(not_selected):
+        if _multi_card_variants(answer_text, hw):
+            continue
+        # 显式例外记录锚定到该型号的提及行 ±3 行（全局搜索会让一个型号的
+        # "已查无例外"抑制所有其他型号——过度抑制，ret-q4-q5 r3 模型对
+        # T4/M1 Max/M4 Max 写了例外记录，不应放过 V100）
+        hw_rec = False
+        for i, ln in enumerate(lines):
+            if not re.search(rf"(?<![A-Za-z0-9]){re.escape(hw)}(?![A-Za-z0-9])",
+                             ln, re.I):
+                continue
+            window = "\n".join(lines[max(0, i - 3):i + 4])
+            if EXCEPTION_RECORD.search(window):
+                hw_rec = True
+                break
+        if hw_rec:
+            continue
+        unexplored.append(hw)
     if not unexplored:
         return None
     shown = unexplored[:6]
-    return (f"例外搜索自检：你排除了 {shown}，但排除理由附近没有多卡配置计算、"
-            "没有显式的'已查无例外'记录——排除判断目前只基于一个点"
-            "（单卡/单并发/单定价档），条件空间没有被搜索过。对每个型号："
-            "(1) 写出排除判断依赖的参数假设（卡数/并发/定价档/量化/带宽口径）；"
-            "(2) 列出哪些条件下结论会翻转（如多卡池化、不同定价档、不同并发）；"
-            "(3) 对每个翻转条件给一个数——用检索（<<QUERY model=\"X\">>）或推算"
-            "验证是否真的翻转。有例外就补进候选表重算 ¢/task；确实无例外就写"
-            "'已查无例外（检索记录 seq N 或完整不等式）'，不允许只写'不可行'。")
+    return (f"例外搜索自检：你评估了 {shown} 但最终没有选它们（显式排除或未进"
+            "最终表），但没有这些型号的多卡配置计算、也没有显式的'已查无例外'"
+            "记录——对它们的否定判断目前只基于一个点（单卡/单并发/单定价档），"
+            "条件空间没有被搜索过。对每个型号：(1) 写出否定判断依赖的参数假设"
+            "（卡数/并发/定价档/量化/带宽口径）；(2) 列出哪些条件下结论会翻转"
+            "（如多卡池化、不同定价档、不同并发）；(3) 对每个翻转条件给一个数"
+            "——用检索（<<QUERY model=\"X\">>）或推算验证是否真的翻转。有例外就"
+            "补进候选表重算 ¢/task；确实无例外就写'已查无例外（检索记录 seq N "
+            "或完整不等式）'，不允许只写'不可行'或算了单卡成本就不选。")
 
 
 def build_counter_questions(v, retrieval_calls, answer_text, all_rounds_calls=None):
