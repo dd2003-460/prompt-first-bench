@@ -212,9 +212,11 @@ def build_feedback(v, rnd):
     return "\n".join(fb)
 
 
-def chat(base, model, messages, max_tokens):
+def chat(base, model, messages, max_tokens, enable_thinking=None):
     body = json.dumps({"model": model, "messages": messages,
-                       "temperature": 0, "max_tokens": max_tokens}).encode()
+                       "temperature": 0, "max_tokens": max_tokens,
+                       **({"enable_thinking": enable_thinking}
+                          if enable_thinking is not None else {})}).encode()
     req = urllib.request.Request(f"{base}/chat/completions", data=body,
                                  headers={"Content-Type": "application/json"})
     t0 = time.time()
@@ -474,6 +476,9 @@ def main():
     ap.add_argument("--selftest", action="store_true", help="内置 dry-run 自测后退出")
     ap.add_argument("--counter-questions", action="store_true",
                     help="P6 反问层(12-11): 反馈追加完备性/矛盾/证据消费反问。默认关。")
+    ap.add_argument("--no-thinking", action="store_true",
+                    help="请求级 enable_thinking=false（12-11 配对实验: 复刻 12-09 原基线条件, "
+                         "服务器默认 thinking ON 是混杂变量）。默认不传(用服务器默认)。")
     a = ap.parse_args()
     if a.selftest:
         raise SystemExit(selftest())
@@ -485,7 +490,8 @@ def main():
         if not (a.base and a.model and a.out):
             ap.error("--base/--model/--out 必填（或用 --mock / --selftest）")
         def chat_fn(messages, max_tokens):
-            return chat(a.base, a.model, messages, max_tokens)
+            return chat(a.base, a.model, messages, max_tokens,
+                        enable_thinking=False if a.no_thinking else None)
     if not a.out:
         ap.error("--out 必填")
     run_probe(a, chat_fn)
