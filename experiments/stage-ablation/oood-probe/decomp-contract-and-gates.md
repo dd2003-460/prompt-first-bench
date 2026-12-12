@@ -141,6 +141,29 @@ claim 含数值/公式的节点，formula 必填且每个变量必须已确定�
 这是 defgate missing_def（域内 recall 1.0）在分解 prompt 侧的前置化——
 事后打分（P3）之外的环内硬停。r16 生效。
 
+**定义闸门机械化（2026-12-13 r15 全量后补，D 三问：gate 查 formula 吗 / 停止难道不是分解完全吗 / 热损耗拆到哪）**：
+r15 全量（320 节点，9893s，state=rework）暴露两个洞：
+1. **停止 ≠ 分解完全**：`max_nodes=320 hit` 无条件 break。日志尾部 g-mech 检测
+   缺轴 10 次但"建 0 子节点"——`s5_mixins.py:827` 预算顶死，gate 发现缺口、想修、
+   没额度、然后宣布完成。
+2. **gate 查 formula 只查形式**：T26/g-quant 查"有没有公式标志"，不查变量是否
+   全确定（15GB 欠定公式照样放行）；"分解是否完全"无任何机械判据。
+r15 树实测（回答 D 第三问）：prefill 47 节点拆到 L5（FLOPs 算式/各卡耗时区间/
+重试策略/Wh 级电力），decode 35，TCO 8（$/hour 折旧+电力+电价敏感性），
+**热损耗 ≈ 0**（仅 N388 一句"HBM3 散热良好则降频风险低"）——功耗拆到 Wh 就停，
+"Wh 变热之后"这一维 27b 自己没意识到（不知道自己不知道的实例）。
+修复（commit 54a750125）：
+- `_incomplete_leaves()` 机械判据（0 LLM）：定量 claim 叶子 + 无公式形式 +
+  无 evidence = 分解未完成。r15 校准：命中 7 个 g-mech 模板 stub（N206-N212，
+  "轴X：…沿该轴的量化修正"占位 claim），零误伤 8 个有 evidence 的查表叶子。
+- 主循环：max_nodes 命中 → 有不完备叶子则**定向修复模式**（frontier 只放这些
+  叶子，修复额度 1.25×max_nodes，budget-clamp 与 g-mech 建子均接 `_budget_override`）；
+  连续 3 轮不完备数不降才真停，final_state 标 `incomplete`（不伪装成 rework/verified）。
+- `gatesplit_axes_t0.md` 加**轴5 热学-散热闭环**（功耗节点父必须有本轴子节点或
+  显式无退化论证）——域包合法（换域换文件，通用层零域词汇原则不破）。
+已知边界：判据抓"定量叶子无公式"（形式完备性），不抓"变量欠定"（15GB 类）——
+那是语义问题，需 gold 树维度参照或公式自洽检查（guardrail 已登记未建）。
+
 **调用时序**（`s5_state_machine.run`）：
 - 主循环每轮：decompose → verify(P3) → `_verify_parent_nodes`(T37-C) → `_maybe_formula_gate`(T26) → `_maybe_closure_gate`(T36) → `_maybe_gate_split`(g-quant/g-reason/g-mech)
 - 循环结束后合成前：T26 → T36 → **T37-B**（此时子节点值已被 T26/T36 治理过）→ T22/T24 合成 → T31
