@@ -409,6 +409,35 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             out.append(n)
         return out
 
+    def _stale_value_nodes(self) -> list:
+        """值传播一致性判据 (2026-12-13, 咨询级 — 未校准不硬拦, K3 教训):
+        树内值被求和修订 (A+B=T) 后, 旧值 A 仍在下游被消费 / 声明节点结论
+        未更新 → 列出 stale 节点。纯正则 + SI 前缀归一, 0 LLM。
+        r16 标定: N331 (stale_consumer) + N180 (self_stale), 误伤 0, 负对照 2/2。
+        只进日志不进 frontier, 不改停止判定 (治好=rework 触发, 待校准后另开)。
+        """
+        try:
+            from value_prop_stale_scan import scan_tree
+        except ImportError:
+            import os
+            import sys
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from value_prop_stale_scan import scan_tree
+        tree = {"nodes": [vars(n) for n in self.nodes]}
+        res = scan_tree(tree)
+        out = []
+        seen = set()
+        for h in res["hits"]:
+            nid = h["node_id"]
+            if nid in seen:
+                continue
+            seen.add(nid)
+            for n in self.nodes:
+                if n.id == nid:
+                    out.append(n)
+                    break
+        return out
+
     def run(self, skip_l1: bool = False, verify_only: bool = False) -> SMResult:
         """主循环。skip_l1=True 用于 --resume：L1 已在 checkpoint 里，不重拆。"""
         self._probe_network()
@@ -1009,6 +1038,18 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # → 孤儿根 (r15 实测 8 个: N20/N83-N86/N189-N192, 破坏 L1 递归可达)。
         # 0 LLM 机械挂最近合理父, 挂不上标 degraded 不静默。放所有合成之后。
         self._repair_orphans()
+
+        # 值传播一致性 (咨询级, 2026-12-13): 终态树全扫, 覆盖所有 STOP 出口。
+        # 只报告不改停止判定/不加节点 (未校准不硬拦, K3 教训; 治好=rework 触发,
+        # 待校准后另开)。失败静默降级, 不影响主流程。
+        try:
+            _stale = self._stale_value_nodes()
+            if _stale:
+                print(f"  [SM] stale-value (咨询级, 未校准不硬拦): "
+                      f"{[n.id for n in _stale][:12]} — 修订值未传播, "
+                      f"详见 value_prop_stale_scan 回执", flush=True)
+        except Exception as _se:
+            print(f"  [SM] stale-value scan failed (ignored): {_se}", flush=True)
 
         return SMResult(
             nodes=self.nodes,
