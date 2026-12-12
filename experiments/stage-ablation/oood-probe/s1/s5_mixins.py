@@ -1350,6 +1350,54 @@ class GatesSynthMixin:
                 })
         print(f"  [tree-closure] {fixed}/{len(flagged)} parent(s) tree-closure-fixed", flush=True)
 
+    def _repair_orphans(self):
+        """机械孤儿修复: level>=L2 且 parent_ids 为空或全指向不存在 id 的节点。
+        0 LLM。策略: 按 level-1 层找 claim 文本重叠最高的节点挂上去;
+        找不到就标 degraded + evidence 注明孤儿原因 (不静默吞)。"""
+        existing = {n.id for n in self.nodes}
+        by_level: dict[int, list] = {}
+        for n in self.nodes:
+            lv = int(str(n.level).lstrip("L"))
+            by_level.setdefault(lv, []).append(n)
+        repaired, marked = 0, 0
+        for n in self.nodes:
+            lv = int(str(n.level).lstrip("L"))
+            if lv < 2:
+                continue
+            bad = [pid for pid in (n.parent_ids or []) if pid not in existing]
+            if not bad and n.parent_ids:
+                continue  # 正常
+            # 孤儿: 找 level-1 层最佳父 (L2 孤儿挂 L1 根是合法的——
+            # r15 N20[K_eff 定义] 就该挂某 L1 维度)
+            candidates = by_level.get(lv - 1, [])
+            best, best_score = None, 0.0
+            for c in candidates:
+                if c.id == n.id:
+                    continue
+                # 简单重叠: 共享 4-char shingle 比例
+                shingles_n = {n.claim[i:i+4] for i in range(max(0, len(n.claim)-4))}
+                shingles_c = {c.claim[i:i+4] for i in range(max(0, len(c.claim)-4))}
+                if not shingles_n or not shingles_c:
+                    continue
+                score = len(shingles_n & shingles_c) / len(shingles_n | shingles_c)
+                if score > best_score:
+                    best, best_score = c, score
+            if best and best_score >= 0.08:
+                n.parent_ids = [best.id]
+                n.evidence = (f"[orphan-repair] 原 parent_ids 无效 → 挂 {best.id} "
+                              f"(Jaccard={best_score:.2f})。{n.evidence}"[:300])
+                repaired += 1
+            else:
+                n.status = "degraded"
+                n.evidence = (f"[orphan] parent_ids 无效且无合理父节点 "
+                              f"(best Jaccard={best_score:.2f} < 0.08)。{n.evidence}"[:300])
+                marked += 1
+        if repaired or marked:
+            print(f"  [orphan-repair] {repaired} repaired, {marked} marked degraded",
+                  flush=True)
+            self.rework_events.append({"type": "orphan_repair",
+                                       "repaired": repaired, "marked": marked})
+
     def _maybe_end2end_synthesis(self):
         """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。
         把三主链最终点值落成新树节点（source=synthesis, parent 指对应主链根）。

@@ -589,6 +589,12 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 两套批共用同一套后处理（edge 复核/fanout cap/wp-merge/Q2），行为一致。
             _all_batches = [frontier[i:i+3] for i in range(0, len(frontier), 3)]
             _all_batches.extend(_audit_batches)
+            # 本轮全部批次父节点 id (gap_check 补充节点挂载用, 2026-12-13)
+            _round_parent_ids: list[str] = []
+            for _b in _all_batches:
+                for _p in _b:
+                    if _p.id not in _round_parent_ids:
+                        _round_parent_ids.append(_p.id)
             for batch in _all_batches:
                 try:
                     kids = self._decompose_layer(batch)
@@ -727,6 +733,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     new_nodes = [nn for nn in new_nodes if nn.id not in comp_drop_ids]
 
             # gap_check 补充（需要 id 字段）
+            # 2026-12-13 修: 补充节点原来不设 parent_ids → 孤儿根 (r15 实测 8 个:
+            # N20/N83-N86/N189-N192, 破坏 L1 递归可达性质)。gap_check 在本轮全部
+            # 批次累积的 new_nodes 上跑 (循环外), 所以挂本轮所有批次父节点
+            # (多父, 同 decompose fallback "挂整批父节点" 惯例)。
             if new_nodes:
                 added_extra, _miss, _rawb = gap_check(
                     self.question, [
@@ -737,7 +747,8 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     new_nodes.append(NodeRecord(
                         id=f"N{self._nid}",
                         claim=ae if isinstance(ae, str) else ae.get("claim",""),
-                        level=f"L{lv_max+1}", source="search"))
+                        level=f"L{lv_max+1}", source="search",
+                        parent_ids=list(_round_parent_ids)))
 
             # 去重（n-gram 相似度 > 0.7 = 重复）
             existing_claims = [n.claim for n in self.nodes]
@@ -972,6 +983,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # 检查 L2 闭包，对树内无定义的变量注入显式定义节点（覆盖合成节点
         # 消费的新变量）。0 LLM、只增节点、不改既有节点 claim。
         self._maybe_variable_closure_gate()
+        # 孤儿修复 (2026-12-13): 合成 pass 透传 LLM parent_ids, LLM 给空/无效 id
+        # → 孤儿根 (r15 实测 8 个: N20/N83-N86/N189-N192, 破坏 L1 递归可达)。
+        # 0 LLM 机械挂最近合理父, 挂不上标 degraded 不静默。放所有合成之后。
+        self._repair_orphans()
 
         return SMResult(
             nodes=self.nodes,
