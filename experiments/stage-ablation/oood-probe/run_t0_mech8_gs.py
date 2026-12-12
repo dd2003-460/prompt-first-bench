@@ -142,7 +142,15 @@ for REP in REPS:
                       # r11 修 (2026-12-12): op_relation/formula 此前漏存——
                       # 标注 pass 写的值全丢在内存里, 事后分析看不到 (r10 实证 0/160 有该字段)。
                       "op_relation": getattr(n, "op_relation", ""),
-                      "formula": getattr(n, "formula", "")}
+                      "formula": getattr(n, "formula", ""),
+                      # r15 修 (2026-12-12): gate 层产物 (reasoning/evidence/corrected_claim/
+                      # rework_count/description) 此前全丢——gate 写的推理链只活在 checkpoint 树,
+                      # 最终产物里全树 reasoning 为空, 事后无法核验 gate 到底修了什么。
+                      "reasoning": getattr(n, "reasoning", ""),
+                      "description": getattr(n, "description", ""),
+                      "evidence": getattr(n, "evidence", ""),
+                      "corrected_claim": getattr(n, "corrected_claim", ""),
+                      "rework_count": getattr(n, "rework_count", 0)}
                      for n in res.nodes],
            "rework_events": res.rework_events,
            "rounds_log": res.rounds_log[-30:]}

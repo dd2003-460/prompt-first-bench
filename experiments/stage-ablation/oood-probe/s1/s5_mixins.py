@@ -591,12 +591,22 @@ class VerifyReworkMixin:
 
 
     def _rework_angle(self, node: "NodeRecord") -> bool:
-        """D34: 换角度重拆——LLM 给 2 个改写检索词（不同角度/英文化），逐个重试。"""
-        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
+        """D34: 换角度重拆——LLM 给 2 个改写检索词（不同角度/英文化），逐个重试。
+        r15 修 (2026-12-12): 消费质询诊断——LLM 先按诊断最小修正 claim (corrected_claim),
+        再用新检索词验证修正后的 claim。此前诊断石沉大海, 只重搜不改 claim (N25 实证:
+        诊断"KV Cache 15GB 失实"→ 重搜失败 → degraded, 假数值原封不动)。"""
+        from harness_backend import call_llm as _cll
         prompt = prompts.rework_angle_prompt(node.claim, node.evidence[:150])
-        out, _ = _cll(prompt, max_tokens=800, temperature=0.3, retries=2)
+        out, _ = _cll(prompt, max_tokens=1200, temperature=0.3, retries=2)
         d = _extract_json(out or "") or {}
         queries = [str(q).strip() for q in (d.get("queries") or []) if str(q).strip()]
+        # 诊断驱动的 claim 最小修正 (可选字段, 兼容旧输出)
+        corrected = str(d.get("corrected_claim") or "").strip()
+        if corrected and corrected != node.claim:
+            old_claim = node.claim
+            node.claim = corrected
+            node.corrected_claim = corrected
+            print(f"  [SM] rework-angle {node.id}: 诊断修正 claim → {corrected[:60]}", flush=True)
         # D 12-10: rework 必须广泛搜索——LLM 给 5 个不同角度，全部试完才算本轮失败
         for q in queries[:5]:
             srcs, err = search_node({"id": node.id, "claim": node.claim,
@@ -761,6 +771,7 @@ class GateSplitMixin:
         r_att = self._gs_gate_attempts("gate_split_reason")
         r_flag = [n for n in self.nodes
                   if n.source != "synthesis"
+                  and n.status != "degraded"  # r15 修: degraded 节点不给背书 (N25 实证: 假数值+漂亮推理链)
                   and int(str(n.level).lstrip("L")) >= 2
                   and r_att.get(n.id, 0) < 1
                   and len((getattr(n, "reasoning", "") or "").strip()) < self.GS_MIN_REASON_LEN]
