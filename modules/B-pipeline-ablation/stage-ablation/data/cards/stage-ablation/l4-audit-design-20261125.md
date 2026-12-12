@@ -71,7 +71,7 @@ GPU 域 L4 是单个"最优配置推荐"，不是多节点树。ChatGPT 的 O1/O
 - [x] 实验 1b：regex 覆盖测试（winner 配置写法变体枚举）
 - [x] 判读矩阵 → 修正"pfb 上限"判断（H1/H2/H3 哪个主导）
 - [x] H1 残留人工复核 + TCO 定量（03:50，判决第 4 条精化：候选生成缺口）
-- [ ] **消歧义重跑**（预注册 `tasks/l4-disambig-prereg-20261125.md`，题面 `l4-disambig-question.txt`）：单 run budget 300，pilot 释放 vLLM 后跑，判读 A/B/C/D 已冻结
+- [ ] **消歧义重跑**（预注册 `tasks/l4-disambig-prereg-20261125.md`，题面 `q19-disambig.txt`）：单 run budget 300，pilot 释放 vLLM 后跑，判读 A/B/C/D 已冻结
 - [ ] 实验 2：O1/O2/O3（降级备选，仅当消歧义重跑判读=B 时做）
 
 ## 实验 1 + 1b 判决（2026-11-25 02:20，subagent deleg_47ec594c + Lead 独立复核）

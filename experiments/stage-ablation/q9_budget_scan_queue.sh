@@ -6,7 +6,7 @@
 #   P1 预测: gate 叶多为单事实判据, ~100-150 节点饱和 (远低于 cov 轴 ~300 拐点)
 #
 # 与 q6 脚本的差异 (最小化, 评分全部后置):
-#   ① QFILE = questions/Q9-agi-pure.txt (纯题面, 已去 gold 段, 泄漏检查 0 — 防答案泄露进 prompt)
+#   ① QFILE = questions/q20-agi-pure.txt (纯题面, 已去 gold 段, 泄漏检查 0 — 防答案泄露进 prompt)
 #   ② qid = q9-agi, OUT = data/q9-budget-scan (隔离, 不碰 q6/gpu/nat/soc 数据)
 #   ③ 不做增量双轴评分 (judge gold 公式跨域错位 + 主端点是 per-gate 矩阵, 均后置算)
 #      — 只跑 SM + 存 run json + 记日志; 评分由后置分析任务从 run json + gold-q9-units.json 直接算
@@ -16,7 +16,7 @@
 # 用法: 后台跑, 完成通知 (executor-cron 认领, pid 文件 + monitor 跟踪)
 set -u
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q20-agi-pure.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan
 LOG=/tmp/q9-budget-scan-queue.log
 mkdir -p "$OUT"

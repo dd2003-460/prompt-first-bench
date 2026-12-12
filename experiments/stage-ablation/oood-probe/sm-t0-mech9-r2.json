@@ -1,0 +1,1379 @@
+{
+ "qid": "oood-s4-t0-mech9-sm-r2",
+ "arm": "t0_mech9",
+ "audit_source": null,
+ "cfg": {
+  "max_nodes": 120,
+  "max_depth": 6,
+  "mech_patches": [
+   "mech9-gate-h-8gate"
+  ]
+ },
+ "question": "下面这个任务，请按上面的方式拆：\n\n我要在本地跑一个 27B 规模的语言模型做一类固定任务。\n请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。\n\n任务画像（每个任务）：\n  上下文里有一段长期不变的前缀，可以被缓存\n  缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1\n  单次上下文总长 64K token\n\n硬约束：\n  每个并发流的解码速度不低于 20 token/s\n\n另外，这类任务有一个\"做对了没有\"的判定，目前的通过率不是 100%。\n做不对的任务要重做。\n\n**注意**：此 prompt 不指定候选硬件列表和权重精度，由 subagent 自行调研。",
+ "wall_sec": 4391.3,
+ "final_state": "verify",
+ "n_nodes": 120,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "可行性边界约束：涵盖显存/内存容量下限与单流解码延迟上限，作为过滤掉不可行硬件方案的硬性门槛（Filter Gate）。",
+   "level": "L1",
+   "source": "given",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "工作负载特征映射：分析 90:9:1 的缓存/输入/输出比例及 64K 上下文长度对不同硬件架构（如 GPU vs CPU vs 专用 ASIC）计算瓶颈的影响机制。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "有效产出率建模：结合任务失败率（Pass Rate < 100%）和重做逻辑，计算单位时间内的成功任务数，反映重试对实际吞吐量的折损。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "硬件成本结构：界定候选硬件的资本支出（折旧）与运营支出（电力）构成，建立单位时间或单位 Token 的基础成本基准。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N5",
+   "claim": "综合成本优化：整合 D1-D4 的数据，计算每成功完成一个任务的总摊销成本，并在可行域内进行横向对比排序。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N6",
+   "claim": "模型权重静态占用显存下限为 27GB × 平均字节/token，其中平均字节/token 取决于量化位宽 b，典型值 b=4 时为 13.5GB，b=8 时为 27GB，b=16 时为 54GB。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N7",
+   "claim": "KV Cache 动态占用显存上限为 2 * n_layers * n_heads * d_head * ctx_len * dtype_bytes，对于 27B 模型（约 32 层，GQA 配置），在 64K 上下文、FP16 下约为 4.1GB/流，在 INT8 下约为 2.05GB/流。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "单流解码延迟上限约束为 t_decode <= 50ms，即每生成一个 token 的平均耗时不得超过 50ms，否则无法满足 20 token/s 的硬性约束。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "解码阶段的算术强度约为 1 FLOP/Byte（权重读取主导），远低于现代 GPU 的脊点（~100+ FLOP/Byte），因此解码是内存带宽受限（Memory-Bound）操作，主要损失来源于显存带宽不足导致的等待时间。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "预填充阶段（Prefill）的算术强度约为 2 * P / (C * B_dtype) FLOP/Byte，对于 64K 上下文，AI 可达数百至上千，远超 GPU 脊点，因此预填充是计算受限（Compute-Bound）操作，主要受限于 FLOPS 而非带宽。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "CPU 在执行 27B 模型解码时，由于缺乏高效的矩阵乘法指令（如 Tensor Cores）和低显存带宽，其有效算力达成率通常低于 GPU 的 10%-20%，导致单流解码延迟远超 50ms，通常不可行除非使用极端量化和大批量批处理。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "高成功率工作点（Pass Rate p=0.95）：有效吞吐量 S_eff = S_raw * 0.95，重试开销为原始吞吐量的 5.26%（(1-p)/p），硬件选型偏向高绝对性能以降低基础延迟，成本主要由高性能硬件驱动。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "中等成功率工作点（Pass Rate p=0.75）：有效吞吐量 S_eff = S_raw * 0.75，重试开销为原始吞吐量的 33.3%，硬件选型需在性能与成本间平衡，中等性能硬件可能因重试增加而抵消其低成本优势。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "候选硬件的资本支出（CapEx）需区分为一次性购入价格（$P_{purchase}$）与因技术迭代导致的残值衰减率（$R_{residual}(t)$），折旧成本公式为 $C_{depreciation} = P_{purchase} \\times (1 - R_{residual}(T_{life})) / T_{life}$。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "硬件故障导致的离散路径成本需建模为期望值 $C_{discrete} = \\lambda_{failure} \\times (C_{repair} + C_{downtime})$，其中 $\\lambda_{failure}$ 为年故障率，$C_{downtime}$ 为停机期间丧失的收入或任务积压成本。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "运营支出（OpEx）中的电力成本由功率 $P_{watt}$ 和电价 $C_{kwh}$ 决定，基础电费公式为 $C_{power} = P_{watt} \\times C_{kwh} \\times T_{hours}$，需进一步乘以功耗利用率因子 $\\eta_{power}$ 以反映空闲与满载的差异。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N17",
+   "claim": "单位Token的基础成本基准定义为 $C_{base/token} = (C_{depreciation} + C_{discrete} + C_{power}) / Throughput_{tokens}$，其中 $Throughput_{tokens}$ 是硬件在特定精度下的持续解码吞吐量（token/s）。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N18",
+   "claim": "工作点A（高吞吐低延迟导向）：假设硬件峰值解码吞吐 $T_{peak}$ 可达 1000 token/s，且缓存命中率 $H_{cache}=0.9$ 使得有效输入处理开销降低至 $1/10$，此时单任务摊销成本 $C_{task,A} = C_{base/token} \\times (1 + 0.9/0.1 + 1) \\times 64K / SuccessRate$。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N19",
+   "claim": "工作点B（中等性价比平衡点）：考虑硬件实际利用率 $\\eta_{util}=0.6$ 及内存带宽瓶颈导致的解码速度降至 20 token/s（硬约束下限），单任务摊销成本 $C_{task,B} = (C_{base/token} / \\eta_{util}) \\times (90 \\times K_{cache} + 9 \\times K_{input} + 1 \\times K_{output}) \\times 64K / SuccessRate$。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N20",
+   "claim": "工作点C（低成本高重试敏感型）：针对通过率 $SuccessRate < 1.0$ 的情况，引入重试放大因子 $F_{retry} = 1 / SuccessRate$，若 $SuccessRate=0.8$，则总成本 $C_{task,C} = C_{base,low} \\times F_{retry} \\times TotalTokens$，其中 $C_{base,low}$ 为入门级硬件的低单价但低吞吐成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N21",
+   "claim": "对于27B模型（约48层，GQA头数:KV头数比例通常为8:1或类似优化配置），在64K上下文长度下，FP16精度的单流KV Cache显存占用约为 2 * 48 * 8 * 128 * 65536 * 2 bytes ≈ 12.9 GB/流；若采用INT8量化，该值减半至约 6.45 GB/流。",
+   "level": "L2",
+   "source": "search",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N22",
+   "claim": "主流数据中心GPU（如NVIDIA A100 80GB HBM2e）显存带宽为2039 GB/s，H100为3350 GB/s；消费级GPU（如RTX 4090）显存带宽为1008 GB/s。根据Roofline模型，27B模型FP16解码的理论最大吞吐量为 Bandwidth / Model_Size_Bytes，例如A100理论上限约为 2039 GB/s / 54 GB ≈ 37.7 tokens/s（单流无批量），实际需考虑KV Cache读取开销。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N23",
+   "claim": "在Prefix Caching场景下，90%的token来自缓存命中，这部分仅涉及KV Cache的读取（Memory Read）而非矩阵乘法计算，其延迟主要受限于显存带宽读取速度；9%的新输入token涉及Prefill计算（Compute Bound）；1%的输出token涉及Autoregressive Decoding（Memory Bound）。由于90:9:1的比例，系统整体瓶颈由KV Cache读取带宽和新token的Prefill计算共同决定，而非单纯的解码FLOPS。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N27",
+   "claim": "量化精度 b 的选取受限于模型参数量（27B）和硬件显存上限（如 80GB），b=4 是唯一能在单张高端卡上容纳大并发 KV Cache 的配置。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N6"
+   ]
+  },
+  {
+   "id": "N28",
+   "claim": "修正 N7 数值：对于 27B 模型（参考 Llama-3 架构，48 层，KV 头数 8，头维 128），64K 上下文 FP16 下单流 KV Cache 占用约为 12.9GB。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N29",
+   "claim": "修正 N7 数值：对于 27B 模型（48 层，KV 头数 8，头维 128），64K 上下文 INT8 下单流 KV Cache 占用约为 6.45GB。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N30",
+   "claim": "在 90:9:1 的缓存命中比例下，系统实际需处理的 Prefill 计算量仅为总上下文的 9%，大幅降低了计算受限阶段的压力。",
+   "level": "L3",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N31",
+   "claim": "在 90:9:1 的比例下，90% 的 token 仅需从显存读取 KV Cache（Memory Bound），其带宽需求约为 90% * 64K * (2*48*8*128*2 bytes) / T_prefill。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N7"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "解码阶段（Decode）受限于 Memory Bandwidth，单流延迟 t_decode ≈ W_size / BW_effective，其中 W_size 为权重显存占用。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "在 INT4 (W=13.5GB) 配置下，满足 50ms 延迟约束所需的最低显存带宽为 270 GB/s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N34",
+   "claim": "在 INT8 (W=27GB) 配置下，满足 50ms 延迟约束所需的最低显存带宽为 540 GB/s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N35",
+   "claim": "在 FP16 (W=54GB) 配置下，满足 50ms 延迟约束所需的最低显存带宽为 1080 GB/s，接近高端数据中心 GPU 的极限。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N8"
+   ]
+  },
+  {
+   "id": "N36",
+   "claim": "在 batch_size=1 且无 KV Cache 复用（或复用不改变权重读取量）的情况下，单步解码需读取全部权重矩阵 W (形状 d_model x d_ff 等)，其字节量为 27B * b_bits/8；若启用 GQA (KV heads << Q heads) 且 batch>1，KV Cache 读取量随 batch 线性增加，权重读取量不变，导致算术强度 AI = (2*P_flops) / (Bytes_weights + Bytes_KV_read) 随 batch 增大而上升，直至接近脊点转为计算受限。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N37",
+   "claim": "主流消费级 GPU (RTX 4090) HBM/GDDR6X 带宽约为 1008 GB/s，而数据中心 GPU (A100/H100) HBM2e/HBM3 带宽为 2039-3350 GB/s。对于 27B FP16 模型 (54GB 权重)，单流解码理论最大吞吐 = Bandwidth / Weight_Size。RTX 4090 极限约为 18.7 tok/s，A100 约为 37.7 tok/s。两者均远低于 20 tok/s 的硬约束所需的实际带宽效率（考虑到非理想访存，实际需更高带宽或更低精度）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N38",
+   "claim": "权重量化从 FP16 (2 bytes/token) 降至 INT4 (0.5 bytes/token) 可将权重读取字节量减少 4 倍，理论上将 Memory-Bound 阶段的解码速度提升 4 倍。例如，A100 上 27B INT4 模型权重仅 13.5GB，理论解码上限升至 ~150 tok/s，足以满足 20 tok/s 约束并留出巨大余量用于多路并发。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N9"
+   ]
+  },
+  {
+   "id": "N39",
+   "claim": "Prefill 阶段的计算量由新输入 token 数 N_new 决定，而非总上下文长度。若 90% 命中缓存，则 64K 上下文中仅 6.4K token 需进行 Prefill 计算。计算 FLOPs = 2 * P_params * N_new * (1 + FFN_ratio)。对于 27B 模型，单次任务的 Prefill FLOPs 约为 2 * 27e9 * 6400 * 3.5 ≈ 1.2 TFLOP，而非基于 64K 全量计算的 8.5 TFLOP。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N40",
+   "claim": "Prefill 阶段的算术强度极高（>100 FLOP/Byte），其耗时主要受限于 GPU 的峰值 FLOPS 而非带宽。对于 A100 (312 TFLOPS FP16)，计算 6.4K token 的 Prefill 理论耗时约为 1.2 TFLOP / 312 TFLOPS ≈ 3.8 ms。这一开销相对于解码阶段（每秒 20+ token，每个 token ~10-50ms）是可忽略的固定前置开销，不影响持续解码的 20 tok/s 约束。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N41",
+   "claim": "若缓存策略失效（Hit Rate < 50%），新输入 token 数量翻倍，Prefill 计算量和耗时也相应翻倍。此时 Prefill 可能成为短任务（Output length < 10 tokens）的主要延迟来源，但在长输出任务中仍被解码阶段主导。对于本题 90:9:1 的比例，Prefill 占比极低，不作为主要成本驱动因子。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N10"
+   ]
+  },
+  {
+   "id": "N42",
+   "claim": "现代高端 CPU (如 Intel Xeon Scalable 或 AMD EPYC) 的内存带宽通常在 200-400 GB/s (多通道 DDR5)。相比之下，GPU (A100) 带宽为 2 TB/s。在 Memory-Bound 解码场景下，CPU 的有效吞吐上限约为 GPU 的 1/10 至 1/5。即使使用 AVX-512 BF16/INT8 加速，CPU 的每瓦特性能也远低于 GPU。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N43",
+   "claim": "CPU 运行 27B 模型需将全部权重 (54GB FP16 或 13.5GB INT4) 载入系统内存。若使用 DDR5 6400 MT/s 双通道 (128 GB/s)，读取 54GB 权重需 ~420ms，远超 50ms/token 的约束。即使使用 8 通道服务器 CPU (1024 GB/s)，读取 54GB 需 ~53ms，刚好卡在极限边缘，且未考虑计算开销和内存控制器争用，实际延迟必然超标。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N44",
+   "claim": "虽然 CPU 单流性能差，但其单位算力成本（$/TFLOP 或 $/GB-s）可能低于 GPU。然而，由于需要通过极高的 Batch Size (如 64+) 来利用 CPU 的多核并行性以摊薄权重读取开销，这需要巨大的内存容量 (KV Cache + 权重) 和复杂的调度。在 20 tok/s 的硬约束下，CPU 方案通常需要 4-8 路并发才能勉强达标，导致总吞吐量低，单位任务成本反而高于 GPU 方案。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N11"
+   ]
+  },
+  {
+   "id": "N45",
+   "claim": "在 p=0.95 工作点下，单任务有效成本 C_eff 对硬件基础单价 C_base 的弹性为 1.0，对成功率 p 的弹性为 -1/p = -1.052，意味着硬件成本每降低 10%，有效成本仅降低 10%，而成功率每提高 1%（从 0.95 到 0.96），有效成本降低约 1.1%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N46",
+   "claim": "在 p=0.95 工作点下，重试带来的额外算力开销仅为 5.26%，远低于硬件性能差异（如 A100 vs L4 之间 3-5 倍的性能差距），因此选型应优先最大化绝对吞吐量以降低 C_base，而非优化重试逻辑。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N47",
+   "claim": "在 p=0.75 工作点下，单任务有效成本 C_eff 对硬件基础单价 C_base 的弹性仍为 1.0，但对成功率 p 的弹性为 -1/p = -1.333，意味着成功率每提高 1%（从 0.75 到 0.76），有效成本降低约 1.33%，敏感度高于 p=0.95 情况。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N48",
+   "claim": "在 p=0.75 工作点下，重试带来的额外算力开销高达 33.3%，若中等性能硬件的吞吐量仅为高性能硬件的 50%，则其有效吞吐 S_eff_mid = 0.5 * S_raw_high * 0.75 = 0.375 * S_raw_high，而高性能硬件 S_eff_high = 1.0 * S_raw_high * 0.75 = 0.75 * S_raw_high，中等硬件的有效吞吐仅为高性能硬件的 50%，但购置成本可能仅为 30-40%，存在交叉点。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N49",
+   "claim": "在 p=0.75 工作点下，若引入更优的提示工程或微调使成功率提升至 p=0.90，重试开销将从 33.3% 降至 11.1%，有效吞吐提升 20%，此时中等性能硬件的成本优势将被进一步削弱，因为高性能硬件的高吞吐能更好地吸收剩余的重试开销。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N50",
+   "claim": "工作点 W1（高性能低残值）：以 NVIDIA A100 80GB 为例，购入价 P_purchase ≈ $10,000，预期寿命 T_life = 3 年，期末残值率 R_residual ≈ 10%（二手市场流通性好），年折旧成本 C_depreciation = 10000 * (1 - 0.1) / 3 ≈ $3,000/年。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N51",
+   "claim": "工作点 W2（中等性能高残值）：以 NVIDIA L4 24GB 为例，购入价 P_purchase ≈ $3,000，预期寿命 T_life = 3 年，期末残值率 R_residual ≈ 5%（消费级/入门级数据中心卡流通性稍差），年折旧成本 C_depreciation = 3000 * (1 - 0.05) / 3 ≈ $950/年。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N52",
+   "claim": "工作点 W3（极致低成本极低残值）：以 AMD MI100 或旧款 V100 为例，购入价 P_purchase ≈ $1,500（二手），预期寿命 T_life = 2 年（驱动支持逐渐减少），期末残值率 R_residual ≈ 0%（几乎无二手价值），年折旧成本 C_depreciation = 1500 * (1 - 0) / 2 = $750/年。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N53",
+   "claim": "消费级/工作站GPU（如RTX 4090, L40S）的年故障率λ_failure通常在0.05-0.15之间，远低于数据中心级GPU（如A100/H100）的0.1-0.3，因为其运行温度较低且无7x24高负载压力。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N54",
+   "claim": "单次硬件故障的维修成本C_repair主要为更换费用，消费级GPU约为$500-$1500，数据中心GPU约为$10000-$30000，且需考虑备件库存或采购延迟成本。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N55",
+   "claim": "停机期间的机会成本C_downtime由停机时长T_outage与单位时间利润Margin_per_hour决定，T_outage包括诊断、采购、安装时间，通常为24-72小时，Margin_per_hour取决于业务SLA惩罚或收入损失。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N56",
+   "claim": "在典型本地部署场景下，离散故障成本C_discrete对总拥有成本TCO的贡献率通常小于5%（对于消费级硬件）或10%（对于数据中心硬件），属于二阶修正项，不应作为选型的主要驱动力，除非业务对可用性极度敏感。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N57",
+   "claim": "高功耗高性能工作点（如A100/H100）：满载功耗P_watt约为400W，峰值可达700W，η_power在持续解码负载下接近1.0，但在Prefill/Decode切换间隙会有波动，平均η_power约为0.8-0.9。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N58",
+   "claim": "低功耗高性价比工作点（如RTX 4090/L40S）：满载功耗P_watt约为350-450W，η_power在长时间推理中稳定在0.7-0.85，由于功耗墙限制，持续高负载下频率可能降低，但能效比（FLOPS/W）往往优于数据中心卡。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N59",
+   "claim": "电力成本敏感度分析：在电价C_kwh=$0.1/kWh的典型商业环境下，每增加100W持续功耗，年电力成本增加约$87.6 (100W × 8760h × $0.1/kWh)，这使得电力成本成为长期持有成本的重要组成部分，尤其是对于高TDP硬件。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N60",
+   "claim": "吞吐量-成本权衡工作点A（高性能低延迟）：选用A100/H100，Throughput_tokens较高（如>100 token/s/卡），但C_depreciation和C_power极高，适合高并发、低延迟要求的场景，单位Token成本在大规模集群下最低。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N61",
+   "claim": "吞吐量-成本权衡工作点B（性价比均衡）：选用RTX 4090/L40S，Throughput_tokens中等（如30-60 token/s/卡），C_depreciation和C_power适中，在单卡或小规模部署下，单位Token成本可能低于高端卡，因为高端卡的溢价未被充分利用。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N62",
+   "claim": "吞吐量-成本权衡工作点C（极致低成本/边缘）：选用CPU+大内存或低端GPU，Throughput_tokens极低（<10 token/s/单元），C_depreciation极低，但C_power相对其吞吐极高，仅适用于对延迟不敏感、并发极低的离线批处理场景，单位Token成本在高负载下不可接受。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N63",
+   "claim": "工作点A的单任务成本公式中，Token加权系数计算错误：正确公式应为 C_task,A = C_base/token × (1×W_cached + 1×W_input + 1×W_output) × F_retry，其中 W_cached/W_input/W_output 分别为 90K/9K/1K token，且缓存命中仅节省计算不节省存储带宽，不应按 '1/10' 简化成本。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N64",
+   "claim": "在27B模型64K上下文、90:9:1比例下，Prefill阶段（9K新token）的计算量约为 2×27B×9000 = 486 GFLOP，而Decode阶段（1K token）的内存读取量约为 1000×13.5GB = 13.5TB（FP16），两者耗时比取决于硬件算力与带宽比。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N65",
+   "claim": "工作点A假设的1000 token/s峰值吞吐仅在单流、无缓存、短上下文下成立；在64K上下文、90%缓存命中场景下，由于KV Cache读取带宽限制（~4-13GB/流），实际有效吞吐降至 T_eff = min(T_peak, BW_mem / KV_cache_size_per_stream)。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N66",
+   "claim": "工作点A的硬件利用率η_util并非恒定0.6，而是随并发流数N和上下文长度L变化：η_util(N,L) = T_actual(N,L) / T_peak，当N=1且L=64K时，η_util≈T_decode_single / T_peak << 1，导致单位Token成本远高于峰值假设。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N67",
+   "claim": "工作点B中，硬约束20 token/s对应的单流延迟上限50ms，在27B FP16模型下要求硬件有效带宽≥13.5GB/0.05s = 270GB/s，若硬件带宽低于此值则无法部署，需量化INT8或INT4以满足约束。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N68",
+   "claim": "工作点B的Token加权系数K_cache/K_input/K_output不应统一为1，而应反映各阶段的边际成本差异：K_cache≈0.1（仅KV读取，无计算），K_input≈1.0（Prefill计算+KV写入），K_output≈1.0（Decode计算+KV读取），总成本 = C_base × (90×0.1 + 9×1.0 + 1×1.0) × 64K / p。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N69",
+   "claim": "工作点B中η_util=0.6的假设未考虑长上下文下的内存碎片化和调度开销：在64K上下文、多流并发下，实际利用率η_util_actual = η_nominal × (1 - α_fragmentation - β_scheduling)，其中α,β为经验系数（通常0.1-0.2）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N70",
+   "claim": "工作点B的硬约束20 token/s在批量推理中可通过batching缓解：当batch size B≥2时，Decode阶段可共享权重读取，有效带宽需求降至 Model_Size / (B×0.05s)，从而允许更低带宽硬件满足约束。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N71",
+   "claim": "工作点C的重试放大因子F_retry=1/p仅适用于每次重试完整重算的场景；若支持增量重试（仅重做失败部分），则F_retry_incremental = 1/(p + (1-p)×r)，其中r为增量重试比例（通常0.2-0.5），显著降低总成本。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N72",
+   "claim": "工作点C中C_base,low的定义模糊：入门级硬件（如RTX 4090 24GB）在27B模型下无法容纳FP16权重（54GB>24GB），必须使用INT4量化（13.5GB），此时C_base,low = (C_depreciation + C_power) / T_INT4，其中T_INT4受带宽和量化精度影响。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N73",
+   "claim": "工作点C中SuccessRate=0.8的假设未考虑任务难度分布：若任务通过率呈Beta(α,β)分布，则期望重试次数E[retries] = (1-p̄)/(p̄×(1-p̄))，其中p̄为平均通过率，成本方差随任务难度异质性增加而扩大。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N74",
+   "claim": "27B模型（如Mistral/Llama架构）的单层KV Cache显存占用计算公式为 2 × n_kv_heads × d_head × 2 bytes，对于27B模型典型配置（n_kv_heads=8, d_head=128），单层占用为 2 × 8 × 128 × 2 = 4096 Bytes = 4 KB。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N21"
+   ]
+  },
+  {
+   "id": "N75",
+   "claim": "27B模型在64K上下文长度下的总KV Cache显存占用修正值为 48 layers × 4 KB/layer × 65536 tokens ≈ 12.58 GB，证实N21原估算12.9 GB（基于48层）比N7估算（4.1 GB，可能基于32层或不同头数）更符合27B大模型的层数事实，N7数值应视为低配模型或错误参数下的估算。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N21"
+   ]
+  },
+  {
+   "id": "N76",
+   "claim": "在A100 GPU上运行27B FP16模型时，单流解码的实际带宽利用率受限于小批量（Batch Size=1）时的内核启动开销和PCIe/显存控制器延迟，实际有效带宽通常仅为标称HBM带宽的70%-85%，即约1427-1733 GB/s，而非理论上限2039 GB/s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N77",
+   "claim": "27B模型FP16单流解码的实际理论吞吐量上限修正为 BW_effective / Model_Weight_Size，即 1733 GB/s / 54 GB ≈ 32.1 tokens/s（取85%利用率）或 1427 GB/s / 54 GB ≈ 26.4 tokens/s（取70%利用率），远低于N22基于标称带宽计算的37.7 tokens/s。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N78",
+   "claim": "对于RTX 4090 (1008 GB/s, GDDR6X)，其有效带宽利用率在小批量解码下约为标称值的80%（因GDDR6X延迟特性与HBM不同），有效带宽约806 GB/s，单流FP16解码上限为 806 / 54 ≈ 14.9 tokens/s，低于20 token/s的硬约束，因此RTX 4090在不使用INT8量化或大Batch的情况下不可行。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N79",
+   "claim": "在90:9:1的Token分布下，单个任务的总计算/带宽开销由三部分构成：1) 90%缓存命中部分仅消耗KV Cache读取带宽，每Token开销为 C_read_token = (KV_size_per_token) / BW_eff；2) 9%新输入部分消耗Prefill FLOPS，每Token开销为 C_prefill_token = (2 * P_model) / FLOPS_peak；3) 1%输出部分消耗解码带宽，每Token开销为 C_decode_token = W_bytes / BW_eff。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N23"
+   ]
+  },
+  {
+   "id": "N80",
+   "claim": "对于64K上下文，90%缓存命中意味着前57.6K Token无需Prefill计算，仅需加载其KV Cache。若KV Cache已常驻显存，这部分开销为纯内存读取；若需从CPU/SSD换入，则受PCIe带宽限制。假设KV Cache常驻，90%部分的带宽需求为 57.6K * 4 KB / BW_eff，而9%新输入（5.76K Token）的Prefill计算量为 5.76K * 2 * P_model FLOPs。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N23"
+   ]
+  },
+  {
+   "id": "N81",
+   "claim": "在27B INT4量化配置下（权重13.5GB），单张A100 GPU（2039 GB/s带宽，80GB显存）在满足20 token/s/流硬约束下的最大并发流数上限约为48路。计算依据：KV Cache占用12.9GB/流（FP16 KV）或6.45GB/流（INT8 KV），扣除权重后剩余显存约66GB，除以单流KV占用得并发上限；同时带宽瓶颈：总带宽需求 = N_streams * (W_int4 + KV_read) / 0.05s <= 2039 GB/s，解得N_streams <= 48。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N82",
+   "claim": "在27B INT4量化配置下，单张RTX 4090 GPU（24GB显存，1008 GB/s带宽）在满足20 token/s/流硬约束下的最大并发流数上限约为4路。计算依据：KV Cache占用6.45GB/流（INT8 KV），扣除权重13.5GB后剩余显存10.5GB，仅能容纳约1.6路完整KV Cache，若采用Offloading或极小Batch，实际受限于显存容量，最大并发流数为4（需共享KV或频繁换入换出，实际吞吐可能低于理论值）。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N83",
+   "claim": "在27B INT8量化配置下（权重27GB），单张A100 GPU（80GB显存）在满足20 token/s/流硬约束下的最大并发流数上限约为25路。计算依据：KV Cache占用12.9GB/流（FP16 KV），扣除权重27GB后剩余显存53GB，除以单流KV占用得并发上限；带宽瓶颈：总带宽需求 = N_streams * (W_int8 + KV_read) / 0.05s <= 2039 GB/s，解得N_streams <= 25。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N84",
+   "claim": "在27B FP16配置下（权重54GB），单张A100 GPU（80GB显存）在满足20 token/s/流硬约束下的最大并发流数上限仅为2路。计算依据：KV Cache占用12.9GB/流（FP16 KV），扣除权重54GB后剩余显存26GB，除以单流KV占用得并发上限；带宽瓶颈：总带宽需求 = N_streams * (W_fp16 + KV_read) / 0.05s <= 2039 GB/s，解得N_streams <= 2。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N87",
+   "claim": "b=4 配置在 20 token/s 硬约束下的可行性验证：RTX 4090 (BW_eff=806GB/s) 单流解码极限 59.7 token/s > 20 token/s，满足约束；而 FP16 配置下 RTX 4090 仅 14.9 token/s < 20 token/s，不满足约束",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N27",
+    "N28",
+    "N29"
+   ]
+  },
+  {
+   "id": "N89",
+   "claim": "若模型未采用 GQA 而是 MHA (Multi-Head Attention, n_kv_heads=n_heads=32)，则 FP16 单流 KV Cache 占用将增至 51.7GB，A100 单卡仅能支持 1 路并发 (floor((80-54)/51.7)=0, 实际需双卡或卸载)，这凸显了 GQA 对显存效率的关键作用",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N27",
+    "N28",
+    "N29"
+   ]
+  },
+  {
+   "id": "N91",
+   "claim": "INT8 量化对 KV Cache 精度的潜在影响：相比 FP16，INT8 的量化误差可能导致长上下文（64K）下的注意力分数偏差累积，需通过 Scale/Zero-point 校准或混合精度（KV Cache 保持 FP16）来平衡显存与精度，纯 INT8 KV Cache 在 64K 长度下可能引入 >5% 的 perplexity 上升",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N27",
+    "N28",
+    "N29"
+   ]
+  },
+  {
+   "id": "N92",
+   "claim": "90%缓存命中部分（57.6K tokens）的Prefill计算量严格为0，其唯一开销为KV Cache加载，若常驻显存则耗时趋近于0（仅内存控制器延迟），若需从CPU/SSD换入则受限于PCIe 4.0 x16带宽（~32GB/s），耗时约 12.9GB/32GB/s ≈ 0.4秒，远小于Decode阶段，故该部分不构成计算瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N30"
+   ]
+  },
+  {
+   "id": "N93",
+   "claim": "9%新输入部分（5.76K tokens）的Prefill计算量为 2 × 27×10^9 × 5760 ≈ 311 GFLOP，在A100 FP16（312 TFLOPS）下理论耗时约 1ms，在实际利用率70%下约 1.4ms，表明Prefill阶段即使存在9%的新增计算，其绝对耗时也极短，不构成整体延迟的主要组成部分。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N30"
+   ]
+  },
+  {
+   "id": "N94",
+   "claim": "1%输出部分（1K tokens）的Decode带宽需求为 1000 tokens × 13.5GB (INT4权重) / 20 tokens/s = 675 GB·s，若硬件有效带宽为1000 GB/s，则耗时675ms，占总任务时间（Prefill 1.4ms + Decode 675ms）的99.8%，证实Decode阶段是绝对主导因子，Prefill压力降低对总成本影响<0.1%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N30"
+   ]
+  },
+  {
+   "id": "N95",
+   "claim": "90%缓存命中部分的KV Cache读取带宽需求并非均匀分布在Prefill阶段，而是发生在Prompt处理初期；若KV Cache已驻留显存，其“读取”实为注意力计算中的内存访问，有效带宽需求取决于Attention Kernel的算术强度（Arithmetic Intensity ≈ 2*N_heads*d_head^2 / (2*N_heads*d_head*2bytes) ≈ 32 FLOP/Byte），在HBM带宽2TB/s下，算力需求仅64 TFLOPS，远低于GPU峰值，故瓶颈确认为内存带宽而非计算。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N31"
+   ]
+  },
+  {
+   "id": "N96",
+   "claim": "对于9%新输入部分，Prefill阶段的算术强度极高（AI ≈ N_seq / 2，对于5.76K序列，AI ≈ 2880 FLOP/Byte），远超GPU脊点（~150 FLOP/Byte for A100），因此该阶段严格为Compute Bound，带宽需求可忽略不计，主要耗时由FLOPS决定，与N30中N86节点一致。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N31"
+   ]
+  },
+  {
+   "id": "N97",
+   "claim": "在90:9:1分布下，系统总带宽消耗中，90%缓存命中部分贡献了约 57.6K * 4KB = 230GB 的数据移动量（假设KV常驻），而9% Prefill部分贡献约 5.76K * (Weights + Activations) ≈ 5.76K * 54GB (若每次重读权重，实际为流式) ，但在连续Prefill中权重只需读一次（54GB），故缓存部分的带宽流量（230GB）是Prefill权重读取（54GB）的4.2倍，证实90%部分确实是带宽消耗的主体。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N31"
+   ]
+  },
+  {
+   "id": "N99",
+   "claim": "工作点W_B（性价比均衡）：采用RTX 4090 INT4，有效带宽806 GB/s（N78），权重13.5GB，单流Decode延迟 t = 13.5GB / 806GB/s ≈ 16.7ms，对应吞吐59.8 tokens/s，远超20 tokens/s约束，且显存占用低（13.5GB+KV），支持更高并发，单位Token成本显著低于A100 FP16。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N32"
+   ]
+  },
+  {
+   "id": "N100",
+   "claim": "工作点W_C（极致低成本/边缘）：采用AMD MI100或旧款V100 INT4，假设有效带宽400 GB/s，权重13.5GB，单流Decode延迟 t = 13.5GB / 400GB/s ≈ 33.75ms，对应吞吐29.6 tokens/s，仍满足20 tokens/s约束，但若带宽降至337 GB/s以下则不可行，此工作点硬件折旧极低，适合大规模并行降低单任务摊销成本。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N32"
+   ]
+  },
+  {
+   "id": "N101",
+   "claim": "在INT4配置下，若并发流数N=1，KV Cache需从HBM读取的额外带宽开销约为 12.9GB/0.05s = 258 GB/s，叠加权重读取的270 GB/s，总有效带宽需求升至528 GB/s，导致标称带宽低于此值的硬件（如部分中端卡）不可行。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N33"
+   ]
+  },
+  {
+   "id": "N102",
+   "claim": "在INT4配置下，若并发流数N=4，权重读取带宽需求摊薄至 13.5GB/(4*0.05s) = 67.5 GB/s，但KV Cache总读取带宽升至 4*12.9GB/0.05s = 1032 GB/s，此时瓶颈由权重读取转变为KV Cache聚合读取，要求硬件具备>1TB/s的有效HBM带宽。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N33"
+   ]
+  },
+  {
+   "id": "N103",
+   "claim": "在INT8配置下，若并发流数N=2，权重读取带宽需求为 27GB/(2*0.05s) = 270 GB/s，KV Cache读取带宽为 2*12.9GB/0.05s = 516 GB/s，总有效带宽需求约786 GB/s，该值低于A100/H100的有效带宽上限，但接近RTX 4090的极限，是性价比与性能的平衡点。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N34"
+   ]
+  },
+  {
+   "id": "N104",
+   "claim": "在INT8配置下，若并发流数N=1，总带宽需求为 (27+12.9)/0.05 = 798 GB/s，该数值略高于N87的双流场景，表明在INT8精度下，单流运行的带宽效率低于双流运行，主要因为权重读取未得到充分摊销。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N34"
+   ]
+  },
+  {
+   "id": "N105",
+   "claim": "在FP16配置下，若并发流数N=1，总带宽需求为 (54+12.9)/0.05 = 1338 GB/s，该数值已超过大多数消费级GPU（如RTX 4090 ~1000 GB/s）的有效带宽上限，导致FP16单流在满足50ms延迟时仅能在顶级数据中心卡（如A100/H100）上可行。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N35"
+   ]
+  },
+  {
+   "id": "N106",
+   "claim": "在FP16配置下，若并发流数N=2，总带宽需求为 (54/2 + 2*12.9)/0.05 = 1236 GB/s，虽然相比单流有所下降，但仍高于RTX 4090的有效带宽，且接近A100的峰值，表明FP16在多流场景下对带宽的压力依然巨大，性价比劣势明显。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N35"
+   ]
+  },
+  {
+   "id": "N107",
+   "claim": "在 batch_size=1 且 KV Cache 未复用（或复用不改变权重读取主导地位）时，单步解码的算术强度 AI_batch1 = (2 * P_flops * 1) / (W_bytes + KV_bytes_per_step)，其中 W_bytes = 27B * b_bits/8，KV_bytes_per_step ≈ 0（因仅读取当前 token 对应的 KV 向量，远小于 W_bytes），故 AI_batch1 ≈ 2 * P_flops / W_bytes。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N36"
+   ]
+  },
+  {
+   "id": "N108",
+   "claim": "随着 batch_size B 增大，KV Cache 读取量线性增加至 B * KV_bytes_per_token，而权重读取量 W_bytes 保持不变，导致算术强度 AI_B = (2 * P_flops * B) / (W_bytes + B * KV_bytes_per_token)。当 B 足够大时，AI_B 趋近于 2 * P_flops / KV_bytes_per_token，若该值超过硬件脊点 AI_roofline，则瓶颈转为计算受限。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N36"
+   ]
+  },
+  {
+   "id": "N111",
+   "claim": "权重量化从 FP16 降至 INT4 时，权重读取字节量 W_bytes 从 54GB 降至 13.5GB（减少 4 倍），但激活值（Activations）和 KV Cache 仍保持 FP16/FP32 精度以避免精度损失导致的任务失败率上升。因此，仅权重读取部分受益，总内存流量中的 KV Cache 读取部分（约占长上下文解码流量的 50-80%）未获得带宽收益。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N38"
+   ]
+  },
+  {
+   "id": "N112",
+   "claim": "在 A100 上运行 27B INT4 模型，假设 KV Cache 仍为 FP16 且单流 KV 占用 12.9GB，单步解码内存流量 = W_bytes_INT4 + KV_bytes_read ≈ 13.5GB + 12.9GB = 26.4GB（若每步读取全量 KV 近似，实际为增量，但此处取上限估算）。有效带宽 2039 * 0.85 ≈ 1733 GB/s。理论单流吞吐上限 = 1733 / 26.4 ≈ 65.6 tok/s。即便考虑 KV 读取优化，上限仍远高于 20 tok/s，证实 INT4 在 A100 上具有巨大并发余量。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N38"
+   ]
+  },
+  {
+   "id": "N113",
+   "claim": "在 N39 的 Prefill FLOPs 公式中，FFN_ratio 不应为常数 3.5，而应展开为模型架构参数：FFN_ratio = 2 * d_ff / d_model。对于典型的 27B Llama/Mistral 架构（d_model=4096, d_ff=14336），FFN_ratio ≈ 7.0，导致 N39 的低估了约 2 倍。修正后的单层 FLOPs 约为 2 * 27e9 * 6400 * (1 + 7.0) ≈ 2.4 TFLOP。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N39"
+   ]
+  },
+  {
+   "id": "N114",
+   "claim": "Prefill 阶段的实际计算瓶颈并非峰值 FLOPS，而是 Attention 部分的内存带宽受限（Memory-Bound）。对于 6.4K 新 token 的 Prefill，Attention 计算需读取 KV Cache 并生成新 KV，其算术强度约为 O(L) FLOP/Byte，在 L=64K 时虽高，但 Linear 层（FFN/Projection）在 Batch=1 时仍是 Memory-Bound，实际耗时受限于带宽而非算力，修正后 Prefill 耗时约为 max(FLOPs/FLOPS_peak, Bytes/BW_eff)。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N39"
+   ]
+  },
+  {
+   "id": "N115",
+   "claim": "N40 中 A100 的 Prefill 理论耗时 3.8ms 基于 FP16 峰值算力 312 TFLOPS，但未考虑 Tensor Core 的利用率。在实际 cuBLAS/cuDNN 实现中，对于非方阵或维度非对齐的矩阵乘法，Tensor Core 利用率通常仅为 50%-70%。因此实际有效算力约为 156-218 TFLOPS，修正后的 Prefill 耗时约为 5.5-7.7 ms，而非 3.8 ms。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N40"
+   ]
+  },
+  {
+   "id": "N116",
+   "claim": "N40 声称 Prefill 开销可忽略是基于单任务视角。但在高并发场景下（如 N=10 流），Prefill 是计算密集型操作，会占用 GPU 算力资源，导致 Decode 阶段可用算力减少。若采用时分复用（Time-Slicing），Prefill 的 5-8ms 延迟会直接阻塞该流的 Decode 步骤；若采用空间复用（Batching），Prefill 的高算术强度优势，但会增加其他流 Decode 的等待时间。需量化 Prefill 对整体系统吞吐的挤占效应。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N40"
+   ]
+  },
+  {
+   "id": "N117",
+   "claim": "N41 中缓存命中率 <50% 的假设缺乏依据。在本地部署固定任务场景下，若前缀（Prefix）完全相同且未被驱逐，命中率应为 100%。若命中率下降至 50%，意味着前缀未命中或部分前缀变更。需定义‘缓存失效’的具体机制：是 LRU 驱逐（需显存 > 总 KV Cache 容量）还是 Prompt 动态变化？若是 LRU 驱逐，需计算 KV Cache 总容量与并发流数的临界点。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N41"
+   ]
+  },
+  {
+   "id": "N118",
+   "claim": "N41 断言 Prefill 不作为主要成本驱动因子，但这仅适用于 Output Length >> Input Length 的场景。对于本题 90:9:1 的比例，Output (1K) 远小于 Cached Input (90K) 和 New Input (9K)。若缓存失效导致 New Input 翻倍至 18K，Prefill 计算量增加 100%，而 Decode 计算量不变。此时 Prefill 占总计算量的比例从 ~15% 升至 ~30%，成为显著的二阶成本因子，尤其在算力受限硬件上。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N41"
+   ]
+  },
+  {
+   "id": "N119",
+   "claim": "在 27B 模型单流解码（Memory-Bound）场景下，CPU 的有效吞吐上限 T_cpu 严格等于 有效内存带宽 BW_eff_cpu / 模型权重大小 W_bytes。对于 8 通道 DDR5-4800 服务器（标称 ~307.2 GB/s），考虑 85% 带宽利用率，T_cpu ≈ 261.1 GB/s / 54 GB ≈ 4.83 token/s。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N120",
+   "claim": "在 27B 模型 64K 上下文、90% 缓存命中场景下，CPU 单流处理缓存命中部分的耗时 t_cache 为 KV Cache 读取量除以有效带宽。KV Cache 大小约 12.58 GB，t_cache ≈ 12.58 GB / 261.1 GB/s ≈ 48.2 ms。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N121",
+   "claim": "CPU 方案在满足 20 token/s 硬约束下的最小并发流数 N_min 由显存/内存容量限制决定。27B FP16 权重 54 GB + 单流 KV 12.58 GB，若系统内存 256 GB，最大流数 N_max = floor((256-54)/12.58) ≈ 16 路。由于单流吞吐仅 ~4.8 tok/s，需 Batch 聚合，但 CPU 批量推理效率提升有限，实际单流速度可能进一步下降。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N122",
+   "claim": "在 8 通道 DDR5-4800 (标称 307.2 GB/s) 下，CPU 单流解码单步延迟 t_step = W_bytes / BW_eff = 54 GB / (307.2 * 0.85) GB/s ≈ 207.5 ms，对应吞吐 4.82 token/s，远小于 20 token/s 的硬约束（要求延迟 ≤ 50 ms）。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N123",
+   "claim": "为满足 20 token/s 约束，CPU 需将 Batch Size 提升至 B ≥ 4.82 / 20 * 1 的倒数逻辑不适用，因为 Batch 推理中权重读取被分摊，但 KV 读取随 Batch 线性增加。实际上，若 Batch=B，权重读取耗时 t_weight = W_bytes / (BW_eff * B)，但 KV 读取耗时 t_kv = (B * KV_size) / BW_eff。总耗时 t_total = t_weight + t_kv + t_compute。要使 t_total ≤ 50ms，需求解 B。由于 t_kv 主导，B 越大 t_kv 越大，CPU 无法通过增大 B 同时降低单流延迟，反而增加总延迟，故 CPU 在 64K 长上下文下无法满足 20 tok/s/流 约束。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N124",
+   "claim": "若强行使用 CPU 且忽略硬约束，仅计算理论最低延迟：在 12 通道 DDR5-5600 (标称 537.6 GB/s) 顶级服务器配置下，t_step_min = 54 GB / (537.6 * 0.85) ≈ 118.4 ms，仍高于 50 ms 约束，表明即使顶级 CPU 硬件也无法通过纯内存带宽突破 20 token/s 的物理瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N125",
+   "claim": "CPU 的单位算力成本 C_unit_cpu = (C_depreciation_cpu + C_power_cpu) / T_eff_cpu。假设顶级服务器年折旧 $2000，功耗 300W，电费 $0.1/kWh，年电力成本 $262.8。T_eff_cpu ≈ 4.82 token/s。C_unit_cpu ≈ ($2262.8 / (4.82 * 3600 * 24 * 365)) / 1000 ≈ $8.8e-5 /token。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N126",
+   "claim": "对比 GPU (A100) 的单位算力成本：C_unit_gpu = ($3000 + $3500) / (32.1 * 3600 * 24 * 365) ≈ $7.8e-5 /token。虽然 CPU 与 GPU 单位成本相近，但 CPU 吞吐仅为 GPU 的 15%，且 GPU 支持更高并发。在重试放大因子 F_retry=1.333 下，CPU 的有效成本 C_eff_cpu = C_unit_cpu * F_retry * (Total_Tokens / Throughput_Cpu)，由于 Throughput_Cpu 低，总任务成本显著高于 GPU。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N127",
+   "claim": "CPU 方案要达到与 GPU 相同的单任务成本，需将吞吐提升至 T_required = T_cpu * (C_task_gpu / C_task_cpu)。鉴于 CPU 单流吞吐受限，需极大 Batch Size，但受内存限制，最大 Batch 下 CPU 总吞吐仍仅为 GPU 的 1/5 至 1/10，因此 CPU 方案在成本上不具备竞争力，除非任务对延迟完全无感且并发极低，但这与 20 token/s 硬约束矛盾。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N130",
+   "claim": "在 p=0.95 工作点下，若硬件性能（吞吐 S_raw）翻倍而单价不变，有效吞吐 S_eff = S_raw * p 也翻倍，单位任务成本 C_task = C_base / S_eff 减半；此时若保持 p=0.95 不变，C_eff 对 S_raw 的弹性为 -1.0，表明性能提升的收益与成本降低的收益在量级上等价。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N45"
+   ]
+  },
+  {
+   "id": "N131",
+   "claim": "在 p=0.95 工作点下，若硬件性能提升导致 C_base 上升 50% 但吞吐提升 100%（如从 L4 升级到 A100），净成本变化取决于 C_base/S_raw 比值的变化；若原比值为 R_old，新比值为 R_new = 1.5 * C_base / (2 * S_raw) = 0.75 * R_old，有效成本降低 25%，验证了高性能硬件在 p 较高时的成本优势。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N46"
+   ]
+  },
+  {
+   "id": "N132",
+   "claim": "在 p=0.95 工作点下，重试开销占比为 (1-p)/p = 5.26%；若硬件性能差距为 K 倍（如 A100 vs L4 K=4），则高性能硬件的单位时间成本优势需满足 C_base_high/C_base_low > 1/K * (1 + (1-p)/p) 才能被重试开销抵消；计算得 1/4 * 1.0526 = 0.263，即高性能硬件单价需低于低端硬件的 26.3% 才不划算，通常高性能硬件单价更高，故应选高性能。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N46"
+   ]
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 18,
+   "n_total": 23,
+   "gain": 0.968,
+   "S_alpha_corr": 17.76,
+   "frontier": 5,
+   "verified": 15,
+   "reworked": 4,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 17,
+    "quotient": 6
+   },
+   "contradictions_found": 1,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 58,
+   "n_total": 81,
+   "gain": 0.918,
+   "S_alpha_corr": 67.11,
+   "frontier": 18,
+   "verified": 48,
+   "reworked": 10,
+   "dropped_redundant": 3,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 57,
+    "quotient": 24
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 3,
+   "n_new": 39,
+   "n_total": 120,
+   "gain": 0.898,
+   "S_alpha_corr": 109.68,
+   "frontier": 58,
+   "verified": 36,
+   "reworked": 0,
+   "dropped_redundant": 20,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 84,
+    "quotient": 36
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}

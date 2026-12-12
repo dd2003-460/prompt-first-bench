@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-08 手机 问题评估报告（PB-04）
-# 输入：questions/personal-08-phone.txt + gold/personal-08/tree.{md,json} + conditions.json(phone=empty)
+# 输入：questions/q8-phone.txt + gold/personal-08/tree.{md,json} + conditions.json(phone=empty)
 # 机械基线(tree.json)：17 节点 / 12 叶子 = S-a 1 + B 6 + A 5；欠定维度数=5
 
 ## 1 题目可解性

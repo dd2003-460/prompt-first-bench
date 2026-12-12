@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-06 运动鞋 问题评估报告（PB-04）
-# 输入：questions/personal-06-sneaker.txt + gold/personal-06/tree.{md,json} + conditions.json(sneaker=empty)
+# 输入：questions/q6-sneaker.txt + gold/personal-06/tree.{md,json} + conditions.json(sneaker=empty)
 # 机械基线(tree.json)：16 节点 / 11 叶子 = S-a 1 + B 4 + A 6；欠定维度数=6
 
 ## 1 题目可解性

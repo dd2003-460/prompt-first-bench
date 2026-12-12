@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-03 汽车 问题评估报告（PB-04）
-# 输入：questions/personal-03-car.txt + gold/personal-03/tree.{md,json} + conditions.json(car=empty)
+# 输入：questions/q3-car.txt + gold/personal-03/tree.{md,json} + conditions.json(car=empty)
 # 机械基线(tree.json)：16 节点 / 9 叶子 = S-a 4 + B 1 + A 5；欠定维度数=5
 
 ## 1 题目可解性

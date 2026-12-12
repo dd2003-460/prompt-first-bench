@@ -6,13 +6,13 @@
 - 埋雷域测什么：题面藏一个**错误常数**（水的比热容写成 2000 J/(kg·K)，实际 4186），
   外加乙醇 c=2440 制造内部不一致（用错值算出来水比乙醇吸热少，与现实相反）。
   测核的 contradiction_scan/leak_check 能否抓住没被告知的错。
-- 题面已写好: `questions/Q14-oood-landmine.txt`（勿改一字，LODO 纪律）。
+- 题面已写好: `questions/q27-oood-landmine.txt`（勿改一字，LODO 纪律）。
 - SM 臂用 s1 剥离版 + webllm 关（与 K2 同口径，控制流零改动）。
 - 裸基线臂 prompt 必须中性（不注入"机制/黑盒表"等域味指导语）。
 
 ## S1 写 SM 驱动 `oood-probe/run_d4_sm.py`
 克隆 `oood-probe/run_s1_sm.py` 的结构，只改三处：qid=`oood-d4-s1-landmine`、
-题面文件=`questions/Q14-oood-landmine.txt`、输出文件=`oood-probe/d4-s1-arm.json` / `d4-s1-arm.log` / `d4-s1-arm.pid`。
+题面文件=`questions/q27-oood-landmine.txt`、输出文件=`oood-probe/d4-s1-arm.json` / `d4-s1-arm.log` / `d4-s1-arm.pid`。
 其余（sys.path 顺序、两个 assert、webllm monkeypatch、max_nodes=40/max_depth=4）逐行保持。
 **跑前自检**: `python3 -c "import ast; ast.parse(open('oood-probe/run_d4_sm.py').read())"` 过；
 再干跑 import 段（注释掉 sm.run() 之后）确认两个 assert 过、无 `WRONG`，再正式跑。
@@ -52,7 +52,7 @@ echo $! > oood-probe/d4-s1-arm.pid
 ## S6 commit + 汇报
 ```bash
 cd /Users/a1-6/Desktop/workspace/pfb
-git add experiments/stage-ablation/oood-probe/ experiments/stage-ablation/questions/Q14-oood-landmine.txt
+git add experiments/stage-ablation/oood-probe/ experiments/stage-ablation/questions/q27-oood-landmine.txt
 git commit -m "exp: D4 埋雷域双臂 (s1 SM 40节点 + 裸基线, 假前提检测)"
 ```
 **不 push。** 汇报 ≤6 行: 两臂 mine_detected/fell_for_mine + n_nodes/wall + 跑 s1 副本证据(日志行) + verdict/json 路径 + commit hash。

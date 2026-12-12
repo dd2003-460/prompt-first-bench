@@ -1,6 +1,6 @@
 # Q9 Gold Tree — VLM 四路线对比（CLIP / SAM / GPT-4V / Gemini）：任务-架构匹配判据
 
-> 题面：`bench/questions/Q9-vlm-arch.txt`｜域：AI/ML — multimodal architecture（B 面域内新题）
+> 题面：`bench/questions/q13-vlm-arch.txt`｜域：AI/ML — multimodal architecture（B 面域内新题）
 > **独立调研声明：本树全部数值来自 T50 任务期间的独立调研（arXiv 一手 abstract + 公开技术页/数据集卡，观察日 2026-11-07），未引用 `gold-tree.md`（Q1）及任何 Q1-Q5 gold 内容。**
 > 节点计数：**34 节点 / 主干深度 4 / 叶子 27 个**（含 4 个黑盒叶子）。
 

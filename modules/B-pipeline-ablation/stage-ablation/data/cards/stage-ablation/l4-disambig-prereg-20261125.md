@@ -6,7 +6,7 @@
 
 ## 设计（单 run，budget 300，vLLM 空闲时跑）
 
-- 题面：`experiments/stage-ablation/l4-disambig-question.txt`（消歧义版）
+- 题面：`experiments/stage-ablation/q19-disambig.txt`（消歧义版）
 - 相对原题面（`s8b_pilot.py` QUESTIONS['gpu']）的三处消歧：
   1. 上下文 32K 下限 → **64K 定值**（gold 锚）
   2. 候选"自行搜索" → **固定 5 类**（3090/V100/M2Ultra/L40S/A100，gold 候选集）
@@ -16,7 +16,7 @@
   ```bash
   cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
   SM_SEED=42 SM_SYNTH_FULL=1 python3 -u s5_state_machine.py l4-disambig \
-    --qid=l4-disambig --question-file l4-disambig-question.txt \
+    --qid=l4-disambig --question-file q19-disambig.txt \
     --obj-mode=formula --synth --max-nodes 300 --max-depth 5
   ```
   产物：`runs-s5-sm-l4-disambig.json` + `-synth.json` + `checkpoints/`。

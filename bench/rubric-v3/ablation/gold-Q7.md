@@ -1,6 +1,6 @@
 # Q7 Gold Tree — SSD RAID vs HDD+SSD 分层 vs 云对象存储：每 TB 年有效可用容量成本
 
-> 题面：`bench/questions/Q7-storage-arch.txt`｜域：storage（与 Q1–Q5 的 AI/ML 无重叠）
+> 题面：`bench/questions/q11-storage-arch.txt`｜域：storage（与 Q1–Q5 的 AI/ML 无重叠）
 > 全部数值来自任务期间的独立调研（2026-08 ~ 2026-11 的价目页/规格页/政策文件），**未引用 `gold-tree.md`（Q1）任何数值**。
 > 节点计数：**44 节点 / 主干深度 4 / 叶子 16 个**。汇率 1 USD = 7.1 CNY（conf 0.8，随时波动，见 §未验证）。
 

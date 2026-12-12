@@ -1,6 +1,6 @@
 # Q6 Gold Tree — CDN vs 自建边缘节点：每千请求的 P99 延迟成本
 
-> 题面：`bench/questions/Q6-network-arch.txt`｜域：networking（与 Q1–Q5 的 AI/ML 无重叠）
+> 题面：`bench/questions/q10-network-arch.txt`｜域：networking（与 Q1–Q5 的 AI/ML 无重叠）
 > 全部数值来自任务期间的独立调研（2026-08 ~ 2026-11 公开定价页/规格页），**未引用 `gold-tree.md`（Q1）任何数值**。
 > 节点计数：**41 节点 / 主干深度 4 / 叶子 15 个**。
 

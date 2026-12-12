@@ -165,7 +165,7 @@
 | `data/source-verify-cache.json` | {"https://zhuanlan.zhihu.com/p/2073510788808041813|24|GB": " | B 侧监控/校验状态文件 |
 | `data/source-verify.json` | [ | B 侧监控/校验状态文件 |
 | `data/verify-results.json` | { | B 侧监控/校验状态文件 |
-| `misc/l4-disambig-question.txt` | 你要在本地工作站上推理 Qwen3-27B 模型，不设硬性延迟指标（延迟是性能变量，由硬件和部署配置决定，不作为前置约束 | 杂项 |
+| `misc/q19-disambig.txt` | 你要在本地工作站上推理 Qwen3-27B 模型，不设硬性延迟指标（延迟是性能变量，由硬件和部署配置决定，不作为前置约束 | 杂项 |
 
 ## 未归属目录（15 项，按目录整体登记）
 

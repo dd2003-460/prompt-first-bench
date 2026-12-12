@@ -137,7 +137,7 @@ GOLD = {
         "每个关键数字标注来源（刚查到的 vs 凭记忆的），不确定的标 [待核验]；最终推荐必须是条件性的（在什么利用率/电价/采购时点下哪张卡最优），不能给无条件排名",
     ],
     # l4-disambig (2026-11-25 补: 队列 STEP1 synth 崩溃根因 = 本 qid 缺 gold 条目,
-    # judge() KeyError。要点从 l4-disambig-question.txt 的显式要求 + gold 锚机械导出,
+    # judge() KeyError。要点从 q19-disambig.txt 的显式要求 + gold 锚机械导出,
     # 非事后编造: 64K 定值/固定 5 候选/c_pass 口径/卡数自由变量均为题面原文)。
     "l4-disambig": [
         "上下文 64K 定值: KV cache 与显存余量按 64K 估算（不得退回 32K 口径）",

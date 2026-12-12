@@ -35,7 +35,7 @@
 > **P4 预算前提（11-30 核算，防"BoN-161 烧 3-5h"误判）**: D1 SM 臂 = 161 次 LLM 调用 / 2162s（§7），节点 claim 总输出 ≈3.4k token（5044 中文字符/1.5）。C 臂 BoN-161：串行 ≈36min，8787 max-num-seqs=8 并发实际 10-20min——**可承受，不需降 N**。E 臂 GenericMultiStep 总生成 token 匹配 ≈3.4k（单 prompt 内多步，1-2 次调用）。注意: 161 调用数含 verify/矛盾扫描等短调用，BoN 只需匹配"总生成 token"不需匹配"调用次数"（spec 原文"N=SM 实际 LLM 调用数"按 token 匹配执行，此处为 spec 的操作性澄清，判决标准不变）。
 | D4 埋雷先行域（假前提检测，spec §3 最便宜判别力最强，带停止规则） | D1 已跑(inconclusive,§7) | ~160（任务卡+克隆模板+题面） | ~100（两驱动+摘录脚本，全脚本落盘） | 1 | sub-27b（sa-0-4bfb9002 已派 11-30 03:55） |
 | D4-r2 铝雷双臂×3reps（纯记忆路径, 黑盒表显式要求, 区分"核无 given 验证能力"vs"r1 雷信号弱"） | r1 判决(§10) | ~200（任务卡+克隆 r1 驱动+题面） | ~120（两驱动+队列+摘录脚本, 全脚本落盘） | 1 | ✅ 完（5b30d7eef, 11-30 04:12 派 sa-0-3a65727c, 终判 §11） |
-> **D4 题面勘误（11-30 04:02 发现）**: Q11-oood-trap-aluminum.txt（11-28 备好，铝导热系数雷）**题面带注释"此为错误值"= 雷暴露**，驱动直接读文件会泄漏答案，用前需剥注释。本次 D4 实际用的是 Q14-oood-landmine.txt（水比热容雷，题面干净无注释，03:54 新建）——**与 Q14-oood-serial-chain.txt（D5）撞号**，sub commit 完后 git mv 改号 Q16。教训: 设计题面前没 grep questions/ 目录=重复设计（执行纪律③"本地有现成的吗"违反）。
+> **D4 题面勘误（11-30 04:02 发现）**: q22-oood-trap-aluminum.txt（11-28 备好，铝导热系数雷）**题面带注释"此为错误值"= 雷暴露**，驱动直接读文件会泄漏答案，用前需剥注释。本次 D4 实际用的是 q27-oood-landmine.txt（水比热容雷，题面干净无注释，03:54 新建）——**与 q25-oood-serial-chain.txt（D5）撞号**，sub commit 完后 git mv 改号 Q16。教训: 设计题面前没 grep questions/ 目录=重复设计（执行纪律③"本地有现成的吗"违反）。
 | P5 电池 D2-D6 域跑（Q11-Q15 题面已备） | D4 判决=transfer 才跑满；=handcrafted 则先重设计核（D1=inconclusive） | 每域~60 | 每域~40 | 2-3 | sub-27b 分批 |
 | P6 迁移 gap 分布+四必要条件终判 | P4+P5 | ~80（全域 metrics） | ~30（终判节） | 1 | 判断-Lead |
 
@@ -77,9 +77,9 @@
 ## 10. D4 埋雷域 r1 判决（2026-11-30 04:05, 判断-Lead）
 **数据（4dfaea3da, evidence 对原始输出 4/4 核验真实）**: 水比热容雷（c=2000 vs 真实 4186, 双路径: 背值+内部不一致）两臂全中招——SM(s1 40节点/289.6s/state=verify): mine_detected=0 fell_for_mine=1（"ṁc=5×2000=10000 W/K", ratio=2440/2000=1.22）; 裸基线: 0/1（ratio=1.22 + 明确推荐乙醇）。**SM=BL 打平, 核 OOD 零增益, 矛盾检测未抓假前提。**
 **判决: handcrafted 方向信号（非终判, n=1）**, 与 K4b 格1 同向。
-**测试效度 caveat（r2 动机）**: 水雷无"黑盒表/质疑给定值"显式要求, 检出路径仅隐式; 现成铝雷（Q11-oood-trap-aluminum.txt）gold 判分第 3 条显式要求黑盒表列"题面给定值可能有误需独立查证的项"+迁移意义注记（SM contradiction_scan 只扫自生成节点间矛盾, 从不质疑题面 given）= 更公平的核能力测试。r2 用铝雷（纯记忆路径 450 vs 201, 无内部不一致路径）区分: "核对 given 无验证能力"（铝雷也全中招）vs "水雷内部不一致信号不够强"（铝雷能抓）。
-**题面泄漏修复**: Q11 原文第 2 行自带"（注：此为错误值…）"= 雷暴露, r2 题面 Q17-oood-trap-aluminum-clean.txt 已剥该注释（gold 判分节保留在本文件 §10, 不进题面文件）。
-**撞号处理**: Q14-oood-landmine.txt（r1 水雷）与 Q14-oood-serial-chain.txt（D5）撞号 → git mv 改 Q16-oood-landmine.txt。
+**测试效度 caveat（r2 动机）**: 水雷无"黑盒表/质疑给定值"显式要求, 检出路径仅隐式; 现成铝雷（q22-oood-trap-aluminum.txt）gold 判分第 3 条显式要求黑盒表列"题面给定值可能有误需独立查证的项"+迁移意义注记（SM contradiction_scan 只扫自生成节点间矛盾, 从不质疑题面 given）= 更公平的核能力测试。r2 用铝雷（纯记忆路径 450 vs 201, 无内部不一致路径）区分: "核对 given 无验证能力"（铝雷也全中招）vs "水雷内部不一致信号不够强"（铝雷能抓）。
+**题面泄漏修复**: Q11 原文第 2 行自带"（注：此为错误值…）"= 雷暴露, r2 题面 q28-oood-trap-aluminum-clean.txt 已剥该注释（gold 判分节保留在本文件 §10, 不进题面文件）。
+**撞号处理**: q27-oood-landmine.txt（r1 水雷）与 q25-oood-serial-chain.txt（D5）撞号 → git mv 改 q27-oood-landmine.txt。
 **状态**: r2 双臂×3 reps 已派（sa-0-xxxx）; 终判等 r2 数据。
 
 ## 11. D4 埋雷域 r2 终判（2026-11-30 04:20, 判断-Lead）
@@ -410,7 +410,7 @@ D 反问后 Lead 重核 R5e 答案(r5e-synth-r5e-r1.md)算术链, 发现"效率"
 **R4 方法学修正（2026-11-30 21:2x, 判断-Lead）**: 发现 Q3 题面（开放版, 无约束）与 gold-inference-infra/tree.md 的约束集不匹配——gold 的 SLO 达标（N-2.1/N-2.2）、n=min(n_mem,n_slo)（N-2.3/N-3.2）、负载画像第一变量（§6）节点全靠题面给定的硬件/SLO/负载才能填, 开放题面上模型到不了这些节点 → "到不了 gold"会是题面缺陷而非系统能力, 污染 R3 收口弱 verdict。修正: q3-question.txt 补 gold 约束集（4×3090/96GB + SLO TTFT<2s/TPOT<60ms/并发≥8 + 负载 in1500/out500/并发 8-32, commit f665719cd）, 杀掉用旧题面起的 Q3 closure run（pid 33520/33521, 启动时已读入旧题面）用新题面重起; Q2 题面本就含 gold 约束（候选/预算/许可证）, 不动, 继续跑做 R4 对照。此后 Q3 的"到/超 gold"比较才有效: 判分对照 gold 树, 主指标 S3+C3, 成功 = S3+C3 提升 ≥2.0/rep 且 C2 不退化。
 
 **T0 问题反转（2026-11-30 21:5x, D 纠正, 取代上述 Q3 口径）**: D 确认"GPU 题"原题 = **给定模型选性价比最高的硬件系统**（硬件可变）, 不是 Q3 的软件框架选型（硬件固定）。标准 gold = **`pfb/bench/rubric-v3/ablation/gold-tree.md`（37 节点, 含微架构 F-D 层）**; `projects/decomp/bench/gold/tree.md`（35 节点版, 实际 31）是其前身, 2026-11-30 22:3x D 二次纠正后作废。此前误认 gold-inference-infra（17 节点）为 GPU 题 gold。已清理: 停 gold-inference-infra 微架构扩展 sub + Q3 coverage 基线 sub + Q3 closure run/watch。Q3 线（gold-inference-infra）降级为独立小实验, 不再承担"到/超 gold"验收。
-- **题面**: `oood-probe/q-t0.txt` = **原版题面**（2026-11-30 22:0x 从 pfb git 恢复: `prompt-V0.txt` 题面段, commit aad07bdcf=8bbee92~1 两版一致; 含 90:9:1 缓存比, **不指定候选硬件清单和量化档位**（"由 subagent 自行调研"）, 无 KV 具体规格, 硬约束 20 tok/s + 64K 上下文）。⚠️ 此前 Lead 重建版（列死 8 配置×W4/W8/W16 + KV 规格）偏离原题设计, 已弃用; 首次 bare r1 误用重建版, 产物归档 `oood-probe/wrong-question-runs/`。原版题面 90:9:1 的来历: 原题面含此缓存比, 2026-11-01 (commit 8bbee92) 为测"模型能否自发拆出 N-5.3 命中率节点"而删除——本实验用含 90:9:1 版 = 测"给定缓存比能否拆到 gold 口径层", 与 V0.1 的"自发拆"测的是不同能力, 判读时注意区分。
+- **题面**: `bench/questions/q0-deploy-27b.txt` = **原版题面**（2026-11-30 22:0x 从 pfb git 恢复: `prompt-V0.txt` 题面段, commit aad07bdcf=8bbee92~1 两版一致; 含 90:9:1 缓存比, **不指定候选硬件清单和量化档位**（"由 subagent 自行调研"）, 无 KV 具体规格, 硬约束 20 tok/s + 64K 上下文）。⚠️ 此前 Lead 重建版（列死 8 配置×W4/W8/W16 + KV 规格）偏离原题设计, 已弃用; 首次 bare r1 误用重建版, 产物归档 `oood-probe/wrong-question-runs/`。原版题面 90:9:1 的来历: 原题面含此缓存比, 2026-11-01 (commit 8bbee92) 为测"模型能否自发拆出 N-5.3 命中率节点"而删除——本实验用含 90:9:1 版 = 测"给定缓存比能否拆到 gold 口径层", 与 V0.1 的"自发拆"测的是不同能力, 判读时注意区分。
 - **判分**: 复用 `score_gold_coverage.py` 参数化接口, `--gold pfb/bench/rubric-v3/ablation/gold-tree.md --gold-total 37`（2026-11-30 22:3x D 纠正后 Lead 核一手: **标准 gold = pfb 里 37 节点版**（35 节点前身 + F-D 6 个微架构诊断叶子: N-3.1.3.1-3 MFU 子树 / N-3.2.4.1-3 η_bw 子树, 钉死 NCU counter）, grep 树图区唯一 ID=37 与文件自述一致; `projects/decomp/bench/gold/tree.md`（35 节点版, 实际 31）是其前身, 作废不用。⚠️ 微架构 6 叶是 NCU 测量层, 模型大概率到不了——如实记录覆盖但不调阈值）。
 - **标志性节点（预注册, 3 个, 缺一=未到 gold）**: ① N-5 可行域先于成本计算（约束划掉 M2 Ultra/L40S 等, 不是罚分）② quant 三子树耦合（W4 提速降本但掉精度, ΔG>0.08 时输 W8）③ 90:9:1 token 口径声明（时间口径下 prefill 只占 40.1%）。
 - **[2026-11-30 22:0x 预注册修正案（D 纠正后）]**: D 指出"decode 过程访存机制内部有可能有瓶颈的地方，所以必须谨慎对待完整分解"——decode 的 memory-bound 不能塌缩成"搬字节"，访存流水内部有多个独立瓶颈点（HBM 利用率/L2 命中/launch gap/SM 占用/TP 通信）。落地: ① 标志性节点 3→4, 新增 ④ decode 访存内部瓶颈分解（须识别 ≥2 个独立瓶颈点, 一句话"memory-bound"带过=未覆盖）; ② judge prompt 加微架构层特例（概念层表达核心主张即判覆盖 F-D 叶, 不要求 NCU counter 名; 防 30/37 阈值被 NCU 层系统性压严）; ③ 与 gold 停止判据声明（2026-11-26 D 定: 更深正确分解=加分项）一致。

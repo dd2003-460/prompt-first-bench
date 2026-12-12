@@ -363,11 +363,42 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         self.network_degraded = True
         print("  [SM] network probe FAILED (all channels) — retrieval degraded", flush=True)
 
+    def _incomplete_leaves(self) -> list:
+        """定义闸门机械判据 (2026-12-13, D: 停止=定义分解是否完全):
+        定量 claim 的叶子, 无公式形式 且 无 evidence → 分解未完成 (stub/悬空)。
+        有 evidence 的查表叶子 (硬件规格/实测) 允许终止。纯正则, 0 LLM。
+        r15 校准: 15 个定量无公式叶子 = 8 查表(有evidence, 合法) + 7 g-mech 模板 stub(无evidence, 真缺口)。
+        """
+        from s5_core import T26_NUMBER_RE, T26_FORMULA_MARKER_RE
+        child_parents = {p for n in self.nodes for p in (n.parent_ids or [])}
+        out = []
+        for n in self.nodes:
+            if n.source == "synthesis":
+                continue
+            if n.id in child_parents:
+                continue
+            if not T26_NUMBER_RE.search(n.claim):
+                continue
+            if T26_FORMULA_MARKER_RE.search(n.claim) or (
+                    getattr(n, "formula", "") and T26_FORMULA_MARKER_RE.search(n.formula)):
+                continue
+            if (getattr(n, "evidence", "") or "").strip():
+                continue
+            out.append(n)
+        return out
+
     def run(self, skip_l1: bool = False, verify_only: bool = False) -> SMResult:
         """主循环。skip_l1=True 用于 --resume：L1 已在 checkpoint 里，不重拆。"""
         self._probe_network()
         self.state = State.DECOMPOSE
         self._decompose_l1(skip_if_seeded=skip_l1)
+        # 定义闸门: 修复额度 (max_nodes 放宽 25%, 只给不完备叶子定向补全)
+        self._repair_budget = int(self.cfg.max_nodes * 1.25)
+        self._repair_streak = 0
+        self._prev_incomplete = None
+        self._frontier_forced = False
+        self._budget_override = self.cfg.max_nodes
+        self._stopped_incomplete = False
 
         if verify_only:
             # --verify-only: 树结构已完整，跳过 decompose 直接核验所有 pending + degraded 节点
@@ -408,17 +439,64 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         rnd = 0
         while self.state != State.STOP:
             rnd += 1
+            frontier = []  # 定义闸门修复模式或正常路径都会赋值; 初始化防 pyright unbound
             if len(self.nodes) >= self.cfg.max_nodes:
-                print(f"  [SM] max_nodes={self.cfg.max_nodes} hit", flush=True)
-                break
+                # 定义闸门 (2026-12-13): 预算命中 ≠ 分解完成。
+                # 有不完备叶子 (定量无公式无evidence的叶子) → 定向修复模式:
+                # 修复额度 (1.25x) + 只修这些叶子, 不探索新分支。
+                _inc = self._incomplete_leaves()
+                if _inc and len(self.nodes) < self._repair_budget:
+                    self._repair_streak = 0
+                    print(f"  [SM] max_nodes={self.cfg.max_nodes} hit, 但 {len(_inc)} 个叶子分解未完成 "
+                          f"{[n.id for n in _inc][:12]} → 定向修复模式 (额度 {self._repair_budget})",
+                          flush=True)
+                    # 定向 frontier: 只放不完备叶子 (即使不在最大层也放)
+                    _inc_ids = {n.id for n in _inc}
+                    _lv = max(int(str(n.level).lstrip("L")) for n in self.nodes)
+                    frontier = [n for n in self.nodes
+                                if n.id in _inc_ids
+                                or int(str(n.level).lstrip("L")) == _lv]
+                    self._budget_override = self._repair_budget  # 本轮 budget-clamp 用修复额度
+                    self._frontier_forced = True
+                    # 继续走本轮 decompose (frontier 已定向)
+                else:
+                    # 防死循环: 连续 3 轮不完备数不降 → 真停, 标 incomplete
+                    if self._prev_incomplete is not None and len(_inc) >= self._prev_incomplete:
+                        self._repair_streak += 1
+                    else:
+                        self._repair_streak = 0
+                    self._prev_incomplete = len(_inc)
+                    if self._repair_streak >= 3 or not _inc:
+                        print(f"  [SM] max_nodes={self.cfg.max_nodes} hit, "
+                              f"未完备叶子 {len(_inc)} 个 (修复额度耗尽或不降) → STOP (incomplete)",
+                              flush=True)
+                        self.state = State.STOP
+                        self._stopped_incomplete = True
+                        break
+                    # 额度耗尽但未完备数在降 → 放宽额度再修一轮
+                    self._repair_budget = max(self._repair_budget, len(self.nodes) + 20)
+                    print(f"  [SM] max_nodes hit, {len(_inc)} 个叶子未完备且在减少 → 额度放宽至 "
+                          f"{self._repair_budget}", flush=True)
+                    _lv = max(int(str(n.level).lstrip("L")) for n in self.nodes)
+                    _inc_ids = {n.id for n in _inc}
+                    frontier = [n for n in self.nodes
+                                if n.id in _inc_ids
+                                or int(str(n.level).lstrip("L")) == _lv]
+                    self._budget_override = self._repair_budget
+                    self._frontier_forced = True
+            else:
+                self._budget_override = self.cfg.max_nodes
 
             lv_max = max(int(str(n.level).lstrip("L")) for n in self.nodes)
             if lv_max >= self.cfg.max_depth:
                 print(f"  [SM] max_depth={self.cfg.max_depth} hit", flush=True)
                 break
 
-            frontier = [n for n in self.nodes
-                        if int(str(n.level).lstrip("L")) == lv_max]
+            # 正常路径 frontier (修复模式未强制时)
+            if not self._frontier_forced:
+                frontier = [n for n in self.nodes
+                            if int(str(n.level).lstrip("L")) == lv_max]
+            self._frontier_forced = False
 
             # ── T20b 改动2-ii: 实例化层分离（"实例化是叶子不是分支"）──
             # INST 节点（SKU 名+规格值双命中）= 参数叶子：留在树里但不进 frontier，
@@ -694,13 +772,13 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 一次性 extend 一批节点 → realized 节点数跨档重叠, 预算轴不干净 (K7 15-run
             # 的 50/100/150/300/719 档 realized 数互相渗透)。这里在 extend 前截断本轮
             # 新增, 保证 len(nodes) 永不超 max_nodes。remaining<=0 → 本轮不加节点。
-            _remaining = self.cfg.max_nodes - len(self.nodes)
+            _remaining = self._budget_override - len(self.nodes)
             if len(deduped) > _remaining:
                 if _remaining > 0:
-                    print(f"  [SM] budget-clamp: 保留 {_remaining}/{len(deduped)} 个节点 (max_nodes={self.cfg.max_nodes} 硬顶)", flush=True)
+                    print(f"  [SM] budget-clamp: 保留 {_remaining}/{len(deduped)} 个节点 (预算顶={self._budget_override})", flush=True)
                     deduped = deduped[:_remaining]
                 else:
-                    print(f"  [SM] budget-hit: max_nodes={self.cfg.max_nodes} 已达 — 本轮不加节点", flush=True)
+                    print(f"  [SM] budget-hit: 预算顶={self._budget_override} 已达 — 本轮不加节点", flush=True)
                     deduped = []
             # ── T20c 规则 B: 出生轮打标（extend 前）──
             # 本轮存活候选逐个打 wpoint = is_workpoint(claim)（表节点已在 M 里打 True，
@@ -898,7 +976,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         return SMResult(
             nodes=self.nodes,
             rounds_log=self.rounds_log,
-            final_state=self.state.value,
+            # 定义闸门: 预算顶停且仍有不完备叶子 → 标 incomplete, 不伪装成 rework/verified
+            final_state=("incomplete" if getattr(self, "_stopped_incomplete", False)
+                         else self.state.value),
             leak_hits_total=self.leak_hits_total,
             rework_events=self.rework_events,
         )

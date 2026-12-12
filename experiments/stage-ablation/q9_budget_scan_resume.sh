@@ -9,7 +9,7 @@ set -u
 # 照抄生产 wrapper run_q9_gated.py L12-16 三目录 (D/scripts + A/scripts + stage-ablation).
 export PYTHONPATH="/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts:/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts:/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q20-agi-pure.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q9-budget-scan
 LOG=/tmp/q9-budget-scan-queue.log
 mkdir -p "$OUT"

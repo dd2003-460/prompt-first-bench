@@ -34,7 +34,7 @@ done
 # ---- Step 1: L4 消歧义重跑（预注册 l4-disambig-prereg-20261125.md, budget 300, ~40-60min）----
 log "STEP1 L4-disambig START"
 ( cd "$SA" && SM_SEED=42 SM_SYNTH_FULL=1 python3 -u s5_state_machine.py l4-disambig \
-    --qid=l4-disambig --question-file l4-disambig-question.txt \
+    --qid=l4-disambig --question-file q19-disambig.txt \
     --obj-mode=formula --synth --max-nodes 300 --max-depth 5 ) >> "$LOG" 2>&1
 rc=$?
 log "STEP1 L4-disambig rc=$rc"

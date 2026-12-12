@@ -5,7 +5,7 @@
 - workdir: /Users/a1-6/Desktop/workspace/pfb-thinkmech
 - SM 模块: experiments/stage-ablation/s5_state_machine.py（class DecompStateMachine / ObjectiveConfig）
 - LLM: 本地 8787（27b），经 experiments/stage-ablation/ablation_harness.py 的 call_llm 调用
-- 题面: experiments/stage-ablation/questions/Q10-oood-cyclone.txt（热带气旋登陆减弱，气象域——本 SM 从未测过的域）
+- 题面: experiments/stage-ablation/questions/q21-oood-cyclone.txt（热带气旋登陆减弱，气象域——本 SM 从未测过的域）
 - 输出目录: experiments/stage-ablation/oood-probe/（mkdir -p 自建）
 
 ## 步骤 0（先验接口，~40 行，防返工）
@@ -20,7 +20,7 @@ import sys, os, json, time
 sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
 os.chdir("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
-q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
+q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q21-oood-cyclone.txt").read().strip()
 sm = DecompStateMachine(q, qid="oood-cyclone", cfg=ObjectiveConfig(max_nodes=40, max_depth=4))
 t0 = time.time()
 res = sm.run()
@@ -42,7 +42,7 @@ print("SM arm done:", out["n_nodes"], "nodes,", out["wall_sec"], "s, state =", o
 import sys, time
 sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation")
 from ablation_harness import call_llm
-q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q10-oood-cyclone.txt").read().strip()
+q = open("/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q21-oood-cyclone.txt").read().strip()
 prompt = "直接回答下面的问题。要求：识别所有物理机制，每个机制给量化影响（数值/公式），指出主导机制，列出黑盒表。\n\n【问题】\n" + q
 t0 = time.time()
 out, _ = call_llm(prompt, max_tokens=8000, temperature=0.7, retries=2)

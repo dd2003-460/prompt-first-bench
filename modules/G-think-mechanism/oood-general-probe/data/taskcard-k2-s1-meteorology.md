@@ -25,7 +25,7 @@ assert prompts.__file__.startswith(S1), f"WRONG prompts: {prompts.__file__}"
 import research_hook
 research_hook._WEBLLM_BROKEN["flag"] = True
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
-q = open(f"{AB}/questions/Q10-oood-cyclone.txt").read().strip()
+q = open(f"{AB}/questions/q21-oood-cyclone.txt").read().strip()
 sm = DecompStateMachine(q, qid="oood-s1-cyclone", cfg=ObjectiveConfig(max_nodes=40, max_depth=4))
 t0 = time.time()
 res = sm.run()

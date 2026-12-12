@@ -1,6 +1,6 @@
 # personal-07 笔记本域相图 v0
 > **初版相图，吞吐量估计未实测，待 D 定位后收敛。** origin: ai · 2026-12-09 · TASK-PB-7
-> 输入：gold/personal-07/tree.json（29 节点）+ conditions.json laptop 段（C1-C11）+ questions/personal-07-laptop.txt
+> 输入：gold/personal-07/tree.json（29 节点）+ conditions.json laptop 段（C1-C11）+ questions/q7-laptop.txt
 
 ## 1. 目标函数与网格
 U = (α·norm(T_tok) + (1-α)·norm(U_port)) / TCO　（tree N-0；TCO=Price+Energy−Residual，N-2）

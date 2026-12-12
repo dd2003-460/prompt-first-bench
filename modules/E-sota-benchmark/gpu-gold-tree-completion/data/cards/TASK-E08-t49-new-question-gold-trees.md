@@ -25,7 +25,7 @@
 ## 【实验设计】
 
 ### Q6: 网络架构选型
-**题面**（写入 `bench/questions/Q6-network-arch.txt`）：
+**题面**（写入 `bench/questions/q10-network-arch.txt`）：
 ```
 你是一个逻辑严密的拆解者。面对一个复杂问题，不要凭直觉直接列清单，要像整理文件夹一样，一层一层往下分，最后交出一棵树。
 
@@ -38,7 +38,7 @@
 ```
 
 ### Q7: 存储系统选型
-**题面**（写入 `bench/questions/Q7-storage-arch.txt`）：
+**题面**（写入 `bench/questions/q11-storage-arch.txt`）：
 ```
 你是一个逻辑严密的拆解者。面对一个复杂问题，不要凭直觉直接列清单，要像整理文件夹一样，一层一层往下分，最后交出一棵树。
 
@@ -56,16 +56,16 @@
 2. 按 gold-tree.md 相同格式输出树形结构（根→子→叶，每节点标 SHARE + 可查/可调/黑盒 + 量法）
 3. 所有数值和判断必须来自你自己的调研，不得引用既有 gold-tree.md 中的任何数值
 4. 产出：
-   - `bench/questions/Q6-network-arch.txt`（题面）
-   - `bench/questions/Q7-storage-arch.txt`（题面）
+   - `bench/questions/q10-network-arch.txt`（题面）
+   - `bench/questions/q11-storage-arch.txt`（题面）
    - `bench/rubric-v3/ablation/gold-Q6.md`（gold tree，≥50 行，≥3 层深度，≥8 叶子）
    - `bench/rubric-v3/ablation/gold-Q7.md`（gold tree，≥50 行，≥3 层深度，≥8 叶子）
 
 ### QUESTIONS 注册
 在 `experiments/stage-ablation/ablation_harness.py` 的 QUESTIONS dict 中追加：
 ```python
-"Q6": {"prompt_file": "bench/questions/Q6-network-arch.txt", "domain": "networking"},
-"Q7": {"prompt_file": "bench/questions/Q7-storage-arch.txt", "domain": "storage"},
+"Q6": {"prompt_file": "bench/questions/q10-network-arch.txt", "domain": "networking"},
+"Q7": {"prompt_file": "bench/questions/q11-storage-arch.txt", "domain": "storage"},
 ```
 
 ## 【验收标准】

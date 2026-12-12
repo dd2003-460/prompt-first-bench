@@ -9,9 +9,9 @@
 
 | # | owner | 动作 | 输入 | 依赖 | 产出 | 验收方式 |
 |---|-------|------|------|------|------|---------|
-| A1 | agent | 写 Q8 题面 `bench/questions/Q8-eval-benchmark.txt` | Q6/Q7 题面结构（头注释字段 + preamble + 「问题：」行）、任务书 Q8 题面方向 | — | 题面文件 | 非空；含「问题：」行；`extract_question()` 正则可提取非空段（python 实测） |
-| A2 | agent | 写 Q9 题面 `bench/questions/Q9-vlm-arch.txt` | 同上 | — | 题面文件 | 同 A1 |
-| A3 | agent | 写 Q10 题面 `bench/questions/Q10-rlhf-align.txt` | 同上 | — | 题面文件 | 同 A1 |
+| A1 | agent | 写 Q8 题面 `bench/questions/q12-eval-benchmark.txt` | Q6/Q7 题面结构（头注释字段 + preamble + 「问题：」行）、任务书 Q8 题面方向 | — | 题面文件 | 非空；含「问题：」行；`extract_question()` 正则可提取非空段（python 实测） |
+| A2 | agent | 写 Q9 题面 `bench/questions/q13-vlm-arch.txt` | 同上 | — | 题面文件 | 同 A1 |
+| A3 | agent | 写 Q10 题面 `bench/questions/q14-rlhf-align.txt` | 同上 | — | 题面文件 | 同 A1 |
 | A4 | agent | 写 `bench/rubric-v3/ablation/gold-Q8.md` | 02 §1 证据 S1-S12、02.5 C3/C4/C5 处置、gold-Q6.md 结构（结论先行/全树/图例/★判断/黑盒表/OC-1 卡片×3/算例/来源表/找不到节） | A1（题面路径引用） | gold tree | grep：`N-` 编号 ≥30、`leaf` ≥10、编号深度 ≤4 段；顶部独立调研声明；每叶子有数值/区间+来源；算例可复算（pass@k 公式代入自检） |
 | A5 | agent | 写 `gold-Q9.md` | 02 §2 证据 S13-S24、02.5 C-一致性表、U2/U3 封顶 | A2 | gold tree | 同 A4；GPT-4V tiling 叶子 conf ≤0.8；Gemini 1.0 不引具体数值 |
 | A6 | agent | 写 `gold-Q10.md` | 02 §3 证据 S25-S34、02.5 C1/C2 处置（β=0.02、对齐税条件化区间、[待核验] 标注） | A3 | gold tree | 同 A4；**全文 grep 无 "β=0.2" 作为 KL 系数的表述**；对齐税叶子为条件化区间表 |

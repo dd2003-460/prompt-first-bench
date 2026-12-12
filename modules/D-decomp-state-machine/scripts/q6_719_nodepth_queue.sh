@@ -7,7 +7,7 @@
 # Q6 三坑全避开: Q6_REP rep 独立 cache / /usr/bin/python3 绝对路径 / 评分 stderr 落盘。
 set -u
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/Q6-network-arch.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/q10-network-arch.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q6-719-nodepth
 LOG=/tmp/q6-719-nodepth.log
 mkdir -p "$OUT"

@@ -8,7 +8,7 @@
 # 对照: 跑完后 300 档新批 rep 方差 vs 原批 (0.0003/0.030) — 方差回升 = cache 共享压低假设成立。
 set -u
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/Q6-network-arch.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/q10-network-arch.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q6-budget-scan-rerun
 LOG=/tmp/q6-budget-scan-rerun.log
 mkdir -p "$OUT"

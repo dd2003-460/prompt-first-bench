@@ -87,7 +87,7 @@ for rep in 1 2; do
   ts=$(date '+%Y%m%d-%H%M%S')
   t0=$(date +%s)
   SM_CKPT_DIR="$OUT/checkpoints" python3 run_q9_gated.py \
-    --question-file /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q9-agi-pure.txt \
+    --question-file /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q20-agi-pure.txt \
     --qid q9-agi-gated --max-nodes 150 --max-depth 10 > "$OUT/q9-gated-r${rep}-${ts}.stdout" 2>&1
   rc=$?
   t1=$(date +%s)

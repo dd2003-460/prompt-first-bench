@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-07 笔记本 问题评估报告（PB-04）
-# 输入：questions/personal-07-laptop.txt + gold/personal-07/tree.{md,json} + conditions.json(laptop=strong)
+# 输入：questions/q7-laptop.txt + gold/personal-07/tree.{md,json} + conditions.json(laptop=strong)
 # 机械基线(tree.json)：29 节点 / 22 叶子 = S-a 9 + B 3 + C 6 + A 4；欠定维度数=4（8 域最大树）
 
 ## 1 题目可解性

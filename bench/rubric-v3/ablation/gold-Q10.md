@@ -1,6 +1,6 @@
 # Q10 Gold Tree — RLHF Pipeline 与对齐税：对齐净收益判据（PPO vs DPO）
 
-> 题面：`bench/questions/Q10-rlhf-align.txt`｜域：AI/ML — alignment/RLHF（B 面域内新题）
+> 题面：`bench/questions/q14-rlhf-align.txt`｜域：AI/ML — alignment/RLHF（B 面域内新题）
 > **独立调研声明：本树全部数值来自 T50 任务期间的独立调研（arXiv 一手 abstract/论文原文片段 + 公开技术页，观察日 2026-11-07），未引用 `gold-tree.md`（Q1）及任何 Q1-Q5 gold 内容。**
 > 节点计数：**36 节点 / 主干深度 4 / 叶子 29 个**（含 4 个黑盒叶子）。
 > **任务书示例值修正记录（阶段 02.5 C1/C2 裁定）**：① 「PPO KL coefficient β=0.2」不采用——InstructGPT 论文默认 **β=0.02**，0.2 是 **PPO clip ratio ε**（或 TRL 实现库 `init_kl_coef=0.2` 惯例）；② 「alignment tax MMLU -5~15pp」标 **[待核验]**——无权威一手来源，实测散点为条件化区间（见 N-3）。

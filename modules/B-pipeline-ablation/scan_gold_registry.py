@@ -45,7 +45,7 @@ def qid_of(name):
     return 'Q'+m.group(1) if m else None
 
 def version_of(name):
-    """文件名版本标记: Q9-v1.md→v1, Q9-agi-pure.txt→pure, Q9-agi-research.md→research, 无→base"""
+    """文件名版本标记: Q9-v1.md→v1, q20-agi-pure.txt→pure, Q9-agi-research.md→research, 无→base"""
     m = VER_RE.search(os.path.basename(name))
     return m.group(1) if m else 'base'
 
@@ -97,7 +97,7 @@ def main():
         txt = open(v1_doc).read()
         if '## 题面 v1' in txt:
             add('Q9', 'question', v1_doc, version='v1-in-doc',
-                note='题面 v1 段落（D 2026-11-26 20:10 冻结）；纯题面文件=questions/Q9-agi-pure.txt(v0)')
+                note='题面 v1 段落（D 2026-11-26 20:10 冻结）；纯题面文件=questions/q20-agi-pure.txt(v0)')
 
     # ---- 冲突检测 ----
     conf = registry['conflicts']
@@ -148,13 +148,13 @@ def main():
         'Q3': {'bound': True, 'note': '同上（T17 时代）'},
         'Q4': {'bound': True, 'note': '同上; Q4 曾修题面-gold 缺陷（version-matrix 声明 j=Q4-fixed）'},
         'Q5': {'bound': True, 'note': '同上（T17 时代）'},
-        'Q6': {'bound': True, 'note': '题面 bench/questions/Q6-network-arch.txt ↔ gold bench/rubric-v3/ablation/gold-Q6.md ↔ units data/gold-q6-units.json（B1 解析）'},
-        'Q7': {'bound': True, 'note': '题面 bench/questions/Q7-storage-arch.txt ↔ gold gold-Q7.md ↔ units data/gold-q7-units.json; Q6/Q7 共用 gold-gpu-units.json（judge 跨域口径）'},
-        'Q8': {'bound': True, 'note': '题面 bench/questions/Q8-eval-benchmark.txt ↔ gold bench/rubric-v3/ablation/gold-Q8.md（11-07 T50 批）'},
-        'Q10': {'bound': True, 'note': '题面 bench/questions/Q10-rlhf-align.txt ↔ gold gold-Q10.md（11-07 T50 批）'},
+        'Q6': {'bound': True, 'note': '题面 bench/questions/q10-network-arch.txt ↔ gold bench/rubric-v3/ablation/gold-Q6.md ↔ units data/gold-q6-units.json（B1 解析）'},
+        'Q7': {'bound': True, 'note': '题面 bench/questions/q11-storage-arch.txt ↔ gold gold-Q7.md ↔ units data/gold-q7-units.json; Q6/Q7 共用 gold-gpu-units.json（judge 跨域口径）'},
+        'Q8': {'bound': True, 'note': '题面 bench/questions/q12-eval-benchmark.txt ↔ gold bench/rubric-v3/ablation/gold-Q8.md（11-07 T50 批）'},
+        'Q10': {'bound': True, 'note': '题面 bench/questions/q14-rlhf-align.txt ↔ gold gold-Q10.md（11-07 T50 批）'},
         'Q9': {'bound': False,
-               'note': '编号撞车: bench 下 Q9-vlm-arch.txt+gold-Q9.md=旧 Q9(VLM 架构, 11-07 T50 批); stage-ablation 下 Q9-agi=新 Q9(AGI, 11-22 起)。新 Q9 内部: 题面 v0(Q9-agi-pure.txt, 11-27 11:34 纯题面) ↔ gold v0(Q9.md 判定点段, 已废弃)→v1(Q9-v1.md, arena 11-24 交付 d33b5e271)→v2(Q9-v2.md, 11-24 交叉核验修正 885debea5, 当前 scan 用); 题面 v1(tasks/q9-agi-question-v0.md 段落, D 11-26 20:10 冻结) ↔ gold 未交付(Q9G-V1 追查中)',
-               'current_pair': {'question': 'experiments/stage-ablation/questions/Q9-agi-pure.txt (v0)',
+               'note': '编号撞车: bench 下 q13-vlm-arch.txt+gold-Q9.md=旧 Q9(VLM 架构, 11-07 T50 批); stage-ablation 下 Q9-agi=新 Q9(AGI, 11-22 起)。新 Q9 内部: 题面 v0(q20-agi-pure.txt, 11-27 11:34 纯题面) ↔ gold v0(Q9.md 判定点段, 已废弃)→v1(Q9-v1.md, arena 11-24 交付 d33b5e271)→v2(Q9-v2.md, 11-24 交叉核验修正 885debea5, 当前 scan 用); 题面 v1(tasks/q9-agi-question-v0.md 段落, D 11-26 20:10 冻结) ↔ gold 未交付(Q9G-V1 追查中)',
+               'current_pair': {'question': 'experiments/stage-ablation/questions/q20-agi-pure.txt (v0)',
                                 'gold': 'experiments/stage-ablation/gold/Q9-v2.md (v2, scan 在用)'}},
         'gpu': {'bound': True, 'note': 'gold-gpu-units.json 为 Q6/Q7 共用 units; canonical=modules 根(36 units, judge_v1.py L34 默认引用), data/ 副本(37 units)无代码引用=孤儿'},
     }

@@ -9,7 +9,7 @@
 # 用法: 后台跑, 完成通知
 set -u
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/Q6-network-arch.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/q10-network-arch.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q6-budget-scan
 LOG=/tmp/q6-budget-scan-queue.log
 mkdir -p "$OUT"

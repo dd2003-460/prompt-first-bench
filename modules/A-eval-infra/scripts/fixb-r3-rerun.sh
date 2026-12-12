@@ -10,7 +10,7 @@ PFB=/Users/a1-6/Desktop/workspace/pfb
 SA=$PFB/experiments/stage-ablation
 BJ=$PFB/modules/B-pipeline-ablation
 OUT=$BJ/data/t-repair1
-QFILE=$PFB/bench/questions/Q6-network-arch.txt
+QFILE=$PFB/bench/questions/q10-network-arch.txt
 SEED=42
 BUDGET=300
 # vLLM 消费者 PID(门控): catchup / armC' / eps-judge

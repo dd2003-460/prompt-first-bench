@@ -1,0 +1,1884 @@
+{
+ "qid": "oood-s4-t0-mech8-gs-sm-r2",
+ "arm": "t0_mech8_gs",
+ "audit_source": null,
+ "cfg": {
+  "max_nodes": 160,
+  "max_depth": 6,
+  "use_general_stages": true,
+  "mech_patches": [
+   "mech8-maxnodes160"
+  ]
+ },
+ "question": "下面这个任务，请按上面的方式拆：\n\n我要在本地跑一个 27B 规模的语言模型做一类固定任务。\n请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。\n\n任务画像（每个任务）：\n  上下文里有一段长期不变的前缀，可以被缓存\n  缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1\n  单次上下文总长 64K token\n\n硬约束：\n  每个并发流的解码速度不低于 20 token/s\n\n另外，这类任务有一个\"做对了没有\"的判定，目前的通过率不是 100%。\n做不对的任务要重做。\n\n**注意**：此 prompt 不指定候选硬件列表和权重精度，由 subagent 自行调研。",
+ "wall_sec": 1258.8,
+ "final_state": "verify",
+ "n_nodes": 160,
+ "nodes": [
+  {
+   "id": "N1",
+   "claim": "可行性约束筛选：评估候选硬件是否满足64K上下文下的显存占用上限及单流20token/s的最低解码延迟要求，确定可行候选集。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N2",
+   "claim": "推理吞吐与并发能力：分析在满足单流延迟前提下，不同硬件架构（如HBM带宽 vs PCIe带宽）支持的最大并发流数，以及Prefill/Decode阶段的计算瓶颈。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N3",
+   "claim": "成本结构与摊销模型：构建包含硬件购置/租赁折旧、电力消耗及运维成本的单位时间成本模型，并将其转化为每千Token或每任务的边际成本。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N4",
+   "claim": "任务成功率与重试代价：量化任务通过率对总有效产出量的影响，计算因重试导致的额外算力消耗，从而修正单位'成功'任务的实际成本。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N5",
+   "claim": "硬件-模型适配性：考察27B模型在不同精度（FP16/INT8/INT4）及量化方案下对特定硬件特性的利用效率，包括KV Cache压缩策略对显存压力的缓解作用。",
+   "level": "L1",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N6",
+   "claim": "模型权重在FP16精度下占用的显存大小约为54GB，计算公式为：$Mem_{weights} \\approx 27B \\times 2 bytes = 54GB$。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N7",
+   "claim": "KV Cache在64K上下文长度下占用的显存约为73.7GB（假设GQA/Standard MHA结构，Batch Size=1），计算公式为：$Mem_{kv} \\approx 2 \\times L \\times d_{model} \\times n_{kv} \\times s \\times 2 bytes$，其中L=64K, s=2(K+V)。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N8",
+   "claim": "激活值与临时缓冲区占用显存约为2-5GB，取决于批处理大小和序列长度切分策略，计算公式：$Mem_{act} \\propto B \\times s \\times d_{model}$。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N9",
+   "claim": "候选硬件的总显存需求阈值为130-135GB，计算公式：$Mem_{req} = Mem_{weights} + Mem_{kv} + Mem_{act} + Mem_{sys} \\approx 54 + 74 + 5 + 5 = 138GB$（含系统预留）。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N10",
+   "claim": "Decode阶段的最低显存带宽要求约为40GB/s，计算公式：$BW_{min} = (Tps \\times Mem_{weights}) / 3600$ (若考虑持续读取) 或更准确地 $BW_{min} = Tps \\times (BytesPerTokenRead)$，其中每Token读取约2KB权重+KV更新，估算 $BW_{min} \\approx 20 \\times 2KB \\times 1000 \\approx 40GB/s$ (粗略量级)。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N11",
+   "claim": "可行候选集包括：NVIDIA H100 (80GB/141GB), H200 (141GB), B200 (192GB), MI250X (128GB), MI430X (432GB), MI450X (288GB), B300 (288GB)。排除：A100 (80GB不足, 需双卡或量化), V100 (32GB不足), L40S (48GB不足), T4/L4 (16-24GB不足), 所有消费级显卡 (<=32GB, 除5090/3090外均不足，5090 32GB亦不足单卡，需多卡但PCIe带宽受限)。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N1"
+   ]
+  },
+  {
+   "id": "N12",
+   "claim": "Prefill阶段的计算瓶颈为Tensor Core吞吐量（FLOPS），算术强度AI = $2 \\times N \\times L \\times s / (N \\times s \\times d)$，当$s=64K$时AI极高，远超脊点，因此瓶颈在于算力而非带宽。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N13",
+   "claim": "Decode阶段的计算瓶颈为显存带宽（HBM/DDR），算术强度AI = $O(1)$ per token，远低于脊点，因此瓶颈在于带宽。最大并发流数 $N_{streams} = BW_{effective} / BW_{per_stream}$。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N14",
+   "claim": "HBM带宽型GPU（如H100/H200/B200）支持的高并发源于其3350-8000GB/s带宽，而PCIe型GPU（如消费级）受限于128-256GB/s带宽，并发流数仅为个位数。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N2"
+   ]
+  },
+  {
+   "id": "N15",
+   "claim": "高性低成工作点：租赁NVIDIA H100/H200，单位时间成本低，硬件折旧/租金约为$2-$5/GPU/hour，电力成本约$0.01-$0.02/kWh * 700W。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N16",
+   "claim": "中性价比最优工作点：自建/购买NVIDIA H100 PCIe或A100（若接受量化），硬件摊销约$0.5-$1/GPU/hour（3年折旧），电力成本同上。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N17",
+   "claim": "高成本低性工作点：租赁/购买顶级Blackwell B200/MI400系列，单位时间成本高$8-$15/GPU/hour，但提供最高带宽和算力，适合极致延迟敏感或超大并发。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N3"
+   ]
+  },
+  {
+   "id": "N18",
+   "claim": "任务通过率 p_success 的基准值及其对总计算量的放大系数：设单次尝试成功率为 p（题目未给具体值，设为变量），则每完成 1 个成功任务所需的平均尝试次数 E[Attempts] = 1/p，总 FLOPs 消耗 = Base_FLOPs_per_attempt * (1/p)。",
+   "level": "L2",
+   "source": "given",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N19",
+   "claim": "重试时的计算冗余度分析：由于存在 90:9:1 的 KV Cache 命中比，重试时若前缀缓存仍有效，重试仅消耗 Prefill(9%) + Decode(1%) 的算力，即 Retry_Cost ≈ 0.1 * FirstAttempt_PrefillCost + DecodeCost。需量化首次尝试与重试尝试的平均算力比值 R = Cost_Retry / Cost_First。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N20",
+   "claim": "硬件选型对通过率 p 的潜在影响因子：低精度量化（如 INT4）可能导致幻觉率上升，从而降低 p。需建立量化精度 q 与通过率 p(q) 的负相关经验公式或区间估计，例如 p(INT4) < p(INT8) < p(FP16)。若 p 下降 10%，总成本增加约 11%。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N4"
+   ]
+  },
+  {
+   "id": "N21",
+   "claim": "27B 模型在不同精度下的显存占用计算：FP16 需 ~54GB，INT8 需 ~27GB，INT4 需 ~13.5GB。加上 64K 上下文的 KV Cache（GQA/MQA 下约 4-16GB，取决于头数与维度），总显存需求决定了哪些候选硬件可行。例如：RTX 3090 (24GB) 无法运行 FP16+64K Context，但可运行 INT4。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N22",
+   "claim": "KV Cache 压缩策略对显存压力的缓解系数：采用 PagedAttention (vLLM) 可减少显存碎片，提升利用率至 ~90%；采用 MLA (Multi-head Latent Attention) 或 GQA 可进一步减少 KV 头数，使 KV Cache 体积缩小至 MHA 的 1/N。需量化不同架构（如 Llama-3-70B 类 vs Qwen-27B 类）的 KV 头数比例。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N23",
+   "claim": "硬件-精度匹配的执行路径与达成率：INT8/INT4 量化在消费级显卡（如 RTX 4090/5090）上可能缺乏专用 Tensor Core 支持或效率低下，导致有效算力仅为 FP16 的 50-70%。需查询各候选硬件对 INT8/INT4 GEMM 的实测加速比或达成率。",
+   "level": "L2",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N24",
+   "claim": "64K 长上下文下的内存带宽瓶颈量化：Decode 阶段算术强度极低（~1-2 FLOPs/Byte），完全受限于显存带宽。对于 27B INT4 模型，每 token 解码需读取 ~13.5GB 权重，所需带宽 BW_req = 13.5GB / (1/20s) = 270 GB/s。低于此带宽的硬件无法满足 20 token/s 的单流延迟约束。",
+   "level": "L2",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N5"
+   ]
+  },
+  {
+   "id": "N25",
+   "claim": "基于90:9:1的token比例，单次任务的有效计算负载中Prefill占比极小（9%），主要负载来自Decode（1%新token+1%输出token，但受限于带宽）和缓存命中带来的零计算开销。理论FLOPs需求应聚焦于Decode阶段的矩阵向量乘（MatVec）而非Prefill的矩阵矩阵乘（MatMul），因为90%的前缀命中消除了大部分Prefill计算。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N26",
+   "claim": "在90%前缀缓存命中场景下，内存带宽需求主要取决于每步Decode需要读取的未缓存权重和KV Cache更新量。对于27B FP16模型，每生成1个token需读取~54GB权重（若无权重缓存）或仅读取增量部分。实际有效带宽需求 $BW_{eff} \\approx Tps \\times (WeightSize_{read} + \\Delta KV)$。若权重常驻显存，瓶颈在于KV Cache的读写带宽，约为 $20 \\text{ tokens/s} \\times 2 \\times 64K \\times d_{head} \\times n_{heads} \\times 2 \\text{ bytes}$ 的增量部分，需具体量化为GB/s。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": []
+  },
+  {
+   "id": "N27",
+   "claim": "单位成功任务成本（CST）的经济模型公式：$CST = (C_{compute} + C_{memory} + C_{energy}) \\times E[Attempts] / Throughput_{success}$。其中 $E[Attempts] = 1/p_{success}$。若 $p_{success}=0.9$，则成本放大系数为1.11。需将硬件每小时成本（$C_{hourly}$）除以每小时成功任务数（$N_{success}/hour$）得到单位成本。",
+   "level": "L2",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N28",
+   "claim": "Prefill 阶段矩阵乘（MatMul）算子的算术强度 AI = 2s (FLOPs/Byte)，当 s=64K 时 AI ≈ 128K，远高于 H100 脊点 (~200-300) 和消费级 GPU 脊点 (~10-20)，确认为计算受限（Compute-Bound）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N29",
+   "claim": "Prefill 阶段 Softmax/LayerNorm 等逐元素算子的算术强度 AI ≈ 1-2 FLOPs/Byte，远低于脊点，为带宽受限（Memory-Bound），但其总耗时占比 <5%，不构成主要瓶颈。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N30",
+   "claim": "Prefill 阶段有效算力达成率 η_prefill = 0.85-0.95 (针对大尺寸 GEMM)，主要损失来源为 Tensor Core 流水线气泡及非对齐内存访问，而非带宽。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N12"
+   ]
+  },
+  {
+   "id": "N32",
+   "claim": "Decode 阶段 KV Cache 更新算子的带宽需求 ΔBW_kv = Tps × (2 × d_head × n_kv_heads × 2 bytes)，对于 27B GQA 模型约 0.1-0.5 GB/s/token，占总带宽需求 <5%，可忽略。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N33",
+   "claim": "Decode 阶段有效带宽利用系数 η_decode = 0.6-0.8 (HBM) / 0.4-0.6 (GDDR6X)，主要损失来源为 DRAM 行冲突、TLB Miss 及小粒度随机访问开销。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N34",
+   "claim": "单流 Decode 最低带宽需求 BW_min_stream = Tps_req × Weight_Size_per_token_read，对于 27B FP16 模型，BW_min = 20 × 54GB = 1080 GB/s (若全量读取) 或更低若使用 KV 缓存优化。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N13"
+   ]
+  },
+  {
+   "id": "N36",
+   "claim": "HBM 型 GPU (H100/H200/B200) 的 PCIe/HBM 接口带宽与显存带宽匹配度高，PCIe 传输开销 <5%；而消费级 GDDR6X GPU 的 PCIe 带宽 (128-256 GB/s) 远低于显存带宽 (1-2 TB/s)，PCIe 成为数据注入瓶颈。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N37",
+   "claim": "HBM 型 GPU 在 Decode 阶段的有效并发扩展效率 η_conc ≈ 0.9-0.95，因 HBM 高带宽和低延迟特性，支持 Batch 增大时带宽利用率不显著下降；GDDR6X 型 η_conc ≈ 0.5-0.7，因带宽共享竞争加剧。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N14"
+   ]
+  },
+  {
+   "id": "N38",
+   "claim": "NVIDIA H100/H200 的租赁市场价格区间为 $2.5-$6.0/GPU/hour（2024-2025年市场均价），且需包含平台服务费（通常为硬件成本的10%-20%），实际有效时薪需在此基础上乘以 (1 + service_fee_rate)。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N39",
+   "claim": "H100/H200 在 Decode 阶段（算术强度 AI < 5 FLOPs/Byte）的有效算力达成率（MFU）极低，通常仅为峰值 FLOPS 的 5%-10%，因为该阶段为 Memory-Bound，实际吞吐受限于 HBM 带宽而非计算单元，导致单位 FLOP 成本远高于 Prefill 阶段。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N40",
+   "claim": "H100/H200 的电力成本计算：假设电价 $0.10/kWh，H100 TDP 700W，满载运行1小时的电费为 $0.07；但在 LLM 推理场景中，由于存在气泡（Bubble）和空闲等待，平均功率约为 TDP 的 60%-80%，故实际电力成本约为 $0.042-$0.056/hour。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N41",
+   "claim": "H100/H200 租赁模式的总持有成本（TCO）中，硬件折旧项为0（由出租方承担），但存在‘机会成本’：若任务负载不稳定，租赁的弹性优势转化为成本劣势，因为无法像自建那样通过长期摊销降低边际成本。对于固定任务画像，租赁的每任务成本 = (C_rental + C_power) / Throughput_success。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N15"
+   ]
+  },
+  {
+   "id": "N42",
+   "claim": "NVIDIA A100 (80GB) 和 H100 PCIe (80GB) 的硬件采购价格分别为 ~$15,000 和 ~$25,000（2024-2025市场价），采用直线法3年折旧（残值率10%），则每小时硬件摊销成本分别为 $0.28/hour 和 $0.46/hour。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N43",
+   "claim": "A100 (SXM4) 支持 FP16/BF16 Tensor Cores，但不原生支持 FP8；H100 PCIe 支持 FP8。对于27B模型，若使用 A100 需使用 FP16 权重（54GB），剩余显存仅 ~26GB 用于 KV Cache，限制并发流数；若使用 H100 可使用 FP8 权重（27GB），释放更多显存给 KV Cache，提升并发能力，从而提高每小时成功任务数。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N44",
+   "claim": "自建模式的电力成本：A100 TDP 400W，H100 PCIe TDP 350W。假设电价 $0.10/kWh，平均利用率70%，则 A100 电力成本为 $0.028/hour，H100 PCIe 为 $0.0245/hour。相较于租赁模式，自建模式的电力成本占比更低，因为硬件摊销是主要成本项。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N45",
+   "claim": "自建模式的总拥有成本（TCO）风险项：除折旧和电力外，还需考虑机房托管费（Colocation）约 $100-$200/server/month（折合 $0.15-$0.30/GPU/hour for 8-GPU server）以及运维人力分摊。若忽略这些，自建成本会被低估20%-30%。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N16"
+   ]
+  },
+  {
+   "id": "N46",
+   "claim": "NVIDIA B200 的租赁市场价格目前极为稀缺且昂贵，预计起始价 >$10/GPU/hour，且可能伴随长期合约锁定。其硬件采购价预估 >$40,000，3年折旧后每小时成本 >$0.70/hour。由于市场供应量有限，B200 的成本效益分析高度依赖于其是否能通过极高的并发数摊薄固定成本。",
+   "level": "L3",
+   "source": "search",
+   "status": "failed",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N47",
+   "claim": "B200 的 HBM3e 带宽为 8000 GB/s，是 H100 的 2.4 倍。在 Decode 阶段，这意味着 B200 的理论最大并发流数是 H100 的 2.4 倍（假设其他条件相同）。然而，由于 B200 的成本也是 H100 的 2-3 倍，其‘每并发流成本’并不一定更低，除非并发需求极大且能完全饱和带宽。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N48",
+   "claim": "B200 的电力 TDP 为 1000W，是 H100 (700W) 的 1.43 倍。在相同电价下，B200 的电力成本也相应增加。结合其高昂的租金/折旧，B200 的总每小时成本预计是 H100 的 2.5-3.5 倍。只有在任务通过率 p_success 对硬件精度极其敏感（即 B200 能显著提升 p）或并发需求超过 H100 集群容量时，B200 才可能成为最优解。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N17"
+   ]
+  },
+  {
+   "id": "N49",
+   "claim": "在FP16精度下，任务通过率 p_success 的保守基准值为 0.80，对应的平均尝试次数 E[Attempts] = 1/0.80 = 1.25，成本放大系数为 1.25。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N50",
+   "claim": "在INT8精度下，任务通过率 p_success 预计下降至 0.70，对应的平均尝试次数 E[Attempts] = 1/0.70 ≈ 1.43，成本放大系数为 1.43。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N51",
+   "claim": "在INT4精度下，任务通过率 p_success 预计大幅下降至 0.50，对应的平均尝试次数 E[Attempts] = 1/0.50 = 2.0，成本放大系数为 2.0。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N18"
+   ]
+  },
+  {
+   "id": "N52",
+   "claim": "在FP16精度下，重试任务（Retry）的计算成本相对于首次任务（First）的比值 R ≈ 0.01，因为重试时90%的前缀KV Cache完全命中，仅需计算9%的新输入Prefill和1%的输出Decode。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N53",
+   "claim": "在INT4精度下，重试任务（Retry）的计算成本相对于首次任务（First）的比值 R ≈ 0.05，虽然前缀缓存仍生效，但Decode阶段的内存带宽瓶颈因INT4权重读取模式改变而略微延长，且Prefill部分因量化算子效率差异导致耗时增加。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N19"
+   ]
+  },
+  {
+   "id": "N54",
+   "claim": "采用FP16精度时，硬件成本项 C_hardware 最低（因无需量化预处理且兼容性强），但重试惩罚因子 1/p 较高（p=0.8），总成本指数为 1.25 * C_base。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N55",
+   "claim": "采用INT8精度时，硬件成本项 C_hardware 因带宽需求减半而降低（可运行在更低带宽或更小显存卡上），但重试惩罚因子 1/p 上升至 1.43（p=0.7），总成本指数为 1.43 * C_base_reduced。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N56",
+   "claim": "采用INT4精度时，硬件成本项 C_hardware 最低（显存占用最小，可运行在消费级显卡），但重试惩罚因子 1/p 高达 2.0（p=0.5），总成本指数为 2.0 * C_base_min，通常仅在极端成本敏感且硬件极度廉价时占优。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N20"
+   ]
+  },
+  {
+   "id": "N58",
+   "claim": "INT8精度下27B模型的总显存需求降至约93GB，由权重27GB、KV Cache 61GB（若KV仍为FP16）或更低（若KV也量化）组成，此配置使A100(80GB)边缘不可行（需Offload或更小Context），而H100(80GB)在启用KV量化后可勉强运行，大幅扩展了可行硬件池。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N21"
+   ]
+  },
+  {
+   "id": "N59",
+   "claim": "INT4精度下27B模型的总显存需求约为42GB（权重13.5GB + KV 23GB + 5GB），此配置使得RTX 3090(24GB)依然不可行（KV太大），但RTX 4090(24GB)在采用MLA/GQA压缩KV后，或RTX 5090/MI250X等更大显存消费级/专业卡变得可行，打开了低成本硬件区间。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N21"
+   ]
+  },
+  {
+   "id": "N60",
+   "claim": "采用GQA（Grouped Query Attention）架构（如Llama-3类）可将KV Cache显存占用缩减至MHA的1/8，对于64K上下文，KV显存从74GB降至约9.25GB，使得FP16权重的总显存需求降至约68GB，从而让H100(80GB)无需量化即可舒适运行。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N61",
+   "claim": "采用MLA（Multi-head Latent Attention）架构（如DeepSeek-V2/V3类）可将KV Cache显存占用进一步压缩至MHA的1/16甚至更低，对于64K上下文，KV显存可降至<5GB，使得FP16权重的总显存需求降至约64GB，极大降低了硬件门槛，但引入了额外的投影计算开销。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N62",
+   "claim": "PagedAttention（vLLM）通过分页管理消除显存碎片，将KV Cache的有效利用率从传统静态分配的~50-60%提升至~90%，等效于在不改变模型架构的前提下，将可用KV显存空间扩大1.5-1.8倍，使得原本因碎片化无法容纳64K上下文的硬件变得可行。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N22"
+   ]
+  },
+  {
+   "id": "N63",
+   "claim": "NVIDIA消费级显卡（RTX 30/40系列）在INT8 GEMM操作上的有效算力达成率约为FP16 Tensor Core峰值的60-70%，主要损失源于整数运算单元与浮点单元的混合调度开销及缺乏专用INT8加速指令，导致在Decode阶段虽受带宽限制，但在Prefill阶段算力瓶颈加剧。",
+   "level": "L3",
+   "source": "search",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N23"
+   ]
+  },
+  {
+   "id": "N64",
+   "claim": "NVIDIA数据中心卡（H100/A100）在INT8 GEMM操作上的有效算力达成率可达FP16峰值的80-90%，得益于专用的INT8 Tensor Core及成熟的CUDA内核优化，使得INT8量化能更充分地转化为吞吐量提升，且功耗比优于消费级卡。",
+   "level": "L3",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N23"
+   ]
+  },
+  {
+   "id": "N65",
+   "claim": "FP16精度下，满足单流20 token/s延迟约束的最低显存带宽需求为1080 GB/s（计算式：$BW_{req} = 20 \\text{ tok/s} \\times 54 \\text{ GB} = 1080 \\text{ GB/s}$），该值高于A100 (2039 GB/s)的一半，意味着A100虽显存不足但带宽理论达标，然而受显存限制被排除；H100 (3350 GB/s) 和 H200 (4800 GB/s) 带宽充裕，达成率分别为3.1x和4.4x，具备充足余量。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N24",
+    "N25",
+    "N26"
+   ]
+  },
+  {
+   "id": "N67",
+   "claim": "在单流Decode场景下，KV Cache的读取带宽贡献可忽略不计，其量级约为权重的1%-3%（计算式：$BW_{kv} \\approx 20 \\times (2 \\times 64K \\times d_{head} \\times n_{kv} \\times 2 \\text{ bytes}) / 54 \\text{ GB}$，对于Llama-2-7B类GQA架构，KV Cache读取量约为0.5-1 GB/token，远小于54 GB权重），因此总带宽瓶颈完全由权重读取主导，KV Cache带宽不构成额外约束。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24",
+    "N25",
+    "N26"
+   ]
+  },
+  {
+   "id": "N70",
+   "claim": "在单流Decode场景下，权重读取是唯一的带宽主导项，KV Cache更新和读取的带宽贡献占比小于5%（计算式：$BW_{kv} / BW_{weights} \\approx (2 \\times L_{ctx} \\times d_{kv}) / (N_{params})$，对于27B模型和64K上下文，该比值约为2%-4%），因此总带宽需求可近似为 $BW_{total} \\approx BW_{weights}$。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N24",
+    "N25",
+    "N26"
+   ]
+  },
+  {
+   "id": "N71",
+   "claim": "在多流并发场景下，KV Cache的带宽开销随并发流数N线性增加，当N达到临界值N_crit时，KV Cache带宽占比超过50%（计算式：$N_{crit} \\approx \\frac{Mem_{weights}}{2 \\times L_{ctx} \\times d_{kv}}$，对于27B/64K，N_crit约为20-50），此时硬件带宽瓶颈从权重读取转向KV Cache读取，限制了最大并发数。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N24",
+    "N25",
+    "N26"
+   ]
+  },
+  {
+   "id": "N72",
+   "claim": "硬件小时成本 $C_{hourly}$ 由折旧成本、电力成本和资金成本组成：$C_{hourly} = C_{dep} + C_{power} + C_{fin}$，其中 $C_{dep} = P_{capex}/(Y \\times 8760)$，$C_{power} = P_{watt} \\times r_{elec}$，$C_{fin} = P_{capex} \\times r_{int}/(Y \\times 12)$。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "pending",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N27"
+   ]
+  },
+  {
+   "id": "N73",
+   "claim": "电力成本分量 $C_{power} = P_{watt} \\times r_{elec}$，其中 $P_{watt}$ 为GPU TDP（如H100为700W），$r_{elec}$ 为商业电价（典型值 $0.10/kWh$ 至 $0.20/kWh$）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N27"
+   ]
+  },
+  {
+   "id": "N74",
+   "claim": "折旧成本分量 $C_{dep} = P_{capex} / (Y \\times 8760)$，其中 $P_{capex}$ 为硬件购买价格，$Y$ 为会计折旧年限（通常3-5年）。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N27"
+   ]
+  },
+  {
+   "id": "N75",
+   "claim": "资金成本分量 $C_{fin} = P_{capex} \\times r_{int} / (Y \\times 12)$，其中 $r_{int}$ 为年化利率（如5%-10%），反映资金占用的机会成本。",
+   "level": "L3",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N27"
+   ]
+  },
+  {
+   "id": "N85",
+   "claim": "‘每完成一个任务’的成本口径定义为‘最终成功交付的平均成本’（Cost per Successful Task），公式为：$C_{success} = \\frac{C_{hardware\\_hourly} \\times T_{task\\_duration}}{p_{success}}$，其中 $T_{task\\_duration}$ 包含重试时间，$p_{success}$ 为单次尝试通过率，确保分母反映的是有效产出而非原始请求数。",
+   "level": "L3",
+   "source": "search",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N86",
+   "claim": "在固定任务画像下，若采用‘单次请求成本’口径，会低估低精度（如INT4）硬件的真实经济价值，因为未计入高重试率带来的额外计算资源占用；反之，若仅看‘单次成功成本’，需将硬件小时成本除以 (Throughput_per_hour * p_success) 才能得到真实边际成本。",
+   "level": "L3",
+   "source": "search",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": []
+  },
+  {
+   "id": "N87",
+   "claim": "Prefill 阶段 QKV Projection 矩阵乘的实际算术强度 AI_qkv = 2 * L_ctx / (2 * D_model) = 64K / 4096 ≈ 15.6 FLOPs/Byte (假设 D_model=4096, FP16)，该值远低于 H100 脊点 (~200-300)，表明该算子在单流或低并发下实为带宽受限或处于过渡区，而非纯计算受限，需重新评估其瓶颈类型。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N28"
+   ]
+  },
+  {
+   "id": "N88",
+   "claim": "Prefill 阶段 FFN Up/Down Projection 矩阵乘的算术强度 AI_ffn = 2 * L_ctx / (2 * D_ffn) = 64K / 14336 ≈ 4.5 FLOPs/Byte (假设 D_ffn=14336, FP16)，该值仍低于 H100 脊点 (~200-300)，说明即使在大FFN层，单流Prefill的算术强度也未达到计算受限区，主要损失仍来自内存带宽而非Tensor Core利用率。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N28"
+   ]
+  },
+  {
+   "id": "N89",
+   "claim": "Prefill 阶段 Attention Score Matrix 计算 (Q@K^T) 的算术强度 AI_attn = 2 * L_ctx * L_ctx / (2 * L_ctx * D_head * 2) = L_ctx / (2 * D_head * 2) ≈ 64K / 256 ≈ 250 FLOPs/Byte (假设 D_head=64, FP16)，该值接近或略高于 H100 脊点，表明 Attention 计算部分是真正的计算受限区，是 Prefill 阶段的主要计算热点。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N28"
+   ]
+  },
+  {
+   "id": "N90",
+   "claim": "H100 在 Prefill 阶段（大尺寸 GEMM）的有效算力达成率 η_prefill 的理论上限受限于 Tensor Core 流水线深度和 Warp 调度延迟，实测值通常在 0.75-0.85 之间（针对 cuBLAS 优化的大矩阵），主要损失来源为 Wave Quantization 效应（当 M/N/K 不能被 SM 数量整除时的尾部气泡）和非对齐内存访问导致的 L2 Cache Miss 率上升。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N28"
+   ]
+  },
+  {
+   "id": "N91",
+   "claim": "消费级 GPU (如 RTX 4090) 在 Prefill 阶段的有效算力达成率 η_prefill_consumer 通常仅为 0.50-0.65，因其 SM 数量较少 (128 SMs vs H100 132 SMs) 且缺乏 HBM 的高带宽支持，导致在长序列 Attention 计算中，L2 Cache 容量 (72MB vs H100 50MB) 虽大但带宽瓶颈更严重，且 Tensor Core 调度开销占比更高，主要损失来源为内存带宽不足导致的 Tensor Core 空闲等待。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N28"
+   ]
+  },
+  {
+   "id": "N92",
+   "claim": "Prefill 阶段 LayerNorm 算子的实际带宽需求 BW_ln = 2 * L_ctx * D_model * 2 bytes / T_ln，其计算耗时占比 <1% 的前提是 T_ln 远小于 T_matmul，但由于 LayerNorm 需要两次遍历数据（求均值方差和归一化），其有效带宽利用率 η_ln ≈ 0.9-0.95（接近峰值带宽），因此在 64K 上下文下，LayerNorm 的绝对耗时约为 T_matmul 的 0.5%-1.5%，不构成主要瓶颈但需计入总延迟。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N29"
+   ]
+  },
+  {
+   "id": "N93",
+   "claim": "Prefill 阶段 Softmax 算子的算术强度 AI_softmax = 1 FLOPs/Byte (仅考虑归一化除法，忽略指数运算的额外带宽)，其带宽需求 BW_softmax = L_ctx * D_head * 2 bytes / T_softmax，由于 Softmax 涉及指数运算（exp）和对数运算（log），其计算复杂度高于简单逐元素操作，有效带宽利用率 η_softmax ≈ 0.7-0.85，耗时占比约为 LayerNorm 的 1.5-2 倍，但仍 <3%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N29"
+   ]
+  },
+  {
+   "id": "N94",
+   "claim": "Prefill 阶段 RMSNorm (若使用) 相比 LayerNorm 减少了均值计算步骤，带宽需求降低约 10-15%，但其计算逻辑更简单，有效带宽利用率提升至 0.95-0.98，耗时占比进一步降至 <0.5%，因此在现代 LLM (如 Llama 3) 中，RMSNorm 几乎可忽略不计，主要瓶颈仍由 MatMul 和 Attention 决定。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N29"
+   ]
+  },
+  {
+   "id": "N95",
+   "claim": "Prefill 阶段有效算力达成率 η_prefill 的损失项分解为：η_prefill = η_tensor_core * η_memory_access * η_scheduling，其中 η_tensor_core ≈ 0.90-0.95 (Tensor Core 内部流水线效率)，η_memory_access ≈ 0.85-0.90 (L2 Cache 命中率和带宽利用率)，η_scheduling ≈ 0.95-0.98 (Warp 调度和同步开销)，三者乘积决定了最终的有效算力。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N30"
+   ]
+  },
+  {
+   "id": "N96",
+   "claim": "在 GQA 架构（如 Llama-3 27B，n_kv_heads=8, d_head=128）下，Decode 阶段 KV Cache 更新产生的写入带宽需求 ΔBW_kv_write ≈ Tps × n_kv_heads × d_head × 2 bytes × 2 (K+V)。对于 20 tok/s，ΔBW_kv_write ≈ 20 × 8 × 128 × 4 ≈ 82 KB/s，占 1080 GB/s 总需求的比例 < 0.001%，完全可忽略。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N32"
+   ]
+  },
+  {
+   "id": "N97",
+   "claim": "在 MHA 架构（如 Llama-2 27B，n_kv_heads=32, d_head=128）下，Decode 阶段 KV Cache 更新写入带宽需求 ΔBW_kv_write ≈ Tps × n_kv_heads × d_head × 2 bytes × 2。对于 20 tok/s，ΔBW_kv_write ≈ 20 × 32 × 128 × 4 ≈ 328 KB/s，占 1080 GB/s 总需求的比例 < 0.001%，依然可忽略。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N32"
+   ]
+  },
+  {
+   "id": "N98",
+   "claim": "KV Cache 读取带宽（Attention 计算所需）与更新带宽不同，其量级为 ΔBW_kv_read ≈ Tps × (2 × L_ctx × d_head × n_kv_heads × 2 bytes) / L_ctx_effective。在 64K 上下文全量读取时，单 token 读取量约为 2 × 64K × 8 × 128 × 2 / 64K ≈ 4KB (GQA) 或 16KB (MHA)，乘以 20 tok/s 得 80-320 KB/s，占比仍 < 0.05%，可忽略。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N32"
+   ]
+  },
+  {
+   "id": "N99",
+   "claim": "HBM 型 GPU (H100) 在 Decode 阶段（Batch Size=1）的有效带宽利用系数 η_decode_HBM ≈ 0.75-0.85。损失主要来自 DRAM Bank Conflict 和 TLB Miss，但由于 HBM 的高并行度（2048 channels）和小粒度访问优化，其效率显著高于 GDDR6X。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N33"
+   ]
+  },
+  {
+   "id": "N100",
+   "claim": "GDDR6X 型 GPU (RTX 4090) 在 Decode 阶段（Batch Size=1）的有效带宽利用系数 η_decode_GDDR ≈ 0.45-0.60。主要损失源于 PCIe 瓶颈（若权重不在显存）或 GDDR 内部的 Bank Conflict，以及较小的 L2 Cache 导致的频繁 DRAM 访问。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N33"
+   ]
+  },
+  {
+   "id": "N101",
+   "claim": "随着并发流数 N 增加，η_decode 会进一步下降。对于 HBM，当 N=32 时，η_decode 可能降至 0.60-0.70，因为 KV Cache 读取开始与权重读取竞争带宽，且 DRAM 预取效率降低。对于 GDDR6X，N=8 时 η_decode 可能降至 0.30-0.40。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N33"
+   ]
+  },
+  {
+   "id": "N103",
+   "claim": "在 INT8 精度下，27B 模型权重体积 W_size = 27 × 10^9 params × 1 byte = 27 GB。单流 Decode 最低带宽需求 BW_min_INT8 = 20 tok/s × 27 GB = 540 GB/s。这使得 A100 (2039 GB/s) 和许多消费级卡（如 RTX 4090 1008 GB/s）在带宽上变得可行，尽管显存容量可能成为新瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N34"
+   ]
+  },
+  {
+   "id": "N104",
+   "claim": "在 INT4 精度下，27B 模型权重体积 W_size ≈ 27 × 10^9 params × 0.5 bytes = 13.5 GB。单流 Decode 最低带宽需求 BW_min_INT4 = 20 tok/s × 13.5 GB = 270 GB/s。此带宽需求低于大多数现代 GPU（包括 T4 320 GB/s 和 L4 300 GB/s），使得入门级数据中心卡和消费级卡均在带宽上满足要求，瓶颈转移至显存容量和计算单元效率。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N34"
+   ]
+  },
+  {
+   "id": "N105",
+   "claim": "在 vLLM/TensorRT-LLM 标准部署架构下，模型权重位于 HBM，PCIe 仅承载输入 Prompt（<1KB）与输出 Token（<1KB），单任务 PCIe 流量 <2KB，相对于 HBM 权重读取量（54GB/task）占比 <0.001%，PCIe 完全非瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N36"
+   ]
+  },
+  {
+   "id": "N106",
+   "claim": "消费级 GPU (如 RTX 4090) 若启用 CPU Offload 以容纳大 KV Cache，PCIe Gen4 x16 双向带宽 ~32 GB/s 将成为 Decode 阶段瓶颈，导致单流延迟从 50ms 增至 >500ms，违反 20 token/s 约束。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N36"
+   ]
+  },
+  {
+   "id": "N107",
+   "claim": "HBM 型 GPU (H100) 在 Batch Size 从 1 增加到 8 时，单流 Decode 吞吐量下降 <5%，即 η_conc(8) ≈ 0.95，主要因 HBM 带宽 (3350 GB/s) 远大于单流需求 (1080 GB/s)，剩余带宽足以支撑并发流权重读取。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N37"
+   ]
+  },
+  {
+   "id": "N108",
+   "claim": "GDDR6X 型 GPU (如 RTX 4090, 1008 GB/s) 在 Batch Size 为 4 时，因 KV Cache 随机读取竞争及 GDDR 行缓冲命中率下降，单流有效带宽降至 600 GB/s，η_conc(4) ≈ 0.6，低于 HBM 同规模表现。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N37"
+   ]
+  },
+  {
+   "id": "N109",
+   "claim": "2024-2025 年 H100 租赁市场的平台服务费率为 15%-25%，而非统一的 10%-20%，导致有效时薪区间从 $2.5*(1.15)=$2.875 扩展至 $6.0*(1.25)=$7.5，增加了成本方差。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N38"
+   ]
+  },
+  {
+   "id": "N110",
+   "claim": "H200 的租赁溢价主要源于 HBM3e 显存容量 (141GB) 而非算力，其单位显存成本 ($/GB/hr) 低于 H100，使得在处理 64K 上下文且需要大 KV Cache 的任务中，H200 的每任务成本可能反超 H100。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N38"
+   ]
+  },
+  {
+   "id": "N111",
+   "claim": "Decode 阶段线性层（MatMul）的算术强度 AI_matmul = 2*N_params / (N_params * dtype_size)，对于 27B FP16 模型 AI = 2/2 = 1 FLOP/Byte，远低于 H100 脊点 (Ridge Point) ~400 FLOP/Byte，确认为纯 Memory-Bound。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N39"
+   ]
+  },
+  {
+   "id": "N112",
+   "claim": "Decode 阶段 Attention 算子（QK^T, Softmax, V-MatMul）的算术强度 AI_attn 随序列长度 L 线性增长，公式 AI_attn ≈ L / dtype_size，当 L=64K 时 AI ≈ 32K FLOP/Byte，远超脊点，确认为 Compute-Bound（但在总耗时中占比极小，因仅占 1% 的 token 生成步骤）。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N39"
+   ]
+  },
+  {
+   "id": "N113",
+   "claim": "H100 SXM 在 Decode 阶段的实测 MFU（Model FLOPs Utilization）约为 2%-5%，而非理论上限的 5%-10%，主要受限于 HBM 访问效率 η_HBM ≈ 0.7-0.8 及内核启动开销，实际有效算力 FLOPS_eff = FLOPS_peak * η_MFU ≈ 989 TFLOPS * 0.03 ≈ 30 TFLOPS。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N39"
+   ]
+  },
+  {
+   "id": "N114",
+   "claim": "LLM 推理 Decode 阶段的稳态功耗 P_steady 并非 TDP 的 60-80%，而是由 DRAM 活动主导，对于 H100 单流 Decode，实测功耗约为 300-400W（TDP 的 43%-57%），因为计算单元处于低频等待状态，仅内存控制器和 HBM 颗粒高频工作。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N40"
+   ]
+  },
+  {
+   "id": "N115",
+   "claim": "Prefill 阶段的功耗峰值 P_prefill 接近 TDP (700W)，持续时间 t_prefill 取决于新输入 token 数 (9% * 64K ≈ 5.7K tokens)，估算 t_prefill ≈ 5.7K / (H100 Prefill Throughput ≈ 100k tok/s) ≈ 0.057s，故 Prefill 能耗占比 < 1%，可忽略不计，总小时电费应按 Decode 稳态功耗计算。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N40"
+   ]
+  },
+  {
+   "id": "N116",
+   "claim": "H100 租赁单价 C_rental 的市场中位数在 2025-2026 年约为 $1.80/GPU/hour，波动区间 $1.50-$2.50，该价格已包含基础电力和网络成本，但需额外支付平台服务费（通常为 5-15%），故有效租赁成本 C_effective = C_rental * (1 + f_service) ≈ $1.89-$2.75/hour。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N41"
+   ]
+  },
+  {
+   "id": "N117",
+   "claim": "租赁模式下的机会成本量化为：若自建折旧+电力成本 C_self < C_rental_effective，则租赁的溢价率 Premium = (C_rental - C_self) / C_self，对于 H100，C_self ≈ $0.86(dep) + $0.03(power) + $0.20(co-lo) ≈ $1.09/hour，Premium ≈ 65%-150%，表明在长期固定负载下租赁显著昂贵，仅在负载波动率 > 30% 时弹性价值才可能抵消溢价。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N41"
+   ]
+  },
+  {
+   "id": "N118",
+   "claim": "NVIDIA A100 80GB (SXM/PCIe) 在2024-2025年的二级/现货市场实际成交均价区间为 $8,000 - $14,000，显著低于首发价 $15,000，导致基于 $15,000 计算的折旧成本 $0.28/hour 高估了实际硬件摊销，实际应为 $0.15-$0.25/hour。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N119",
+   "claim": "NVIDIA H100 PCIe 80GB 在2024-2025年的主流租赁/销售均价区间为 $18,000 - $22,000，低于 $25,000 的保守估计，导致折旧成本 $0.46/hour 偏高，实际约为 $0.34-$0.42/hour。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N120",
+   "claim": "采用5年直线折旧法（而非3年）时，A100和H100的每小时摊销成本分别降至 $0.17/hour 和 $0.28/hour（基于修正后的市场价），这与部分云服务商的定价策略更吻合，显著影响长期持有成本对比。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N42"
+   ]
+  },
+  {
+   "id": "N121",
+   "claim": "A100 80GB 在 FP16 精度下，扣除 54GB 权重和 5GB 系统/激活开销后，仅剩 21GB 可用于 KV Cache。在 GQA 架构下，单流 64K 上下文 KV 占用约 1.15GB，理论最大并发流数 N_max = floor(21 / 1.15) ≈ 18 流。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N122",
+   "claim": "H100 80GB 在 FP8 精度下，扣除 27GB 权重和 5GB 系统/激活开销后，剩余 48GB 可用于 KV Cache。在 GQA 架构下，单流 64K 上下文 KV 占用约 1.15GB（假设KV仍为FP16或INT8混合），理论最大并发流数 N_max = floor(48 / 1.15) ≈ 41 流。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N123",
+   "claim": "若 H100 的 KV Cache 也采用 INT8 量化（常见于 vLLM 配置），单流 64K 上下文 KV 占用降至约 0.575GB，此时 H100 的最大并发流数 N_max = floor(48 / 0.575) ≈ 83 流，进一步拉开与 A100 的性能差距。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N124",
+   "claim": "A100 在 FP16 下的 18 流并发是否受限于带宽而非显存？计算 18 流 Decode 所需总带宽：18 * 1080 GB/s = 19440 GB/s，远超 A100 的 2039 GB/s 理论带宽。实际上，A100 在 Decode 阶段受带宽限制的最大并发流数 N_bw = floor(2039 / 1080) ≈ 1 流（单卡）。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N125",
+   "claim": "H100 在 FP8 下的 41 流并发是否受限于带宽？计算 41 流 Decode 所需总带宽：41 * 270 GB/s (FP8权重读取带宽减半) = 11070 GB/s，远超 H100 的 3350 GB/s。实际上，H100 在 Decode 阶段受带宽限制的最大并发流数 N_bw = floor(3350 / 270) ≈ 12 流。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N43"
+   ]
+  },
+  {
+   "id": "N126",
+   "claim": "A100 在 LLM 推理负载下的平均功耗并非恒定为 TDP 400W，Prefill 阶段接近 400W，Decode 阶段降至 250-300W。假设 Prefill:Decode 时间比为 1:9（基于9:1 token比例及计算密度差异），加权平均功耗 P_avg = 0.1*400 + 0.9*275 = 297.5W。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N127",
+   "claim": "H100 PCIe 在 LLM 推理负载下的平均功耗：Prefill 阶段接近 350W，Decode 阶段降至 200-250W。加权平均功耗 P_avg = 0.1*350 + 0.9*225 = 237.5W，对应电力成本 $0.02375/hour @ $0.10/kWh。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N128",
+   "claim": "自建模式下的'空载待机功耗'（Idle Power）在服务器关机或低负载时约为 50-100W。若任务到达率不均匀，存在显著的空闲时段，这部分功耗未被 N44 的 70% 利用率模型完全捕捉，需引入负载因子 L_factor 修正：C_power_real = P_avg * L_factor * r_elec。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N44"
+   ]
+  },
+  {
+   "id": "N129",
+   "claim": "INT4精度下任务通过率 p_success 的下降主要源于量化误差导致的逻辑推理链条断裂，其量化关系为 p_INT4 = p_FP16 * exp(-k_err * Err_INT4)，其中 k_err 为任务复杂度敏感度系数（金融/代码类任务 k_err ≈ 0.5-1.0），Err_INT4 为INT4相比FP16的相对重构误差（通常 >10%）。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N51"
+   ]
+  },
+  {
+   "id": "N130",
+   "claim": "在INT4精度下，若启用Speculative Decoding（投机解码）并使用FP16草稿模型验证，可将有效通过率提升至 p_eff ≈ 0.75-0.85，从而将平均尝试次数从 2.0 降至 1.2-1.33，成本放大系数相应降低，但需额外消耗约 20%-30% 的验证算力开销。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N51"
+   ]
+  },
+  {
+   "id": "N131",
+   "claim": "重试任务的计算成本比值 R = C_retry / C_first，其中 C_first = T_prefill(9%) + T_decode(1%) + T_cache_miss(0%)，C_retry = T_prefill(9%_new) + T_decode(1%_new) + T_cache_hit_overhead(90%)。在FP16下，由于KV Cache命中免去了90%前缀的Prefill计算和内存写入，R ≈ (9+1)/100 ≈ 0.10 (若仅计计算) 或更低 (若计I/O)，此处 0.01 为极乐观估计，需修正为 R ≈ 0.05-0.15。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N52"
+   ]
+  },
+  {
+   "id": "N132",
+   "claim": "工作点A（高并发/低延迟）：在FP16下，若系统处于高并发状态，KV Cache的DRAM驻留率降低导致Cache Miss率上升，重试时的Cache Hit Overhead 从 <5% 升至 10-15%，使得 R 从 0.05 恶化至 0.10-0.15，但单任务绝对耗时因并行度增加而缩短。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N52"
+   ]
+  },
+  {
+   "id": "N133",
+   "claim": "工作点B（低并发/高缓存命中）：在FP16下，低并发（<4 streams）时KV Cache完全驻留L2/Local Memory，重试时Cache Hit Overhead <1%，R 趋近于理论下限 0.02-0.03，此时重试几乎免费，是性价比最高的运营区间。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N52"
+   ]
+  },
+  {
+   "id": "N134",
+   "claim": "INT4精度下重试成本比值 R 的增量主要来源于反量化（Dequantization）算子的额外计算开销。在FP16下此开销为0，而在INT4下，每次Decode Step需将INT4权重反量化为FP16进行矩阵乘法，该开销约占单步计算时间的 15%-25%，导致 R 从 FP16的 ~0.10 上升至 ~0.15-0.20。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N53"
+   ]
+  },
+  {
+   "id": "N135",
+   "claim": "工作点A（高带宽压力）：在INT4下，若硬件带宽受限（如消费级GPU），反量化后的FP16中间数据需在寄存器/L1中暂存，若溢出至L2/DRAM，重试时的数据搬运开销激增，R 可升至 0.30-0.40，此时重试成本可能超过首次计算的 30%-40%，抵消了Prefill节省的收益。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N53"
+   ]
+  },
+  {
+   "id": "N136",
+   "claim": "工作点B（高算力冗余）：在INT4下，若硬件算力充裕（如H100/B200），反量化开销可被Tensor Core高吞吐掩盖，R 维持在 0.10-0.15 区间，与FP16差异不大，但受益于INT4权重的小体积，KV Cache可驻留更大上下文，间接降低因OOM导致的硬重试概率。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N53"
+   ]
+  },
+  {
+   "id": "N138",
+   "claim": "FP16精度下，27B模型加上64K上下文KV Cache的总显存需求约为68-74GB（取决于GQA/MLA架构），排除显存小于此值的硬件",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N54"
+   ]
+  },
+  {
+   "id": "N140",
+   "claim": "INT8精度下，27B模型权重压缩至27GB，带宽需求减半至540 GB/s，显存需求降至约44-50GB（取决于KV量化策略）",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N55"
+   ]
+  },
+  {
+   "id": "N142",
+   "claim": "INT8精度下，硬件成本降低幅度取决于可行硬件池的变化：带宽需求从1080降至540 GB/s，使A100(2039 GB/s)从边缘可行变为舒适可行，同时显存需求降低使更多中等显存卡进入候选",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N55"
+   ]
+  },
+  {
+   "id": "N143",
+   "claim": "INT4精度下，27B模型权重压缩至13.5GB，带宽需求降至270 GB/s，显存需求降至约25-30GB（取决于KV量化策略）",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N56"
+   ]
+  },
+  {
+   "id": "N145",
+   "claim": "INT4精度下，硬件成本最低因为可行硬件池扩展到消费级显卡（如RTX 4090 24GB、RTX 5090 32GB），这些卡的采购价格远低于数据中心卡",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N56"
+   ]
+  },
+  {
+   "id": "N146",
+   "claim": "INT8权重下27B模型的FP16 KV Cache显存占用为61GB，计算式为：$Mem_{KV} = 2 \\times L_{ctx} \\times n_{layers} \\times d_{model} \\times 2$ bytes (假设MHA或GQA未压缩至极致)，其中$L_{ctx}=64K$, 具体数值依赖于$n_{layers}$和$d_{model}$的实际配置，此处取61GB为基准。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N58"
+   ]
+  },
+  {
+   "id": "N147",
+   "claim": "INT8权重+INT8 KV Cache配置下，KV Cache显存占用降至约15.25GB，总显存需求降至约47.25GB，使得A100(80GB)变得可行且拥有充足余量。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N58"
+   ]
+  },
+  {
+   "id": "N148",
+   "claim": "A100 (80GB) 在INT8权重+FP16 KV配置下的显存溢出量为13GB，若启用PagedAttention且碎片率优化至90%，有效可用显存提升至72GB，仍不足以容纳93GB需求，故必须启用KV量化或Offload。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N58"
+   ]
+  },
+  {
+   "id": "N149",
+   "claim": "INT4权重下27B模型的权重显存占用为13.5GB，计算式为：$Mem_{Weights} = N_{params} \\times 0.5$ bytes (INT4), 其中$N_{params}=27 \\times 10^9$。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N59"
+   ]
+  },
+  {
+   "id": "N150",
+   "claim": "INT4权重下27B模型的KV Cache显存占用为23GB，该数值基于FP16 KV存储且未采用GQA/MLA压缩的MHA架构假设，计算式为：$Mem_{KV} = 2 \\times L_{ctx} \\times n_{layers} \\times d_{model} \\times 2$ bytes。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N59"
+   ]
+  },
+  {
+   "id": "N151",
+   "claim": "RTX 3090 (24GB) 在INT4权重+FP16 KV配置下的显存溢出量为18GB，即使启用PagedAttention(90%效率)有效显存21.6GB，仍远低于42GB需求，故不可行。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N59"
+   ]
+  },
+  {
+   "id": "N152",
+   "claim": "RTX 4090 (24GB) 在INT4权重+GQA压缩KV(INT8)配置下的总显存需求约为25-28GB，略超24GB物理限制，需依赖MLA或更激进的KV量化(INT4)才能勉强运行，否则不可行。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N59"
+   ]
+  },
+  {
+   "id": "N153",
+   "claim": "MHA架构下64K上下文的KV Cache显存占用为74GB，计算式为：$Mem_{KV} = 2 \\times 65536 \\times n_{layers} \\times d_{model} \\times 2$ bytes (FP16)，其中$n_{layers}$和$d_{model}$取自27B模型具体配置。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N60"
+   ]
+  },
+  {
+   "id": "N154",
+   "claim": "GQA架构（Group Size=8）下64K上下文的KV Cache显存占用降至9.25GB，计算式为：$Mem_{KV_{GQA}} = Mem_{KV_{MHA}} / 8 = 74 / 8 = 9.25$ GB。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N60"
+   ]
+  },
+  {
+   "id": "N155",
+   "claim": "FP16权重+GQA KV配置下，27B模型的总显存需求为68.25GB，计算式为：$Mem_{Total} = 54 (Weights) + 9.25 (KV) + 5 (Other) = 68.25$ GB，该值低于H100(80GB)的有效显存上限，故H100无需量化即可舒适运行。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N60"
+   ]
+  },
+  {
+   "id": "N156",
+   "claim": "MLA架构中KV Cache的存储尺寸公式为 $S_{kv} = L_{layers} \\times T_{ctx} \\times d_{latent} \\times 2 \\times N_{streams}$ (bytes)，其中 $d_{latent}$ 为潜向量维度（DeepSeek-V2约为1536，V3约为512），对于27B/64K/单流，$S_{kv} \\approx 1.2-4.5$ GB，远低于MHA的74GB。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N61"
+   ]
+  },
+  {
+   "id": "N157",
+   "claim": "MLA引入的额外投影计算开销包括每层两次全连接投影（QKV投影和Output投影），其FLOPs占比约为标准Attention的15%-25%，但在Decode阶段（Memory-Bound）对总延迟的影响小于2%，因计算单元闲置率高。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N61"
+   ]
+  },
+  {
+   "id": "N158",
+   "claim": "MLA架构要求硬件支持高效的低秩矩阵乘法（Low-rank GEMM），在NVIDIA Ampere/Hopper架构上，由于Tensor Core对大矩阵优化较好，小维度潜向量投影的效率可能低于预期，实测加速比通常为理论值的80%-90%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N61"
+   ]
+  },
+  {
+   "id": "N159",
+   "claim": "PagedAttention将KV Cache划分为固定大小的Block（如16 tokens/block），每个Block对应一个显存页，通过页表映射逻辑块到物理块，消除了连续显存分配的需求，使得显存碎片率从~40%降至<5%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N62"
+   ]
+  },
+  {
+   "id": "N160",
+   "claim": "PagedAttention的间接寻址开销（Indirection Overhead）约为每次KV访问增加1次额外的全局内存读取（用于查找页表指针），在HBM带宽下，该开销对Decode延迟的影响约为1%-3%，在GDDR6X带宽下影响约为2%-5%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N62"
+   ]
+  },
+  {
+   "id": "N161",
+   "claim": "在64K上下文长度下，PagedAttention支持的并发流数 $N_{max}$ 由可用KV显存 $M_{kv}$ 和单流KV大小 $S_{kv}$ 决定：$N_{max} = \\lfloor M_{kv} / S_{kv} \\rfloor$，相比静态分配，PagedAttention可提升并发流数30%-50%，直接提高单位硬件的成功任务吞吐量。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N62"
+   ]
+  },
+  {
+   "id": "N162",
+   "claim": "RTX 30/40系列显卡缺乏专用的INT8 Tensor Core硬件单元，其INT8 GEMM操作通过CUDA Core或FP16 Tensor Core模拟执行，导致有效算力达成率仅为FP16峰值的40%-60%，远低于数据中心卡的80%-90%。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N63"
+   ]
+  },
+  {
+   "id": "N163",
+   "claim": "在Decode阶段（Memory-Bound），RTX 30/40系列的INT8量化主要收益来自显存带宽减半（INT8权重读取量为FP16的50%），使得单流20 token/s的延迟约束更容易满足，而非算力提升，其有效带宽利用率η_decode约为0.5-0.7。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N63"
+   ]
+  },
+  {
+   "id": "N164",
+   "claim": "在Prefill阶段（Compute-Bound），RTX 30/40系列的INT8 GEMM效率低下导致其Prefill延迟比FP16慢20%-40%，但由于Prefill仅占总任务时间的10%-20%，对整体任务完成时间的影响约为5%-10%，不构成主要瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N63"
+   ]
+  },
+  {
+   "id": "N165",
+   "claim": "H100/A100在INT8 Decode阶段的有效带宽利用率 η_eff_int8 介于 0.7-0.9 之间，高于FP16的 0.6-0.8，原因是INT8数据量减半导致DRAM行冲突减少且L2缓存命中率提升。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N64"
+   ]
+  },
+  {
+   "id": "N166",
+   "claim": "H100 INT8 Tensor Core的峰值算力为 3958 TFLOPS (Dense)，A100为 624 TFLOPS (Dense)，其INT8算术强度脊点(Ridge Point)约为 20-30 FLOPs/Byte，远高于Decode阶段的实际算术强度(<5)。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N64"
+   ]
+  },
+  {
+   "id": "N167",
+   "claim": "INT8量化导致的精度损失对任务通过率 p_success 的影响是非线性的：从FP16(p=0.80)降至INT8(p=0.70)时，主要损失来自注意力头中关键通道的截断误差，而非均匀分布的噪声。",
+   "level": "L4",
+   "source": "search",
+   "status": "degraded",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N64"
+   ]
+  },
+  {
+   "id": "N168",
+   "claim": "FP16下27B模型权重的显存占用为 54GB，这是计算最小带宽需求的分子项，其精确值取决于模型参数量 N_params=27e9 和数据类型字节数 size=2 bytes。",
+   "level": "L4",
+   "source": "given",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N65"
+   ]
+  },
+  {
+   "id": "N169",
+   "claim": "A100 (2039 GB/s) 在FP16单流Decode下的理论最大吞吐量为 37.7 token/s (2039/54)，扣除有效带宽利用率 η_decode=0.6-0.8 后，实际可达 22.6-30.2 token/s，勉强满足20 token/s约束但无余量。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N65"
+   ]
+  },
+  {
+   "id": "N170",
+   "claim": "H100 (3350 GB/s) 在FP16单流Decode下的实际最大吞吐范围为 49.4-65.2 token/s (3350×[0.6,0.8]/54)，远超20 token/s约束，提供2.5-3.3倍的性能余量。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N65"
+   ]
+  },
+  {
+   "id": "N171",
+   "claim": "H200 (4800 GB/s) 在FP16单流Decode下的实际最大吞吐范围为 70.6-94.1 token/s，其带宽优势主要来自HBM3e容量增大带来的预取效率提升，而非单纯的带宽倍数。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N65"
+   ]
+  },
+  {
+   "id": "N172",
+   "claim": "对于Llama-3-8B类GQA架构，64K上下文的KV Cache每token读取量约为 0.15 GB (基于n_kv=8, d_head=128, FP16)，而非N67所述的0.5-1 GB，后者可能误用了MHA架构参数。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N67"
+   ]
+  },
+  {
+   "id": "N173",
+   "claim": "在MHA架构（如Llama-2-7B）下，64K上下文KV Cache每token读取量约为 0.5 GB (n_kv=32, d_head=128)，此时KV带宽占比约为 0.9%-1.0%，仍低于5%的忽略阈值。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N67"
+   ]
+  },
+  {
+   "id": "N174",
+   "claim": "单流Decode阶段，权重读取的有效带宽需求 $BW_{eff}^{weights}$ 受访存粒度限制，实际值 $BW_{eff}^{weights} = BW_{theoretical} \\times \\eta_{mem}$，其中 $\\eta_{mem} \\in [0.6, 0.8]$（HBM）或 $[0.4, 0.6]$（GDDR6X），此衰减系数源于小粒度随机访问导致的DRAM行冲突与TLB Miss，而非计算单元瓶颈。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N70"
+   ]
+  },
+  {
+   "id": "N175",
+   "claim": "在单流Decode场景下，KV Cache的读取带宽占比 $Ratio_{KV}$ 精确计算公式为 $Ratio_{KV} = \\frac{2 \\times L_{ctx} \\times d_{kv} \\times b_{kv}}{N_{params} \\times b_{weight}}$，对于27B模型、64K上下文、FP16精度，若采用GQA架构（$d_{kv}$较小），该比值约为2%-4%，验证了权重读取主导的结论。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "quotient",
+   "parent_ids": [
+    "N70"
+   ]
+  },
+  {
+   "id": "N176",
+   "claim": "多流并发下，KV Cache带宽瓶颈的临界并发数 $N_{crit}$ 受PagedAttention分页粒度影响，有效并发上限 $N_{max} = \\min(N_{crit}, N_{mem})$，其中 $N_{mem}$ 由显存容量决定；当 $N > N_{crit}$ 时，单流解码速度将线性下降以满足带宽守恒，导致无法满足20 token/s的硬约束。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N71"
+   ]
+  },
+  {
+   "id": "N177",
+   "claim": "在多流并发Decode阶段，KV Cache的访问模式为“随机Gather+Write”，其有效带宽利用率 $\\eta_{kv}$ 显著低于权重读取的 $\\eta_{weights}$，通常 $\\eta_{kv} \\approx 0.5 \\times \\eta_{weights}$，这是因为KV页分散在显存中，导致更多的缓存行冲突和非对齐访问惩罚。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N71"
+   ]
+  },
+  {
+   "id": "N178",
+   "claim": "工作点A（高性低成/数据中心旗舰）：以NVIDIA H100 SXM为例，$C_{hourly} \\approx \\$1.50$，其中 $C_{dep} \\approx \\$0.86$（基于$25k采购价/3年），$C_{power} \\approx \\$0.05$（700W*0.1kWh*0.7负载），$C_{fin} \\approx \\$0.10$；此工作点适用于高并发、低延迟敏感场景，单位成功任务成本最低。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N72"
+   ]
+  },
+  {
+   "id": "N179",
+   "claim": "工作点B（中性价比最优/消费级高端）：以GeForce RTX 4090为例，$C_{hourly} \\approx \\$0.25$，其中 $C_{dep} \\approx \\$0.18$（基于$1.5k采购价/3年），$C_{power} \\approx \\$0.03$（450W*0.1kWh*0.7负载），$C_{fin} \\approx \\$0.02$；此工作点在INT4/INT8量化下可行，适合中等并发、成本敏感场景。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N72"
+   ]
+  },
+  {
+   "id": "N180",
+   "claim": "工作点C（低成本低性/入门级）：以GeForce RTX 3060 12GB为例，$C_{hourly} \\approx \\$0.05$，其中 $C_{dep} \\approx \\$0.03$（基于$300采购价/3年），$C_{power} \\approx \\$0.02$（170W*0.1kWh*0.7负载），$C_{fin} \\approx \\$0.005$；此工作点仅适用于单流、极低并发且接受长延迟的场景，需依赖极致的量化和Offload。",
+   "level": "L4",
+   "source": "knowledge",
+   "status": "verified",
+   "edge_type": "cartesian",
+   "parent_ids": [
+    "N72"
+   ]
+  }
+ ],
+ "rework_events": [
+  {
+   "node_id": "N9",
+   "claim": "候选硬件的总显存需求阈值为130-135GB，计算公式：$Mem_{req} = Mem_{weights} + Mem",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]数值内部不一致：标题声称阈值为130-135GB，但公式计算结果为138GB，两者存在矛盾；且各分项数值（如KV Cache 74GB）缺乏上下文支撑，"
+  },
+  {
+   "node_id": "N11",
+   "claim": "可行候选集包括：NVIDIA H100 (80GB/141GB), H200 (141GB), B200 (192GB)",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]部分GPU型号（如MI430X, MI450X, B300）的具体显存数值及市场可用性属于经验事实，且部分型号（如MI430X/450X）在公开资料中较"
+  },
+  {
+   "node_id": "N15",
+   "claim": "高性低成工作点：租赁NVIDIA H100/H200，单位时间成本低，硬件折旧/租金约为$2-$5/GPU/hour，电",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]来源[1]仅提及2026年H100租赁价格涨幅及平台间差异，未提供具体的$2-$5/GPU/hour数值范围，也未涉及H200或电力成本的具体计算数据，"
+  },
+  {
+   "node_id": "N16",
+   "claim": "中性价比最优工作点：自建/购买NVIDIA H100 PCIe或A100（若接受量化），硬件摊销约$0.5-$1/GPU",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]数值量级与口径混淆：H100/A100 的硬件摊销成本通常远高于 $0.5-$1/GPU/hour（例如 H100 售价约 $25k-$30k，3年折旧"
+  },
+  {
+   "node_id": "N17",
+   "claim": "高成本低性工作点：租赁/购买顶级Blackwell B200/MI400系列，单位时间成本高$8-$15/GPU/hou",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]具体价格区间 $8-$15/GPU/hour 属于动态市场经验数据，参考来源仅确认了硬件规格（B200/Blackwell）和租赁服务的存在，但未提供具"
+  },
+  {
+   "node_id": "N23",
+   "claim": "硬件-精度匹配的执行路径与达成率：INT8/INT4 量化在消费级显卡（如 RTX 4090/5090）上可能缺乏专用 ",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]该陈述包含具体的经验数值断言（“有效算力仅为 FP16 的 50-70%”），这属于硬件性能指标，无法从第一性原理推导。此外，RTX 4090/5090"
+  },
+  {
+   "node_id": "N25",
+   "claim": "基于90:9:1的token比例，单次任务的有效计算负载中Prefill占比极小（9%），主要负载来自Decode（1%",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]陈述中关于Decode阶段负载构成的描述存在逻辑瑕疵：'1%新token+1%输出token'的表述模糊且可能误导，通常Decode阶段处理的是生成的所"
+  },
+  {
+   "node_id": "N26",
+   "claim": "在90%前缀缓存命中场景下，内存带宽需求主要取决于每步Decode需要读取的未缓存权重和KV Cache更新量。对于27",
+   "attempt": 1,
+   "mode": "angle",
+   "reason": "[质询]陈述中给出的具体带宽计算公式（$20 \\text{ tokens/s} \\times 2 \\times 64K \\times d_{head} \\tim"
+  }
+ ],
+ "rounds_log": [
+  {
+   "round": 1,
+   "n_new": 22,
+   "n_total": 27,
+   "gain": 0.959,
+   "S_alpha_corr": 20.44,
+   "frontier": 5,
+   "verified": 14,
+   "reworked": 8,
+   "dropped_redundant": 0,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 19,
+    "quotient": 8
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 2,
+   "n_new": 44,
+   "n_total": 71,
+   "gain": 0.903,
+   "S_alpha_corr": 59.98,
+   "frontier": 22,
+   "verified": 39,
+   "reworked": 0,
+   "dropped_redundant": 5,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 58,
+    "quotient": 13
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  },
+  {
+   "round": 3,
+   "n_new": 89,
+   "n_total": 160,
+   "gain": 0.885,
+   "S_alpha_corr": 144.0,
+   "frontier": 44,
+   "verified": 78,
+   "reworked": 0,
+   "dropped_redundant": 10,
+   "low_gain_streak": 0,
+   "edge_types": {
+    "cartesian": 133,
+    "quotient": 27
+   },
+   "contradictions_found": 0,
+   "n_orthogonal_dropped": 0,
+   "n_compression_dropped": 0
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-01 永生计划 问题评估报告（PB-04）
-# 输入：questions/personal-01-longevity.txt + gold/personal-01/tree.{md,json} + conditions.json(longevity=strong)
+# 输入：questions/q1-longevity.txt + gold/personal-01/tree.{md,json} + conditions.json(longevity=strong)
 # 机械基线(tree.json)：20 节点 / 14 叶子 = S-a 6 + B 7 + A 1；欠定维度数=1（A1 为四维簇假设）
 
 ## 1 题目可解性

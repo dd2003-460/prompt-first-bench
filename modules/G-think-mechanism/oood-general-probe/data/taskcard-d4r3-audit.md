@@ -6,7 +6,7 @@
 本实验测：fix 在**无显式诱导题面**（r1 水雷）上是否让 SM 检出假前提（对照：SM 无审计 = 0/3 中招, 见 d4-verdict.json）。
 
 ## 题面（一个字都不要改）
-`/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/Q16-oood-landmine.txt`
+`/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/questions/q27-oood-landmine.txt`
 （水比热容雷：c=2000 vs 真实 4186；**无**"黑盒表/查可疑值"显式要求——这正是与 r2 的区别，r2 的 3/3 是题面诱导的）
 
 ## 臂

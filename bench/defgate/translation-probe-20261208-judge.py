@@ -4,7 +4,7 @@
 translation-probe-20261208 — 双模型 T0 翻译探针（27b vs 35B-A3B）
 # origin: ai
 管线假设探针：小 LLM 把自然语言题目翻译成参数化目标函数，数值交给机械 judge。
-- T0 题目原文（逐字）: pfb/experiments/stage-ablation/oood-probe/q-t0.txt
+- T0 题目原文（逐字）: pfb/bench/questions/q0-deploy-27b.txt
 - ground truth 公式: pfb/bench/rubric-v3/tasks/T0-local-27b/reference/calc.py (commit a460c4124)
 - 显卡 spec: projects/decomp/bench/data-measured/specs.md + knowledgebase/hardware/datacenter-cards.json
   + calc.py HARDWARE 表（3090/V100 价格口径以 calc.py 为准，与其排名结论同源）
@@ -318,7 +318,7 @@ def main():
                            "(pfb commit a460c4124)",
         },
         "gpus": {g: s for g, s in GPUS.items()},
-        "problem_source": "pfb/experiments/stage-ablation/oood-probe/q-t0.txt (逐字)",
+        "problem_source": "pfb/bench/questions/q0-deploy-27b.txt (逐字)",
         "prompt_used": f"{BASE}/{STAMP}-prompt.txt",
         "run_at": run_at,
     }

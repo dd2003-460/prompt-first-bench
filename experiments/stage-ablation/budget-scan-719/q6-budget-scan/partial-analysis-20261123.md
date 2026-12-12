@@ -112,7 +112,7 @@ CUR 口径逐 rep:
 - **per-run 命中明细** (GPU gold 36): 300-r2={N-1.1:2,N-1.2:1,N-1.2.1:1,N-1.2.2:2}=6, 300-r3={N-1.2.2:1,N-1.3:1}=2, 719-r2={N-1.2:2,N-1.2.1:1,N-1.2.2:3}=6, 719-r3={N-1.2.2:2,N-1.3:3}=5, 719-r1=0, 719-r3 跨域 cov=0.056(2/36 按 judge 口径, per-run 命中 5 是 cos 阈值下的 raw 计数, judge cov 用 n_confirmed 口径)
 
 ### Q7 扫描前置准备 (22:50)
-- Q7 question 文件就位: bench/questions/Q7-storage-arch.txt (2442 bytes)
+- Q7 question 文件就位: bench/questions/q11-storage-arch.txt (2442 bytes)
 - Q7 gold 树就位: bench/rubric-v3/ablation/gold-Q7.md (17321 bytes)
 - **Q7 gold units 已生成**: data/gold-q7-units.json (52 units, kind={split:10,leaf:38,None:4}, depth_dist={0:1,1:9,2:40,3:2}) — 与 draft §7 声明 "Q7 52 units" 一致
 - **Q7 扫描不能现在跑**: rep 独立重跑队列 (300/719×3, ~6h) 正在用 vLLM, 并发破坏同负载前提 (NVFP4+MTP 并发非确定)。Q7 扫描须等重跑队列跑完接力

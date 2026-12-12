@@ -1,6 +1,6 @@
 # Q8 Gold Tree — LLM 代码生成 Benchmark 设计：判别力 × 抗泄漏可信度联合判据
 
-> 题面：`bench/questions/Q8-eval-benchmark.txt`｜域：AI/ML — LLM evaluation（B 面域内新题）
+> 题面：`bench/questions/q12-eval-benchmark.txt`｜域：AI/ML — LLM evaluation（B 面域内新题）
 > **独立调研声明：本树全部数值来自 T50 任务期间的独立调研（arXiv 一手 abstract + 公开数据集卡/技术页，观察日 2026-11-07），未引用 `gold-tree.md`（Q1）及任何 Q1-Q5 gold 内容。**
 > 节点计数：**36 节点 / 主干深度 4 / 叶子 28 个**（含 4 个黑盒叶子）。
 

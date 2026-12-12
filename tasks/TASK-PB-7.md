@@ -11,7 +11,7 @@
 - pfb/bench/personal/gold/personal-07/tree.json（参数轴=A# 节点，候选=5 分支，
   价格/性能=S-a 节点，约束=note 标 source: conditions.json 的节点）
 - pfb/bench/personal/conditions.json（laptop 段，strong，C1-C11 约束）
-- pfb/bench/questions/personal-07-laptop.txt（目标函数口径=性能/价格，
+- pfb/bench/questions/q7-laptop.txt（目标函数口径=性能/价格，
   性能=本地 27B 推理吞吐）
 
 ## 方法

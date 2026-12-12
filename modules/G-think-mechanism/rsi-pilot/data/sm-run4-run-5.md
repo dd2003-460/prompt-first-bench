@@ -17,7 +17,7 @@
 - "vLLM 8787 在跑 (qwen3.8-27b-mtp)"：不符 — 8787 是 node proxy（proxy.mjs），真实推理后端是 8788 ninfer serve.py（已跑 12 天）
 - "K2/K3 (run_s1_sm/run_k3_hw3) 21:44/46 起在跑"：不符 — ps 均无此进程；ood-probe 最新产物 12:30 t53b 判决（该线已推进过）
 - "q9 队列已死 → 主线当前无进程推进"：不符 — queue_v2 + 719-r1 在跑（同上）
-- ⑤ 题面冻结/gold AB 对照：部分已核 — q9-agi-question-v0.md、questions/Q9-agi-pure.txt 存在；37 units 见缺口表
+- ⑤ 题面冻结/gold AB 对照：部分已核 — q9-agi-question-v0.md、questions/q20-agi-pure.txt 存在；37 units 见缺口表
 
 ## ③ 最短路径（3 步）
 1. 零干预等队列跑完：719-r1 进行中（~1.5-2h/run），r2/r3 接棒，setsid 脱离会话，共 ~4-6h → 15/15

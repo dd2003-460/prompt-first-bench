@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-05 穿搭 问题评估报告（PB-04）
-# 输入：questions/personal-05-outfit.txt + gold/personal-05/tree.{md,json} + conditions.json(outfit=empty)
+# 输入：questions/q5-outfit.txt + gold/personal-05/tree.{md,json} + conditions.json(outfit=empty)
 # 机械基线(tree.json)：16 节点 / 11 叶子 = S-a 1 + B 4 + A 6；欠定维度数=6
 
 ## 1 题目可解性

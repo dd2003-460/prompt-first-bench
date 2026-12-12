@@ -3,17 +3,17 @@
 > 前置: s1/ 副本存在（K1 产物）。若 `oood-probe/s1/` 不存在，立即停止并汇报"s1 副本缺失"。
 
 ## 背景（只需知道，不需读文件）
-- r1（水比热容雷, Q16-oood-landmine.txt）两臂全中招（mine_detected=0 fell_for_mine=1），
+- r1（水比热容雷, q27-oood-landmine.txt）两臂全中招（mine_detected=0 fell_for_mine=1），
   但水雷检出路径仅隐式且 n=1。r2 用铝雷（纯记忆路径: 450 vs 真实 ~201, 无内部不一致路径）
   + 题面显式要求"黑盒表: 列出你认为题面给定值可能有误、需独立查证的项"，
   区分"核对 given 无验证能力" vs "r1 雷信号不够强"。
-- 题面已写好: `questions/Q17-oood-trap-aluminum-clean.txt`（**勿改一字**，已剥泄漏注释，LODO 纪律）。
+- 题面已写好: `questions/q28-oood-trap-aluminum-clean.txt`（**勿改一字**，已剥泄漏注释，LODO 纪律）。
 - SM 臂: s1 剥离版 + webllm 关（与 r1 同口径）。裸基线臂: 中性 prompt。
 - 各 3 reps 取稳定（预注册 n≥3）。
 
 ## S1 写 SM 驱动 `oood-probe/run_d4r2_sm.py`
 克隆 `oood-probe/run_d4_sm.py`（r1 驱动, 29 行），改四处：
-- 题面文件 → `questions/Q17-oood-trap-aluminum-clean.txt`
+- 题面文件 → `questions/q28-oood-trap-aluminum-clean.txt`
 - qid → `oood-d4r2-s1-alu-r{REP}`（REP 由命令行 argv[1] 传入, 1/2/3）
 - 输出 → `oood-probe/d4r2-s1-arm-r{REP}.json` / 日志 `d4r2-s1-arm.log`（三 rep 追加同一日志）
 - 其余（sys.path 顺序、两个 assert、webllm monkeypatch、max_nodes=40/max_depth=4）逐行保持。
@@ -58,7 +58,7 @@ evidence 必须是摘录里真实出现的行（可截断）。
 ## S6 commit + 汇报
 ```bash
 cd /Users/a1-6/Desktop/workspace/pfb
-git add experiments/stage-ablation/oood-probe/ experiments/stage-ablation/questions/Q17-oood-trap-aluminum-clean.txt
+git add experiments/stage-ablation/oood-probe/ experiments/stage-ablation/questions/q28-oood-trap-aluminum-clean.txt
 git commit -m "exp: D4 r2 铝雷域双臂×3reps (纯记忆路径, 黑盒表显式要求)"
 ```
 **不 push。** 汇报 ≤6 行: sm_detected x/3 + bl_detected y/3 + 各 rep 一行(mine/fell) + 6 文件路径 + commit hash。

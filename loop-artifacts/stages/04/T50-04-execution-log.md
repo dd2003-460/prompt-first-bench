@@ -9,9 +9,9 @@
 
 | # | 步骤 | 实际执行 | 验收结果 |
 |---|------|---------|---------|
-| A1 | Q8 题面 | 写入 `bench/questions/Q8-eval-benchmark.txt`（3,233B）；头注释 12 字段对齐 Q6/Q7；preamble 逐字复用；「问题：」行含任务书 Q8 题面方向全部要素（维度/pass@k/测试充分性/泄漏/过拟合/五个参照 benchmark） | ✅ 非空；extract_question() 提取 401 字符核心问题段 |
-| A2 | Q9 题面 | 写入 `bench/questions/Q9-vlm-arch.txt`（3,350B）；四对象按任务书冻结（CLIP/SAM/GPT-4V/Gemini），LLaVA/Flamingo 仅作参照架构（阶段 01 登记扩展） | ✅ extract_question() 提取 435 字符 |
-| A3 | Q10 题面 | 写入 `bench/questions/Q10-rlhf-align.txt`（3,231B）；题面显式要求"注明是谁、哪个任务的值，不要混用不同实现库的默认值"（C1 裁定前置到题面） | ✅ extract_question() 提取 418 字符 |
+| A1 | Q8 题面 | 写入 `bench/questions/q12-eval-benchmark.txt`（3,233B）；头注释 12 字段对齐 Q6/Q7；preamble 逐字复用；「问题：」行含任务书 Q8 题面方向全部要素（维度/pass@k/测试充分性/泄漏/过拟合/五个参照 benchmark） | ✅ 非空；extract_question() 提取 401 字符核心问题段 |
+| A2 | Q9 题面 | 写入 `bench/questions/q13-vlm-arch.txt`（3,350B）；四对象按任务书冻结（CLIP/SAM/GPT-4V/Gemini），LLaVA/Flamingo 仅作参照架构（阶段 01 登记扩展） | ✅ extract_question() 提取 435 字符 |
+| A3 | Q10 题面 | 写入 `bench/questions/q14-rlhf-align.txt`（3,231B）；题面显式要求"注明是谁、哪个任务的值，不要混用不同实现库的默认值"（C1 裁定前置到题面） | ✅ extract_question() 提取 418 字符 |
 | A4 | gold-Q8.md | 写入（15,734B）：结论先行/全树/图例/★×2/黑盒表 B1-B4/OC-1 卡片×3/算例×3/来源表 S1-S11（含 S3'/S5' 二源）/找不到×3 | ✅ grep：36 节点（≥30）、28 leaf（≥10）、最深 N-2.3.1/N-3.2.2 = 深度 4、顶部独立调研声明在位 |
 | A5 | gold-Q9.md | 写入（17,281B）：同结构；GPT-4V tiling 叶子 conf 0.8 封顶（三社区源一致）；Gemini 1.0 只采谱系主张不引数值（S11 conf 0.7） | ✅ 34 节点、27 leaf、深度 4（N-1.4.1/N-1.6.2）、声明在位 |
 | A6 | gold-Q10.md | 写入（18,697B）：同结构；**C1/C2 裁定落实**——β_KL=0.02（N-2.1，任务书 0.2 标注为 clip ε/TRL 惯例混淆）、对齐税为条件化区间表（N-3.3/N-3.4 分域散点）、任务书 -5~15pp 标 [待核验]（N-3.5 = leaf B1） | ✅ 36 节点、29 leaf、深度 4（N-3.3.1/N-4.3.1）、声明在位；grep 全文无以 "β=0.2" 为 KL 系数的表述（仅出现在"混淆警示"与消融档位扫描语境） |

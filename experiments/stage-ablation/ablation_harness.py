@@ -53,13 +53,13 @@ QUESTIONS = {
     # 与 Q1-Q5 的 AI/ML 域无重叠；gold tree 见 bench/rubric-v3/ablation/gold-Q6.md / gold-Q7.md
     "Q6": {
         "domain": "networking",
-        "prompt_file": os.path.join(PFB, "bench/questions/Q6-network-arch.txt"),
+        "prompt_file": os.path.join(PFB, "bench/questions/q10-network-arch.txt"),
         "gold_file": os.path.join(PFB, "bench/rubric-v3/ablation/gold-Q6.md"),
         "search_query": "CDN pricing per GB vs self-hosted edge node POP cost P99 latency TCO",
     },
     "Q7": {
         "domain": "storage",
-        "prompt_file": os.path.join(PFB, "bench/questions/Q7-storage-arch.txt"),
+        "prompt_file": os.path.join(PFB, "bench/questions/q11-storage-arch.txt"),
         "gold_file": os.path.join(PFB, "bench/rubric-v3/ablation/gold-Q7.md"),
         "search_query": "HDD vs NVMe vs S3 object storage cost per TB year erasure coding power RTO",
     },
@@ -67,19 +67,19 @@ QUESTIONS = {
     # 与 Q1-Q5 子领域正交；gold tree 见 bench/rubric-v3/ablation/gold-Q8/Q9/Q10.md
     "Q8": {
         "domain": "LLM评估方法",
-        "prompt_file": os.path.join(PFB, "bench/questions/Q8-eval-benchmark.txt"),
+        "prompt_file": os.path.join(PFB, "bench/questions/q12-eval-benchmark.txt"),
         "gold_file": os.path.join(PFB, "bench/rubric-v3/ablation/gold-Q8.md"),
         "search_query": "LLM code generation benchmark design pass@k contamination detection LiveCodeBench",
     },
     "Q9": {
         "domain": "多模态架构",
-        "prompt_file": os.path.join(PFB, "bench/questions/Q9-vlm-arch.txt"),
+        "prompt_file": os.path.join(PFB, "bench/questions/q13-vlm-arch.txt"),
         "gold_file": os.path.join(PFB, "bench/rubric-v3/ablation/gold-Q9.md"),
         "search_query": "vision language model CLIP SAM GPT-4V Gemini architecture training comparison",
     },
     "Q10": {
         "domain": "RLHF对齐",
-        "prompt_file": os.path.join(PFB, "bench/questions/Q10-rlhf-align.txt"),
+        "prompt_file": os.path.join(PFB, "bench/questions/q14-rlhf-align.txt"),
         "gold_file": os.path.join(PFB, "bench/rubric-v3/ablation/gold-Q10.md"),
         "search_query": "RLHF pipeline PPO KL DPO beta alignment tax quantification InstructGPT",
     },

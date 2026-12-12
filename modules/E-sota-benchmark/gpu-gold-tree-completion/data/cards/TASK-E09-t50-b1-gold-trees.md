@@ -39,7 +39,7 @@ pfb（prompt-first-bench）是测量 prompt engineering 各臂对 LLM 事实调�
 ### 每道题的交付物
 
 1. **题面文件**：`bench/questions/Q{N}-<topic>.txt`
-   - 格式参照 `bench/questions/Q6-network-arch.txt`（问题描述 + 约束条件 + 要求）
+   - 格式参照 `bench/questions/q10-network-arch.txt`（问题描述 + 约束条件 + 要求）
    
 2. **Gold tree**：`bench/rubric-v3/ablation/gold-Q{N}.md`
    - 格式严格对标 `bench/rubric-v3/ablation/gold-Q6.md`（节点编号 N-X.Y、深度 ≤4、叶子带具体数值 + 来源标注）

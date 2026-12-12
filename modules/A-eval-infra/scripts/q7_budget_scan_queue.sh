@@ -12,7 +12,7 @@
 #    旧注释"默认 gpu gold = 跨域口径"与代码不符, 已修正 — 跨域口径需另跑 judge_v1 --gold-units gold-gpu-units.json。
 set -u
 cd /Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation
-QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/Q7-storage-arch.txt
+QFILE=/Users/a1-6/Desktop/workspace/pfb/bench/questions/q11-storage-arch.txt
 OUT=/Users/a1-6/Desktop/workspace/pfb/modules/B-pipeline-ablation/data/q7-budget-scan
 LOG=/tmp/q7-budget-scan.log
 mkdir -p "$OUT"

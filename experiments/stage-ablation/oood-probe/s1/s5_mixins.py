@@ -824,7 +824,7 @@ class GateSplitMixin:
             plv = int(str(p.level).lstrip("L"))
             made = 0
             for ax in missing[:4]:
-                if len(self.nodes) >= self.cfg.max_nodes:
+                if len(self.nodes) >= getattr(self, "_budget_override", self.cfg.max_nodes):
                     break
                 self._nid += 1
                 cn = NodeRecord(

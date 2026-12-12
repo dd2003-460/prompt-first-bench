@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-02 口红 问题评估报告（PB-04）
-# 输入：questions/personal-02-lipstick.txt + gold/personal-02/tree.{md,json} + conditions.json(lipstick=empty)
+# 输入：questions/q2-lipstick.txt + gold/personal-02/tree.{md,json} + conditions.json(lipstick=empty)
 # 机械基线(tree.json)：15 节点 / 10 叶子 = S-a 1 + B 5 + A 4；欠定维度数=4
 
 ## 1 题目可解性

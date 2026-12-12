@@ -4,7 +4,7 @@
 > 目的: 2×2 矩阵的域内列——同口径(无检索)下 S0 vs S1 vs B 在硬件域的表现，判"域味=功能配置还是负资产"。
 
 ## 题面
-`questions/Q9-agi-pure.txt`（硬件域原题，与历史 run 同源，保证域内可比）。
+`questions/q20-agi-pure.txt`（硬件域原题，与历史 run 同源，保证域内可比）。
 
 ## S1 写驱动 `oood-probe/run_k3_hw3.py`（三臂串行，一次跑完）
 ```python
@@ -19,7 +19,7 @@ os.chdir(AB)
 import research_hook
 research_hook._WEBLLM_BROKEN["flag"] = True   # 三臂统一关 webllm（与 S0/K2 口径一致）
 from ablation_harness import call_llm
-q = open(f"{AB}/questions/Q9-agi-pure.txt").read().strip()
+q = open(f"{AB}/questions/q20-agi-pure.txt").read().strip()
 log = []
 
 # ---- 臂 B: 裸基线单发（同 S0 气象基线 prompt 模板，max_tokens=8000）----

@@ -1,5 +1,5 @@
 # origin: ai · 2026-12-09 · personal-04 房子 问题评估报告（PB-04）
-# 输入：questions/personal-04-house.txt + gold/personal-04/tree.{md,json} + conditions.json(house=empty)
+# 输入：questions/q4-house.txt + gold/personal-04/tree.{md,json} + conditions.json(house=empty)
 # 机械基线(tree.json)：16 节点 / 10 叶子 = S-a 4 + B 2 + A 4；欠定维度数=4
 
 ## 1 题目可解性

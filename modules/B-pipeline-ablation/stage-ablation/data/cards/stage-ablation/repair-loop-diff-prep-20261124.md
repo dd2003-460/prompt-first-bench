@@ -312,7 +312,7 @@ gate `_should_rework(deduped)` 保持只判本轮批次（最小改动，不动 
      （a25a39e325c1c5971241cf49232256d6），且 H_B 态 Fix-B marker=1 / Fix-A marker=0 /
      py_compile OK —— 反向 apply 无 hunk 残留，4 臂序列可行。
   注：臂间顺序无关（各臂独立 ckpt 目录 + 独立 seed 约定），但**每臂的 SM 版本必须如上固定**；
-  4 臂同 budget=300 / Q6（`bench/questions/Q6-network-arch.txt`，已确认存在）/ 同 seed。
+  4 臂同 budget=300 / Q6（`bench/questions/q10-network-arch.txt`，已确认存在）/ 同 seed。
 
 **落盘文件**：
 - 本文档：`experiments/stage-ablation/tasks/repair-loop-diff-prep-20261124.md`

@@ -13,7 +13,7 @@ set -uo pipefail
 
 PFB=/Users/a1-6/Desktop/workspace/pfb
 SA=$PFB/experiments/stage-ablation
-QFILE=$PFB/bench/questions/Q6-network-arch.txt
+QFILE=$PFB/bench/questions/q10-network-arch.txt
 OUT=$PFB/modules/B-pipeline-ablation/data/t-repair1
 LOG=$SA/logs/t-repair1-4arm-$(date +%Y%m%d-%H%M%S).log
 mkdir -p "$OUT"
