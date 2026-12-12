@@ -88,6 +88,9 @@ down on off yes no true false null nil none nan inf zero one two three four five
 seven eight nine ten hundred thousand million quarter half double triple quad batch
 bound trade seq line cache kernel launch elementwise regime softmax memory f GEMM argmax
 GEMV cuBLAS TC A B E F N S a b c d e g i o'''.split())
+# 第八刀 (2026-12-13): 物理教科书符号/方法名/数学记号 —— 不是 gold 变量, 不进变量表。
+# Coffin/Manson=Coffin-Manson 方法名; exp/dt/eV/vs/m/t/J/D/D_k/kT=标准数学与物理记号
+NOISE |= set('''Coffin Manson exp dt eV vs m t T J D D_k _k kT'''.split())
 
 SYMRE = re.compile(r'[a-zA-Z_][a-zA-Z_0-9]*|η_[a-z_0-9]*|σ_[a-z_0-9]*|λ_[a-z_0-9]*')
 VALID_DECL = re.compile(r'[A-Za-z][a-zA-Z_0-9]*|η_[a-z_0-9]*|σ_[a-z_0-9]*|λ_[a-z_0-9]*')

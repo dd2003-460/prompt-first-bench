@@ -2,6 +2,37 @@
 
 > origin: ai · 口径变更记录。**口径变更 = judge 真值变更**：跨轮分数比较必须对齐 gold 版本（scoring-calib 硬规则）。
 
+## v4（2026-12-13 · 第八刀：热分析物理层整合，纯加法 +4 节点）
+
+**变更性质**：D 12-13 指令"把他整合进入 t0 的 gold"——把 12-09 TCO 曲线展开文档
+（[`tco-curve-expansion-20261209.md`](tco-curve-expansion-20261209.md)，⛔ 数值层作废但
+物理层方法论与参数无关）的热分析方法论迁入正典 T0 gold 树。
+
+**改动（`tree.md` + `tree.json`，52 → 56 节点；`tree-parameterized.json` 有意不同步）**：
+
+| 位置 | 变更 | 依据 |
+|---|---|---|
+| N-1.1.2.2 损坏 | leaf → split，加公式 `p_fail = 1−exp(−∫λ dτ); λ = λ_0 + λ_wear` | 两段 λ(t) 结构（随机段+磨损段） |
+| + N-1.1.2.2.1 随机段失效率 λ_0 | leaf ■measurement，待标定（锚 1.54e-5/h） | 文档 §1.1 + Meta AFR 锚（arXiv:2407.21783 §3.3.4） |
+| + N-1.1.2.2.2 磨损段失效率 λ_wear | leaf ■measurement，悬崖结构 `λ_0·κ·1[D(t)≥D_crit]`，多通道损伤 D(t)=Σ_k D_k（热疲劳 Coffin-Manson + 电迁移 Arrhenius） | 文档 §1.2（v4.1 多通道家族） |
+| + N-1.1.2.2.3 材料临界损伤 D_crit | leaf ■measurement，第一优先标定项 | 文档 §1.5b（公开锚仅 1 篇仿真） |
+| + N-5.4 热节流约束 thermal_ok | leaf S-a constraint，`T_junc ≤ T_max ∧ 散热≥功耗`，超限 → f_throttle<1 → λ_raw ×= f_throttle | 文档热分析层（散热闭环：温度→降频→吞吐衰减） |
+| 变量表 | +12 符号（λ_0/λ_wear/κ/D_crit/D_th/D_em/f_cyc/E_a/T_junc/T_max/f_throttle/thermal_ok），全部待标定或硬件规格 | — |
+| gold-check.py | NOISE 白名单 +16（物理教科书符号/方法名/数学记号：Coffin/Manson/exp/dt/eV/vs/m/t/T/J/D/D_k/_k/kT）——非 gold 变量，不进变量表 | 第八刀引入的教科书公式记号 |
+
+**不动的部分（硬边界）**：
+- 现有 52 节点的公式/符号/数值锚一律未动 → calc.py 锚（0.679¢/task @ a460c4124）不变，
+  judge-numeric 历史分数可比性保留。
+- `tree-parameterized.json` 不同步：新节点全部待标定（无数值锚），数值判分管线无新增
+  可判内容；待 λ_0/D_crit/f_throttle 标定后再做参数化同步（届时另开 v4.1 条目）。
+- 赢家配置结论（V100×8/W4/n=4）不变：热节流约束在消费级卡 3 年窗口内是否翻转排名
+  待 f_throttle 标定后检验（N-5.4 的预言力检验点）。
+
+**judge 真值影响声明**：结构层判分（judge-structure / 两层 judge）的真值从 52 节点
+变为 56 节点——跨轮结构分比较必须对齐本版本。数值层判分真值不变。
+**层界声明沿用**：物理层（λ/D_crit/热节流）与经济层（残值/价格波动）隔离，
+经济淘汰 = censoring 不进物理失效分析。
+
 ## v3（2026-12-07 · T0-25 N-5.2 参数化失真修复 + w_bytes 按 quant 分档）
 
 **变更性质**：修 gold 第二个 bug（T0-23 唯一残留 N-5.2 根因）。v2 把原始 gold 的查表口径
