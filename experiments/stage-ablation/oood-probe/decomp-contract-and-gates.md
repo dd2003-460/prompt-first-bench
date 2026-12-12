@@ -4,6 +4,8 @@
 # 此前契约散在 p1h_index.md(字段+prompt门禁) + general_stages.py(片段) + 4个.py(机械gate) + T37设计文档。
 # 本文档收拢为一处：字段契约 / 三层语义 / 全 gate 判据·反馈·开关·位置。
 # 纯文档，零行为影响；代码/ prompt 改动后须同步更新本文档。
+# 2026-12-12 更新：§1b 运行时字段（含 parent_ids 树连接）；§4 拆机械/LLM 两表 +
+# gate-split 层（g-quant/g-reason/g-mech）；§5 开关矩阵加 gate-split 臂。
 
 ## 1. 节点字段契约（生成端 JSON，LLM 输出）
 
@@ -20,6 +22,25 @@
 
 **顺序原则（2026-12-12 写入 prompt）**：先定义(description) → 后等价公式(formula)。
 公式是定义的可计算投影，不是独立书写。定义错 = 语义层问题；公式与定义不一致 = 机械层问题。
+
+### 1b. 运行时字段（状态机赋值，非 LLM 输出）
+
+| 字段 | 语义 | 谁赋值 | 备注 |
+|---|---|---|---|
+| `id` | 节点号 N1..Nn | 状态机 | 递增 |
+| `level` | L0..L5 | 状态机 | 树深度 |
+| `status` | pending/verified/degraded/reworked | 核验层 | |
+| `evidence` | 核验/检索证据 | 核验层 | |
+| `rework_count` | 该节点被 rework 次数 | 各 gate | |
+| `parent_ids` | **父节点 id 列表（树连接信息）** | 状态机建树时 | 单节点 gate 不需要；g-mech/T37-B/T31 靠它反查子节点 |
+| `objective` | L0 终点目标函数 | 模型自估（仅根） | |
+| `wpoint` | 出生轮工作点打标（叶子） | T20c 规则 B | |
+| `audited` | gate(h) 已审计一次（防震荡） | gate(h) | |
+| `retrieval_sources` | 该节点实际拿到的来源 | 检索层 | 信息获取度量原料 |
+
+**gate 的上下文需求**：单节点 gate（T26/T36/g-quant/g-reason/P3_VERIFY）只看节点自身字段，
+无父/子上下文；父子 gate（T37-B/T31/T37-C/g-mech）靠 `parent_ids` 取父+子集合，
+仍不喂全树。这是 gate 层解耦的结构基础。
 
 ## 2. 三层语义（错误归位，防混淆）
 
@@ -47,30 +68,54 @@
 | (f) | 持有成本只覆盖单一价值路径 | 连续路径(残值)+离散路径(故障)各 1 节点 |
 | (g) | 结论上游有未量化业务输入 | 业务量 1 测量口径节点（名称/区间/导出方式/作用方向） |
 
-## 4. 机械 gate 清单（代码级，环内）
+## 4. Gate 清单（代码级，环内）
 
-| Gate | 判据 | 反馈给 LLM | rework 行为 | 开关 | 位置 |
+按判据类型分两表：机械 gate（eval/正则/计数，零 LLM）与 LLM gate（单节点或父子上下文）。
+
+### 4a. 机械 gate（判据可计算，零 LLM 调用）
+
+| Gate | 判据 | 上下文 | rework 行为 | 开关 | 位置 |
 |---|---|---|---|---|---|
-| T26 公式存在性 | claim 含数字但无公式形式 | "你的 claim 有数字但没给公式形式" | 2 轮定向补公式 | `use_formula_gate` | `s5_mixins._maybe_formula_gate` |
-| T36 节点闭合 | formula 算值 ≠ claim 写值（双口径: 原值+单位换算） | "公式算出 X 你写了 Y，比 Z 倍"（具体数值） | 2 轮定向重算 | `use_closure_gate` | `s5_mixins._maybe_closure_gate` |
-| T37-B 树级闭合 | 子节点值按 op_relation 组装 ≠ 父写值 | "子 A=x, 子 B=y, 运算 *, 组装 z, 父写 w, 比 r 倍。三种可能: 子值错/父值错/关系标错" | 2 轮定向修（改父 claim 或子值） | `use_structure_gate` | `s5_mixins._maybe_tree_closure` |
-| T37-C 结构核验 | 独立 LLM 判正交/完备 | issues+suggestions 喂回下轮分解 prompt（定向重拆） | 经 `_pending_returns` 回流 | `use_structure_gate` | `s5_mixins._verify_parent_nodes` |
-| T31 变量闭环 | L2 闭包内无定义的变量 | （不 rework，注入显式定义节点） | 0 LLM 只增节点 | `use_variable_closure_gate` | `s5_mixins._maybe_variable_closure_gate` |
-| P3_VERIFY | LLM 核验节点（语义层） | verified/failed+evidence | angle rework（换检索词） | 常开 | `s5_pipeline.verify_node` |
+| T26 公式存在性 | claim 含数字但无公式形式 | 单节点 | 2 轮定向补公式 | `use_formula_gate` | `s5_mixins._maybe_formula_gate` |
+| T36 节点闭合 | formula 算值 ≠ claim 写值（双口径） | 单节点 | 2 轮定向重算 | `use_closure_gate` | `s5_mixins._maybe_closure_gate` |
+| T37-B 树级闭合 | 子节点值按 op_relation 组装 ≠ 父写值 | 父+子 | 2 轮定向修（改父 claim 或子值） | `use_structure_gate` | `s5_mixins._maybe_tree_closure` |
+| T31 变量闭环 | L2 闭包内无定义的变量 | 父子 | 0 LLM 只增定义节点 | `use_variable_closure_gate` | `s5_mixins._maybe_variable_closure_gate` |
+
+### 4b. LLM gate（语义判读；单节点=无树上下文，父子=只喂父+子）
+
+| Gate | 判据 | 上下文 | 反馈/修复 | 开关 | 位置 |
+|---|---|---|---|---|---|
+| T37-C 结构核验 | 独立 LLM 判正交/完备/冗余 | 父+子 | issues+suggestions 喂回下轮分解 prompt | `use_structure_gate` | `s5_mixins._verify_parent_nodes` |
+| P3_VERIFY | LLM 核验节点（语义层） | 单节点 | verified/failed+evidence；angle rework（换检索词） | 常开 | `s5_pipeline.verify_node` |
+| g-quant | 机械谓词触发（复用 T26 判据）→ LLM 单节点改写公式形式 | 单节点 | 改写 claim 为 `量 = 表达式` | `use_gate_split` | `s5_mixins.GateSplitMixin._maybe_gate_split` |
+| g-reason | 机械前置（reasoning 缺失）→ LLM 判该不该有推理链（claim 是否断言了需要依据的名词/量）+ 补 | 单节点 | needs=true→补一句推理链；needs=false→不动 | `use_gate_split` | 同上 |
+| g-mech | LLM 判父节点标称值的机制轴覆盖（轴清单从域包文件注入，通用层零域词汇） | 父+子 | 缺轴→直接建子节点（不重拆父） | `use_gate_split` + `PFB_GATESPLIT_AXES_FILE` | 同上 |
+
+**gate-split 层说明（2026-12-12 落码）**：分解 prompt 瘦身（`p1h_index_gatesplit.md`，
+~1600 chars vs 全量 ~3050），拆掉的负载（定量形式/推理链/域机制链）由上面 4b 的
+g-quant/g-reason/g-mech 三个独立 gate 兜住。每个 gate 单节点或父子级判定、单 LLM
+无全树上下文、幂等（rework_events 计数，每节点每 gate ≤1 次）。
+`use_gate_split` 默认 False = 既有臂字节级不变。
+**g-reason 触发判据（D 12-12 纠正）**：该不该有推理链由 LLM 判，不用机械数字正则
+——"claim 有数字"≠"需要推理链"。
 
 **调用时序**（`s5_state_machine.run`）：
-- 主循环每轮：decompose → verify → `_verify_parent_nodes`(T37-C) → `_maybe_formula_gate`(T26) → `_maybe_closure_gate`(T36)
+- 主循环每轮：decompose → verify(P3) → `_verify_parent_nodes`(T37-C) → `_maybe_formula_gate`(T26) → `_maybe_closure_gate`(T36) → `_maybe_gate_split`(g-quant/g-reason/g-mech)
 - 循环结束后合成前：T26 → T36 → **T37-B**（此时子节点值已被 T26/T36 治理过）→ T22/T24 合成 → T31
 - 幂等保护：rework_events 按 type 计数，≥T27_MAX_GATE_ATTEMPTS 不重复 rework
 
 ## 5. 开关矩阵（runner `--hooks` / `--structure`）
 
-| 臂 | general_stages | T26+T36 (hooks) | T37 (structure) | 代表 run |
-|---|---|---|---|---|
-| 基线 | F | F | F | r1-r5 |
-| +general | T | F | F | r6 |
-| +hooks | T | T | F | r7 |
-| +structure | T | T | T | r8+ |
+| 臂 | general_stages | T26+T36 (hooks) | T37 (structure) | gate-split | 代表 run |
+|---|---|---|---|---|---|
+| 基线 | F | F | F | F | r1-r5 |
+| +general | T | F | F | F | r6 |
+| +hooks | T | T | F | F | r7 |
+| +structure | T | T | T | F | r8+ |
+| +gate-split | T | 继承 hooks | 继承 structure | T（瘦 prompt + g-quant/g-reason/g-mech） | r14+ (`--gate-split`) |
+
+gate-split 与 hooks/structure 正交可叠加（g-quant 复用 T26 谓词但独立开关，
+两套 rework 各记各的 rework_events type，互不干扰）。
 
 默认全关 = 行为字节级一致（smoke 测试 `s1/test_t37_smoke.py` 守卫）。
 
