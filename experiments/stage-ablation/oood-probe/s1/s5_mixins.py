@@ -917,6 +917,67 @@ class GatesSynthMixin:
                       flush=True)
         return None, ""
 
+    def _annotate_op_relations(self, parent_children: dict[str, list]):
+        """T37-C: 独立 op_relation 标注 pass。
+
+        背景: 把 op_relation 塞进分解大 prompt (16k-49k 字符) 里, 27b 不输出
+        (指令稀释, r9 实测 0% 覆盖)。改为分解后单独发小 prompt 补标:
+        任务聚焦、prompt 小、服从性高 (探针小 prompt 已验证 27b 能正确标注)。
+
+        对每个有 >=2 子节点且尚未标注的父节点, 按 4 个/批发 prompt:
+          父 claim + 子节点 claim 清单 → 输出 {父id: op_relation}
+        回填到 children[0].op_relation (_assemble_parent 读该字段)。
+        幂等: 已有标注的父节点跳过。gate 关时 _maybe_tree_closure 提前 return, 不触发。
+        """
+        todo = []
+        for pid, children in parent_children.items():
+            if len(children) < 2:
+                continue
+            if children[0].op_relation:
+                continue
+            parent = next((n for n in self.nodes if n.id == pid), None)
+            if parent is None:
+                continue
+            todo.append((pid, parent, children))
+        if not todo:
+            return
+        BATCH = 4
+        annotated = 0
+        for bi in range(0, len(todo), BATCH):
+            batch = todo[bi:bi + BATCH]
+            lines = []
+            for pid, parent, children in batch:
+                lines.append(f"父节点 {pid}: {parent.claim}")
+                for i, c in enumerate(children, 1):
+                    lines.append(f"  S{i}: {c.claim}")
+            prompt = (
+                "你是严谨的研究员。下面给出若干父节点及其子节点（S1/S2/... 按顺序）。\n"
+                "对每个父节点, 判断父节点 claim 中的数值是否能由子节点 claim 中的数值经算术运算得到。\n"
+                "判断要宽松: 用得上任意一个或几个子节点即可（不必全部用上）; 父值等于某一个子值也算（如 \"S2\"）;\n"
+                "允许近似（约等于/数量级一致即算）; 子节点 claim 里有多个数值时取与父值匹配的那个。\n"
+                "若能, 写出运算表达式, 用 S1/S2/S3... 按子节点顺序占位（如 \"S1*S2\"、\"(S1+S2)*S3\"、\"S1/S2\"、\"S2\"）。\n"
+                "仅当父节点 claim 是纯定性判断（无数值）或子节点数值确实拼不出父值时, 才留空字符串 \"\"。\n\n"
+                + "\n".join(lines) + "\n\n"
+                '只输出 JSON: {"父id": "表达式或空串", ...}\n'
+                f'例: {{"F1": "S1+S2", "F2": "S2", "F3": ""}}'
+            )
+            out, _ = call_llm(prompt, max_tokens=1500, temperature=0.0, retries=2)
+            d = _extract_json(out or "")
+            if not isinstance(d, dict):
+                continue
+            for pid, parent, children in batch:
+                rel = d.get(pid)
+                if isinstance(rel, str):
+                    rel = rel.strip()
+                    # 只接受算术表达式（S 占位符 + 数字 + +-*/() 与小数点）或空串;
+                    # 禁逗号（eval 会把 "a, b" 解析成 tuple → float() 崩）;
+                    # 禁 &/|/逻辑词（非算术, eval 语义错, r10 预检发现 N57/N58）。
+                    if rel == "" or re.fullmatch(r"[S\d\s().+\-*/^%]+", rel) and re.search(r"S\d+", rel):
+                        children[0].op_relation = rel
+                        if rel:
+                            annotated += 1
+        print(f"  [op-relation] annotated {annotated}/{len(todo)} parents", flush=True)
+
     def _maybe_tree_closure(self):
         """T37-B: 树级机械闭合 hook（cfg.use_structure_gate 开时, 默认关 = 行为不变）。
 
@@ -937,6 +998,8 @@ class GatesSynthMixin:
         for n in self.nodes:
             for pid in n.parent_ids:
                 parent_children.setdefault(pid, []).append(n)
+        # T37-C: 先补标 op_relation（独立小 prompt pass, 分解大 prompt 里 27b 不输出）
+        self._annotate_op_relations(parent_children)
         flagged = []
         for pid, children in parent_children.items():
             parent = next((n for n in self.nodes if n.id == pid), None)
