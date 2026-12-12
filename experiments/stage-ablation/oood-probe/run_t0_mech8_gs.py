@@ -76,7 +76,11 @@ for REP in REPS:
            "wall_sec": round(time.time() - t0, 1),
            "final_state": res.final_state, "n_nodes": len(res.nodes),
            "nodes": [{"id": n.id, "claim": n.claim, "level": n.level, "source": n.source,
-                      "status": n.status, "edge_type": n.edge_type, "parent_ids": n.parent_ids}
+                      "status": n.status, "edge_type": n.edge_type, "parent_ids": n.parent_ids,
+                      # r11 修 (2026-12-12): op_relation/formula 此前漏存——
+                      # 标注 pass 写的值全丢在内存里, 事后分析看不到 (r10 实证 0/160 有该字段)。
+                      "op_relation": getattr(n, "op_relation", ""),
+                      "formula": getattr(n, "formula", "")}
                      for n in res.nodes],
            "rework_events": res.rework_events,
            "rounds_log": res.rounds_log[-30:]}

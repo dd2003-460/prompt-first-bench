@@ -836,6 +836,20 @@ class GatesSynthMixin:
     _TREE_OP_RE = re.compile(r"S\d+")
     _TREE_NUM_RE = re.compile(r"[\d,]+(?:\.\d+)?(?:e-?\d+)?")
 
+    def _extract_parent_result(self, claim: str):
+        """提取父 claim 的"写值"（计算结果）。r11 修 (2026-12-12): r10 实证
+        取第一个 = 后的数会把定义式系数/输入参数当写值 (N46 抓 10, N68 抓 300W,
+        N72 抓 860, N103 抓区间下限 0.2 → 5 flag 中 4 误报, 0/5 fixed 真因)。
+        单源复用 mech_closure._EQUATION (产品链等式, 环内 closure-gate 同款判据):
+        只有 claim 里存在"数字乘链 ≈/= 结果 单位"的显式计算等式才有机械写值可比;
+        定义式 (右端含变量名) 无产品链等式 → None → 跳过。
+        返回 [(value, unit), ...] (claim 可含多个等式, 全部返回)。"""
+        from mech_closure import _EQUATION
+        out = []
+        for m in _EQUATION.finditer(claim):
+            out.append((float(m.group("res").replace(",", "")), m.group("unit")))
+        return out
+
     def _child_value(self, child: "NodeRecord"):
         """从子节点 formula/claim 提取数值（等式右端优先, 否则第一个数字）。"""
         txt = child.formula or child.claim
@@ -876,19 +890,27 @@ class GatesSynthMixin:
             return None, None
         return float(val), ", ".join(parts)
 
-    def _tree_closure_rework(self, parent, assembled, expr_parts, claimed, max_attempts: int = 2):
-        """树级闭合 rework: 组装值 ≠ 父节点写值 → LLM 定向修复（改父 claim 或子节点值）。"""
+    def _tree_closure_rework(self, parent, assembled, expr_parts, claimed, max_attempts: int = 2,
+                             child_claims: list = None):
+        """树级闭合 rework: 组装值 ≠ 父节点写值 → LLM 定向修复（改父 claim 或子节点值）。
+        r11 修: 加 child_claims——r10 实证只给 "N53=64000" 数值碎片时 LLM 无从判断
+        哪边错 (0/5 fixed, note 全空), 必须给子节点 claim 原文。"""
         from harness_backend import call_llm as _cll
         ratio = assembled / claimed if claimed else float("nan")
+        child_block = ""
+        if child_claims:
+            child_block = "\n【子节点 claim 原文】\n" + "\n".join(child_claims) + "\n"
         base_p = (
             "你是严谨的研究员。下面父节点的数值与其子节点按运算关系组装出的值不一致：\n"
             f"  - 运算关系: {expr_parts}\n"
             f"  - 机械组装值: {assembled:.4g}\n"
-            f"  - 父节点写值: {claimed:.4g} (比值 {ratio:.2f})\n\n"
-            "机械层只能判定不一致, 不能判定哪边错。两种可能都要排查:\n"
-            "A. 子节点数值错（单位/量级/漏因子）——检查各子节点 claim 的数值来源;\n"
+            f"  - 父节点写值: {claimed:.4g} (比值 {ratio:.2f})\n"
+            f"{child_block}\n"
+            "机械层只能判定不一致, 不能判定哪边错。三种可能都要排查:\n"
+            "A. 子节点数值错（单位/量级/漏因子）——对照子节点 claim 的数值来源;\n"
             "B. 父节点写值错（求值漏乘/单位换算错）——用组装值修正父 claim;\n"
-            "C. 运算关系标注错（不该乘的乘了/该乘的没乘）——在输出里说明正确的关系。\n"
+            "C. 运算关系标注错（不该乘的乘了/该乘的没乘/根本不是算术组合）——"
+            "此时父 claim 本身没错, 输出原 claim 并在 note 里说明'关系标注错, 父值正确'。\n"
             "输出 JSON: {\"claim\": \"<修复后的父节点 claim>\", \"note\": \"<一句话说明改了哪边、为什么>\"}。\n"
             f"【父节点 claim】\n{parent.claim}\n\n【输出】"
         )
@@ -900,18 +922,19 @@ class GatesSynthMixin:
                 new_claim = str(d.get("claim") or "").strip()
                 note = str(d.get("note") or "").strip()
                 if new_claim and new_claim != parent.claim:
-                    # 接受条件: 新 claim 的写值与组装值闭合（双口径, 同 mech_closure）
-                    mv = re.search(r"[=≈]\s*([\d,]+(?:\.\d+)?(?:e-?\d+)?)\s*([A-Za-z/]*)", new_claim)
-                    if mv:
-                        nc = float(mv.group(1).replace(",", ""))
-                        if nc > 0:
-                            from mech_closure import _result_scale
-                            scale = _result_scale(mv.group(2), assembled)
-                            ratios = [assembled / nc]
-                            if scale != 1.0:
-                                ratios.append(assembled / (nc * scale))
-                            if any(0.5 <= r <= 2.0 for r in ratios):
-                                return new_claim, note
+                    # 接受条件: 新 claim 的写值与组装值闭合（双口径, 同 mech_closure）。
+                    # r11 修: 写值提取单源换 _EQUATION (同检测侧), 防定义式误抓。
+                    results = self._extract_parent_result(new_claim)
+                    for nc, unit in results:
+                        if nc <= 0:
+                            continue
+                        from mech_closure import _result_scale
+                        scale = _result_scale(unit, assembled)
+                        ratios = [assembled / nc]
+                        if scale != 1.0:
+                            ratios.append(assembled / (nc * scale))
+                        if any(0.5 <= r <= 2.0 for r in ratios):
+                            return new_claim, note
             except Exception as e:
                 print(f"  [tree-closure] rework {parent.id} attempt {attempt} error: {e}",
                       flush=True)
@@ -1012,19 +1035,26 @@ class GatesSynthMixin:
             assembled, expr_parts = self._assemble_parent(parent, children)
             if assembled is None:
                 continue
-            mv = re.search(r"[=≈]\s*([\d,]+(?:\.\d+)?(?:e-?\d+)?)\s*([A-Za-z/]*)", parent.claim)
-            if not mv:
-                continue
-            claimed = float(mv.group(1).replace(",", ""))
-            if claimed <= 0:
+            # r11 修 (2026-12-12): 写值提取单源换 mech_closure._EQUATION (产品链等式)。
+            # 旧 regex 取第一个 = 后的数, 定义式 claim 会把系数/输入参数当写值
+            # (r10 实证 5 flag 中 4 误报, 0/5 fixed 真因)。无显式计算等式 → 跳过。
+            results = self._extract_parent_result(parent.claim)
+            if not results:
                 continue
             from mech_closure import _result_scale
-            scale = _result_scale(mv.group(2), assembled)
-            ratios = [assembled / claimed]
-            if scale != 1.0:
-                ratios.append(assembled / (claimed * scale))
-            if not any(0.5 <= r <= 2.0 for r in ratios):
-                flagged.append((parent, assembled, expr_parts, claimed))
+            any_closed = False
+            for claimed, unit in results:
+                if claimed <= 0:
+                    continue
+                scale = _result_scale(unit, assembled)
+                ratios = [assembled / claimed]
+                if scale != 1.0:
+                    ratios.append(assembled / (claimed * scale))
+                if any(0.5 <= r <= 2.0 for r in ratios):
+                    any_closed = True
+                    break
+            if not any_closed:
+                flagged.append((parent, assembled, expr_parts, results[0][0]))
         if not flagged:
             print("  [tree-closure] no tree-level closure violations", flush=True)
             return
@@ -1033,7 +1063,9 @@ class GatesSynthMixin:
 
         def _do(item):
             p, a, ep, c = item
-            return p.id, self._tree_closure_rework(p, a, ep, c)
+            cc = [f"{ch.id}: {ch.claim}" for ch in
+                  [n for n in self.nodes if p.id in (n.parent_ids or [])][:6]]
+            return p.id, self._tree_closure_rework(p, a, ep, c, child_claims=cc)
         by_id = {p.id: p for p, *_ in flagged}
         with ThreadPoolExecutor(max_workers=min(len(flagged), 4)) as ex:
             results = list(ex.map(_do, flagged))
