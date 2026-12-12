@@ -7,7 +7,7 @@ general 思考动作分阶段注入 (2026-12-11 D 指令, P5 5231c3316):
 无泄漏断言与 mech8 臂完全一致 (同 P1H_INDEX 门禁集)。
 arm='t0_mech8_gs'。输出 oood-probe/sm-t0-mech8-gs-r{REP}.json。
 """
-import sys, os, json, time
+import sys, os, json, time, threading, tempfile
 S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
 AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
 sys.path.insert(0, AB)
@@ -84,7 +84,28 @@ for REP in REPS:
             and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE
             and getattr(sm.cfg, "use_leaf_audit", False) is LEAF_AUDIT), "hooks/structure/leaf-audit cfg mismatch"
     t0 = time.time()
+    # 增量 checkpoint (2026-12-12 r12 教训: 原先只在 run 结束 dump 一次,
+    # 中途 SIGTERM = 整轮白跑)。每 30s 原子快照 sm.nodes, 被杀最多丢 30s。
+    ckpt_fp = f"{out_fp}.ckpt"
+    _stop_ckpt = threading.Event()
+    def _ckpt_loop():
+        while not _stop_ckpt.wait(30):
+            try:
+                snap = [{"id": n.id, "claim": n.claim, "level": n.level,
+                         "status": n.status, "edge_type": n.edge_type,
+                         "parent_ids": n.parent_ids}
+                        for n in sm.nodes]
+                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(ckpt_fp), suffix=".tmp")
+                with os.fdopen(fd, "w") as f:
+                    json.dump({"qid": qid, "n_nodes": len(snap), "nodes": snap,
+                               "at": time.strftime("%H:%M:%S")}, f, ensure_ascii=False)
+                os.replace(tmp, ckpt_fp)
+            except Exception as e:
+                print(f"[CKPT-WARN] {e}", flush=True)
+    _t = threading.Thread(target=_ckpt_loop, daemon=True)
+    _t.start()
     res = sm.run()
+    _stop_ckpt.set(); _t.join(timeout=2)
     out = {"qid": qid, "arm": "t0_mech8_gs", "audit_source": None,
            "cfg": {"max_nodes": MAX_NODES, "max_depth": 6, "use_general_stages": True,
                    "use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
@@ -103,6 +124,8 @@ for REP in REPS:
            "rework_events": res.rework_events,
            "rounds_log": res.rounds_log[-30:]}
     json.dump(out, open(out_fp, "w"), ensure_ascii=False, indent=1)
+    try: os.remove(ckpt_fp)  # 正式产物已落, ckpt 使命结束
+    except OSError: pass
     from collections import Counter
     lv = dict(sorted(Counter(n["level"] for n in out["nodes"]).items()))
     print(f"[done] rep {REP}: {out['n_nodes']} nodes {lv}, {out['wall_sec']}s, state={out['final_state']} {time.strftime('%H:%M:%S')}", flush=True)
