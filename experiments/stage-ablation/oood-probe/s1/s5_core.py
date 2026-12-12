@@ -197,6 +197,16 @@ class ObjectiveConfig:
     # 显式产品链等式机械求值, 双口径(裸比+单位缩放)均不在 [0.5,2.0] = 不一致 → 定向 rework。
     # 默认关 = 既有臂行为字节级不变; 与 use_formula_gate 正交可叠加(各自幂等)。
     use_closure_gate: bool = False
+    # ── T37 (2026-12-12): 结构门禁开关（D 2026-12-12: 独立 LLM 核验正交完备 + 分解定义按关系写表达式）──
+    # 三组件正交叠加, 共享一个开关（消融实验时再拆）:
+    #   A. 生成端 op_relation 标注: 分解 prompt 追加 STRUCTURE_FRAGMENT, LLM 在子节点 JSON 里
+    #      标 op_relation 字段（父=子的运算表达式, 引用兄弟节点 id）。
+    #   B. 树级机械闭合 (_maybe_tree_closure): 从子节点值 + op_relation 组装父节点公式,
+    #      机械求值 vs 父节点写值, 不一致 → 定向 rework（反馈含具体数值+可疑子节点）。
+    #   C. 结构核验反馈回路: _verify_parent_nodes 失败 → 推入 _pending_returns（含具体 issues）
+    #      → 下一轮 decompose 的 return_block 喂回分解 prompt（定向重拆）。
+    # 默认关 = 既有臂行为字节级不变。
+    use_structure_gate: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -695,6 +705,10 @@ class NodeRecord:
     reasoning: str = ""      # 推理链: 依据什么/怎么算的 (语义层判)
     retrieval_sources: list = field(default_factory=list)  # D32: 该节点实际拿到的来源 [{url,type,title}]——信息获取度量的原料
     wpoint: bool = False  # T20c 规则 B: 出生轮工作点打标（is_workpoint 命中）；True = 叶子，不进 frontier
+    # T37 (2026-12-12): 结构门禁——生成端运算关系标注。
+    # LLM 在分解时标注该节点与兄弟节点如何运算得到父节点（如 "N5*N6" / "N5+N6" / "max(N5,N6)"）。
+    # 空串 = 未标注（兼容旧臂）。机械层用此字段组装树级公式，闭合检查从"LLM 写公式"降到"结构组装"。
+    op_relation: str = ""
 
 
 @dataclass

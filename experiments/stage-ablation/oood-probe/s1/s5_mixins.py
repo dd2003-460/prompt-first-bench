@@ -7,6 +7,7 @@ s5_state_machine 顶部 re-export 这三个 mixin 名 → 外部 import 面不�
 """
 
 import json
+import re
 import prompts
 from concurrent.futures import ThreadPoolExecutor
 from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS, _t26_needs_formula_rework
@@ -199,6 +200,11 @@ class DecomposeMixin:
         if self.cfg.use_general_stages:
             from general_stages import DECOMP_FRAGMENT
             prompt += DECOMP_FRAGMENT
+        # T37 (2026-12-12): 结构门禁——分解 prompt 追加运算关系标注（op_relation）。
+        # 开关默认关（cfg.use_structure_gate=False）= 行为字节级一致。
+        if getattr(self.cfg, "use_structure_gate", False):
+            from general_stages import STRUCTURE_FRAGMENT
+            prompt += STRUCTURE_FRAGMENT
         # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
         # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
         recon_block = self._recon_candidates()
@@ -255,6 +261,9 @@ class DecomposeMixin:
                 formula=(rn.get("formula") or "").strip(),
                 description=(rn.get("description") or "").strip(),
                 reasoning=(rn.get("reasoning") or "").strip(),
+                # T37: 运算关系标注（S1/S2 占位符, 组装时按同父兄弟顺序解析）。
+                # 缺失/空 = 未标注, 树级闭合跳过该父节点（兼容旧臂）。
+                op_relation=(rn.get("op_relation") or "").strip(),
             )
             new_recs.append(rec)
         return new_recs
@@ -388,6 +397,20 @@ class VerifyReworkMixin:
                         "suggestions": check.get("suggestions", []),
                         "round": len(self.rounds_log),
                     })
+                    # T37-C (2026-12-12): 结构核验反馈回路——失败原因喂回下一轮分解
+                    # （定向重拆）。复用 _pending_returns 通道（与跨阶段回退信号同构）。
+                    # gated by use_structure_gate（关时行为不变: 只标 pending, 无反馈）。
+                    if getattr(self.cfg, "use_structure_gate", False):
+                        sug = "; ".join(str(s) for s in check.get("suggestions", [])[:3])
+                        reason = (f"父节点 {parent_id} 结构核验未通过: {', '.join(issues)}"
+                                  f"（{check.get('reason', '')[:80]}）"
+                                  + (f" 建议: {sug}" if sug else ""))
+                        self._pending_returns.append({
+                            "node_id": parent_id, "stage": "structure_check",
+                            "reason": reason,
+                        })
+                        print(f"    [structure-gate] {parent_id} → 定向重拆信号: {reason[:80]}",
+                              flush=True)
                     print(f"    [SM] parent {parent_id} NOT verified: {', '.join(issues)}", flush=True)
             except Exception as e:
                 # LLM 调用失败 → 父节点保持 pending
@@ -793,6 +816,177 @@ class GatesSynthMixin:
                     "old_claim": old[:80], "new_claim": "", "ok": False,
                 })
         print(f"  [closure-gate] {fixed}/{len(flagged)} node(s) closure-fixed", flush=True)
+
+    # ── T37-B (2026-12-12): 树级机械闭合（结构门禁）──
+    # 从子节点值 + op_relation 组装父节点公式, 机械求值 vs 父节点写值。
+    # 与 T36 节点级闭合正交: T36 查单节点内一致性, 本组件查跨节点组装一致性。
+    # op_relation 用 S1/S2 占位符, 按该父节点子节点顺序解析。
+
+    _TREE_OP_RE = re.compile(r"S\d+")
+    _TREE_NUM_RE = re.compile(r"[\d,]+(?:\.\d+)?(?:e-?\d+)?")
+
+    def _child_value(self, child: "NodeRecord"):
+        """从子节点 formula/claim 提取数值（等式右端优先, 否则第一个数字）。"""
+        txt = child.formula or child.claim
+        m = re.search(r"[=≈]\s*([\d,]+(?:\.\d+)?(?:e-?\d+)?)", txt)
+        if m:
+            return float(m.group(1).replace(",", ""))
+        m = self._TREE_NUM_RE.search(txt)
+        return float(m.group(0).replace(",", "")) if m else None
+
+    def _assemble_parent(self, parent: "NodeRecord", children: list["NodeRecord"]):
+        """用子节点值 + op_relation 组装父节点数值。返回 (value, expr_str) 或 (None, None)。"""
+        rel = children[0].op_relation
+        if not rel:
+            return None, None
+        # 占位符 → 子节点顺序映射
+        sid_map = {}
+        for i, c in enumerate(children, 1):
+            sid_map[f"S{i}"] = c
+        tokens = self._TREE_OP_RE.findall(rel)
+        if not tokens:
+            return None, None
+        vals, parts = {}, []
+        for t in tokens:
+            c = sid_map.get(t)
+            if c is None:
+                return None, None
+            v = self._child_value(c)
+            if v is None:
+                return None, None
+            vals[t] = v
+            parts.append(f"{c.id}={v:g}")
+        expr = rel
+        for t, v in vals.items():
+            expr = expr.replace(t, f"({v:g})")
+        try:
+            val = eval(expr, {"__builtins__": {}}, {"max": max, "min": min})
+        except Exception:
+            return None, None
+        return float(val), ", ".join(parts)
+
+    def _tree_closure_rework(self, parent, assembled, expr_parts, claimed, max_attempts: int = 2):
+        """树级闭合 rework: 组装值 ≠ 父节点写值 → LLM 定向修复（改父 claim 或子节点值）。"""
+        from harness_backend import call_llm as _cll
+        ratio = assembled / claimed if claimed else float("nan")
+        base_p = (
+            "你是严谨的研究员。下面父节点的数值与其子节点按运算关系组装出的值不一致：\n"
+            f"  - 运算关系: {expr_parts}\n"
+            f"  - 机械组装值: {assembled:.4g}\n"
+            f"  - 父节点写值: {claimed:.4g} (比值 {ratio:.2f})\n\n"
+            "机械层只能判定不一致, 不能判定哪边错。两种可能都要排查:\n"
+            "A. 子节点数值错（单位/量级/漏因子）——检查各子节点 claim 的数值来源;\n"
+            "B. 父节点写值错（求值漏乘/单位换算错）——用组装值修正父 claim;\n"
+            "C. 运算关系标注错（不该乘的乘了/该乘的没乘）——在输出里说明正确的关系。\n"
+            "输出 JSON: {\"claim\": \"<修复后的父节点 claim>\", \"note\": \"<一句话说明改了哪边、为什么>\"}。\n"
+            f"【父节点 claim】\n{parent.claim}\n\n【输出】"
+        )
+        for attempt in range(1, max_attempts + 1):
+            p = base_p + ("\n【上次修复后仍不一致, 请逐因子列出后重算】" if attempt >= 2 else "")
+            try:
+                out, _ = _cll(p, max_tokens=500, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                new_claim = str(d.get("claim") or "").strip()
+                note = str(d.get("note") or "").strip()
+                if new_claim and new_claim != parent.claim:
+                    # 接受条件: 新 claim 的写值与组装值闭合（双口径, 同 mech_closure）
+                    mv = re.search(r"[=≈]\s*([\d,]+(?:\.\d+)?(?:e-?\d+)?)\s*([A-Za-z/]*)", new_claim)
+                    if mv:
+                        nc = float(mv.group(1).replace(",", ""))
+                        if nc > 0:
+                            from mech_closure import _result_scale
+                            scale = _result_scale(mv.group(2), assembled)
+                            ratios = [assembled / nc]
+                            if scale != 1.0:
+                                ratios.append(assembled / (nc * scale))
+                            if any(0.5 <= r <= 2.0 for r in ratios):
+                                return new_claim, note
+            except Exception as e:
+                print(f"  [tree-closure] rework {parent.id} attempt {attempt} error: {e}",
+                      flush=True)
+        return None, ""
+
+    def _maybe_tree_closure(self):
+        """T37-B: 树级机械闭合 hook（cfg.use_structure_gate 开时, 默认关 = 行为不变）。
+
+        对每个有 op_relation 标注的父节点: 子节点值组装 vs 父节点写值,
+        不一致 → 定向 rework。幂等保护同 T26/T36（rework_events type=tree_closure_rework）。
+        调用点: 合成前（同 T26/T36 位置）——此时子节点值已被 T26/T36 治理过。
+        """
+        if not getattr(self.cfg, "use_structure_gate", False):
+            return
+        gate_attempts: dict[str, int] = {}
+        for ev in self.rework_events:
+            if ev.get("type") == "tree_closure_rework":
+                nid = ev.get("parent_id")
+                if nid:
+                    gate_attempts[nid] = gate_attempts.get(nid, 0) + 1
+        # 按父节点分组
+        parent_children: dict[str, list] = {}
+        for n in self.nodes:
+            for pid in n.parent_ids:
+                parent_children.setdefault(pid, []).append(n)
+        flagged = []
+        for pid, children in parent_children.items():
+            parent = next((n for n in self.nodes if n.id == pid), None)
+            if parent is None or len(children) < 2:
+                continue
+            if not children[0].op_relation:
+                continue
+            if gate_attempts.get(pid, 0) >= T27_MAX_GATE_ATTEMPTS:
+                continue
+            assembled, expr_parts = self._assemble_parent(parent, children)
+            if assembled is None:
+                continue
+            mv = re.search(r"[=≈]\s*([\d,]+(?:\.\d+)?(?:e-?\d+)?)\s*([A-Za-z/]*)", parent.claim)
+            if not mv:
+                continue
+            claimed = float(mv.group(1).replace(",", ""))
+            if claimed <= 0:
+                continue
+            from mech_closure import _result_scale
+            scale = _result_scale(mv.group(2), assembled)
+            ratios = [assembled / claimed]
+            if scale != 1.0:
+                ratios.append(assembled / (claimed * scale))
+            if not any(0.5 <= r <= 2.0 for r in ratios):
+                flagged.append((parent, assembled, expr_parts, claimed))
+        if not flagged:
+            print("  [tree-closure] no tree-level closure violations", flush=True)
+            return
+        print(f"  [tree-closure] {len(flagged)} parent(s) with tree closure violations: "
+              f"{[p.id for p, *_ in flagged][:20]}", flush=True)
+
+        def _do(item):
+            p, a, ep, c = item
+            return p.id, self._tree_closure_rework(p, a, ep, c)
+        by_id = {p.id: p for p, *_ in flagged}
+        with ThreadPoolExecutor(max_workers=min(len(flagged), 4)) as ex:
+            results = list(ex.map(_do, flagged))
+        fixed = 0
+        for nid, res in results:
+            node = by_id.get(nid)
+            if node is None:
+                continue
+            new_claim, note = res
+            old = node.claim
+            if new_claim:
+                node.claim = new_claim
+                node.rework_count += 1
+                node.evidence = (f"[tree-closure r{node.rework_count}] 树级闭合修复: "
+                                 f"{old[:40]} → {new_claim[:40]} ({note[:40]})")
+                self.rework_events.append({
+                    "type": "tree_closure_rework", "parent_id": nid,
+                    "old_claim": old[:80], "new_claim": new_claim[:80],
+                    "note": note[:80], "ok": True,
+                })
+                fixed += 1
+            else:
+                self.rework_events.append({
+                    "type": "tree_closure_rework", "parent_id": nid,
+                    "old_claim": old[:80], "new_claim": "", "ok": False,
+                })
+        print(f"  [tree-closure] {fixed}/{len(flagged)} parent(s) tree-closure-fixed", flush=True)
 
     def _maybe_end2end_synthesis(self):
         """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。

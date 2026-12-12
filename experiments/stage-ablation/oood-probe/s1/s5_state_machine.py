@@ -868,6 +868,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
         self._maybe_formula_gate()
         # 2026-12-12: 闭合等价 hook 合成前最后一扫（同 T26 位置，默认关 = 行为不变）
         self._maybe_closure_gate()
+        # T37-B (2026-12-12): 树级机械闭合合成前最后一扫（同 T26/T36 位置,
+        # 默认关 = 行为不变）。此时子节点值已被 T26/T36 治理过, 组装最准。
+        self._maybe_tree_closure()
         # T22: 分解跑完后补端到端数值合成（cfg 开关，默认关 = 行为不变）
         self._maybe_end2end_synthesis()
         # T24: 分解跑完后补因子弹性 + 配置排名合成（cfg 开关，默认关 = 行为不变；

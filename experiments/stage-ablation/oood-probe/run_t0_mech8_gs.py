@@ -42,9 +42,13 @@ REPS = sys.argv[1:] or ["1"]
 # 2026-12-12: 机械 hook 臂 (r7+): --hooks 打开 T26 公式门禁(存在性/形式) +
 # 闭合等价门禁(公式算值≠写值, mech_closure 单源判据)。r6 不带 = 纯 general_stages
 # 臂, 可复跑; r7 起带 hook = "general_stages + 机械谓词在环内"臂。
+# 2026-12-12 T37: --structure 打开结构门禁(op_relation 标注 + 树级机械闭合 +
+# 结构核验反馈回路)。与 --hooks 正交可叠加。
 HOOKS = "--hooks" in REPS
-REPS = [r for r in REPS if r != "--hooks"]
-GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS}
+STRUCTURE = "--structure" in REPS
+REPS = [r for r in REPS if r not in ("--hooks", "--structure")]
+GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
+           "use_structure_gate": STRUCTURE}
 for REP in REPS:
     out_fp = f"{AB}/oood-probe/sm-t0-mech8-gs-r{REP}.json"
     if os.path.exists(out_fp):
@@ -59,12 +63,14 @@ for REP in REPS:
     # 运行时守卫: cfg 必须真的带上了 general 阶段 (2026-12-12 教训: 汇报"新版"前必须核 cfg)
     assert getattr(sm.cfg, "use_general_stages", False) is True, "cfg NOT carrying use_general_stages"
     assert (getattr(sm.cfg, "use_formula_gate", False) is HOOKS
-            and getattr(sm.cfg, "use_closure_gate", False) is HOOKS), "hooks cfg mismatch"
+            and getattr(sm.cfg, "use_closure_gate", False) is HOOKS
+            and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE), "hooks/structure cfg mismatch"
     t0 = time.time()
     res = sm.run()
     out = {"qid": qid, "arm": "t0_mech8_gs", "audit_source": None,
            "cfg": {"max_nodes": 160, "max_depth": 6, "use_general_stages": True,
                    "use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
+                   "use_structure_gate": STRUCTURE,
                    "mech_patches": ["mech8-maxnodes160"]},
            "question": q,
            "wall_sec": round(time.time() - t0, 1),
