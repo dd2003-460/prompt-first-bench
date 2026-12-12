@@ -808,6 +808,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
             # 兜底一次，幂等保护（_maybe_formula_gate 内 gate_attempts）保证已 rework
             # 过的节点不重复烧 LLM。"分解后/合成前"语义不变。
             self._maybe_formula_gate()
+            # 2026-12-12: 闭合等价 hook（cfg.use_closure_gate 开时，默认关 = 行为不变）。
+            # 紧跟公式门禁之后：T26 把裸数字改写成 量=表达式 形式后，本 hook 才有
+            # 显式等式可查等价（形式→等价，两 hook 正交叠加）。
+            self._maybe_closure_gate()
 
             # ── D33: 全局矛盾扫描（每轮一次，批处理省 LLM 调用）──
             # 旧流程"内部/外部校验有没有逻辑矛盾"的恢复：单节点 P3_VERIFY 只查自己 vs 来源，
@@ -862,6 +866,8 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
         # 且合成前最后一次扫到所有分解节点（幂等保护保证不重复 rework）。
         # 只治理分解产出的节点，不碰合成的 L5 锚点（保 L3b 7/7）。
         self._maybe_formula_gate()
+        # 2026-12-12: 闭合等价 hook 合成前最后一扫（同 T26 位置，默认关 = 行为不变）
+        self._maybe_closure_gate()
         # T22: 分解跑完后补端到端数值合成（cfg 开关，默认关 = 行为不变）
         self._maybe_end2end_synthesis()
         # T24: 分解跑完后补因子弹性 + 配置排名合成（cfg 开关，默认关 = 行为不变；

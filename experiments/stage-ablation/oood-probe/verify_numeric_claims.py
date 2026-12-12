@@ -17,6 +17,11 @@
 """
 import json, os, re, sys
 
+# 闭合判据单源 (2026-12-12): s1/mech_closure.py — 环内 hook (_maybe_closure_gate)
+# 与事后核验共用同一判据, 保证"门禁放过 ⇒ 事后工具必过"。
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "s1"))
+from mech_closure import check_closures  # noqa: E402
+
 # 物理量: (key, 正则, 量级下界, 上界, 归一到基础单位的函数)
 # 带宽/吞吐/时延带完整单位先匹配; 显存单位加 (?!\s*/) 负向断言, 避免把 TB/s 当 TB
 QUANTITY_SPECS = [
@@ -30,40 +35,11 @@ QUANTITY_SPECS = [
     ("streams",   r"([\d,]+(?:\.\d+)?)\s*streams?\b", 1, 1e6, lambda v, u: v),
 ]
 
-# 显式等式: 产品链 (数字 * 数字 * ... [/ 数字]) 后跟 ≈/=/≈ 结果 单位
-# 支持 e-notation (27e9, 1e9) 和 × 符号
-_EQUATION = re.compile(
-    r"(?P<chain>(?:[\d,]+(?:\.\d+)?(?:e\d+)?)\s*[*×]\s*"
-    r"(?:[\d,]+(?:\.\d+)?(?:e\d+)?\s*[*×]\s*)*"
-    r"[\d,]+(?:\.\d+)?(?:e\d+)?)"
-    r"(?:\s*/\s*(?P<div>[\d,]+(?:\.\d+)?(?:e\d+)?))?"
-    r"\s*[≈=]+\s*(?P<res>[\d,]+(?:\.\d+)?)\s*(?P<unit>[A-Za-z/]+)?"
-)
-
-# 结果单位 -> 缩放因子 (claim 左端是裸值/FLOPs/bytes, 右端常带 SI 前缀)
-_UNIT_SCALE = {
-    "gflops": 1e9, "tflops": 1e12, "pflops": 1e15,
-    "gflop": 1e9, "tflop": 1e12, "pflop": 1e15,
-    "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
-    "kib": 1.024e3, "mib": 1.0486e6, "gib": 1.074e9, "tib": 1.0995e12,
-    "k": 1e3,          # kilo 后缀 (327k 之类), 单独字母 k 不与其它单位冲突
-    "ms": 1e-3,
-}
+# 显式等式闭合判据已抽到 s1/mech_closure.py (单源, 顶部 import)
 
 
 def _num(s):
     return float(s.replace(",", ""))
-
-
-def _result_scale(unit, lhs):
-    """结果端单位归一: 带 SI 前缀的乘上缩放; bytes 量级左端配 GB/TB 结果时除 1e9/1e12."""
-    if not unit:
-        return 1.0
-    u = unit.lower()
-    for key, sc in _UNIT_SCALE.items():
-        if u.startswith(key):
-            return sc
-    return 1.0
 
 
 def extract_numbers(claim):
@@ -74,32 +50,6 @@ def extract_numbers(claim):
             found.append({"key": key, "value": val, "base": norm(val, ""),
                           "lo": lo, "hi": hi, "span": m.span()})
     return found
-
-
-def check_closures(claim):
-    """求值所有显式产品链等式, 返回 [(lhs_val, rhs_val, ratio, snippet)].
-    单位歧义 (链内含 /1e9 归一 vs 结果端带 GB 前缀) 用双口径消解:
-    裸比 与 单位缩放比 任一落在 [0.5,2.0] 即视为一致, 否则 flag."""
-    out = []
-    for m in _EQUATION.finditer(claim):
-        chain = m.group("chain")
-        factors = [_num(x) for x in re.split(r"[*×]", chain)]
-        lhs = 1.0
-        for f in factors:
-            lhs *= f
-        if m.group("div"):
-            lhs /= _num(m.group("div"))
-        rhs = _num(m.group("res"))
-        if rhs == 0:
-            continue
-        scale = _result_scale(m.group("unit"), lhs)
-        ratios = [lhs / rhs]
-        if scale != 1.0:
-            ratios.append(lhs / (rhs * scale))
-        ok = any(0.5 <= r <= 2.0 for r in ratios)
-        best = min(ratios, key=lambda r: abs(r - 1.0))
-        out.append((lhs, rhs, best, ok, m.group(0)[:60]))
-    return out
 
 
 def main():

@@ -9,7 +9,7 @@ s5_state_machine 顶部 re-export 这三个 mixin 名 → 外部 import 面不�
 import json
 import prompts
 from concurrent.futures import ThreadPoolExecutor
-from s5_core import NodeRecord
+from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS
 from s5_pipeline import _extract_json, decompose, search_node, verify_node
 from synthesis import (
     synthesize_end2end_nodes,
@@ -687,6 +687,111 @@ class GatesSynthMixin:
         print(f"  [T27-gate] {fixed}/{len(flagged)} node(s) reformatted to formula form",
               flush=True)
 
+
+    def _closure_gate_rework(self, node, violations, max_attempts: int = 2) -> "str | None":
+        """闭合等价 rework: 把公式算值≠claim写值的节点定向修复。
+
+        与 _t26_formula_rework 的区别: 不是改形式, 是修算术 — prompt 带上
+        mech_closure 的诊断 (疑似丢因子 2^N), 要求模型逐项重算乘积链并核对
+        每个因子是否都在分子里 (r5 实证失败模式: 因子写进公式但求值时漏乘)。
+        返回修复后的 claim (闭合通过) ; 失败返回 None (调用方保留原 claim)。
+        """
+        from harness_backend import call_llm as _cll
+        vlines = "\n".join(
+            f"  - {snip} → 机械求值 {lhs:.4g} vs 写值 {rhs:.4g} (比值 {ratio:.2f}; {hint})"
+            for lhs, rhs, ratio, snip, hint in violations
+        )
+        base_p = (
+            "你是严谨的研究员。下面节点 claim 里的显式等式经机械求值不闭合"
+            "（公式乘积链算出的值和 claim 写的结果对不上），诊断如下：\n"
+            f"{vlines}\n\n"
+            "已知失败模式（高频）：因子写进了公式但求值时漏乘（如 h_kv=8 写在\n"
+            "公式里、结果却按没有它算）。请逐项重算乘积链：\n"
+            "1. 把公式里每个因子列出来，逐个确认都参与了乘积；\n"
+            "2. 重新求值，得到正确的结果数值；\n"
+            "3. 若发现是公式本身写错了（因子不该在/该在），改正公式并求值；\n"
+            "4. 用正确数值替换 claim 里的结果，保留原含义与结论方向。\n"
+            "输出 JSON：{\"claim\": \"<修复后的完整 claim>\"}。\n"
+            f"【原 claim】\n{node.claim}\n\n【输出】"
+        )
+        from mech_closure import closure_violations
+        for attempt in range(1, max_attempts + 1):
+            p = base_p + ("\n【上次修复仍未闭合，请逐因子列出后重算】" if attempt >= 2 else "")
+            try:
+                out, _ = _cll(p, max_tokens=500, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                new_claim = str(d.get("claim") or "").strip()
+                # 接受条件: 闭合违例消失 (等式仍在且闭合, 或模型删掉了错误等式 —
+                # 后者与 T26 行为一致: 无显式等式 = 无闭合义务)
+                if new_claim and new_claim != node.claim and not closure_violations(new_claim):
+                    return new_claim
+            except Exception as e:
+                print(f"  [closure-gate] rework {node.id} attempt {attempt} error: {e}",
+                      flush=True)
+        return None
+
+    def _maybe_closure_gate(self):
+        """闭合等价 hook（cfg.use_closure_gate 开时，默认关 = 行为不变）。
+
+        对每个非合成节点跑 mech_closure.closure_violations（与事后工具
+        verify_numeric_claims 单源判据）：显式等式算值≠写值 → 定向 rework。
+        幂等保护同 T27：rework_events 里 type=closure_rework 的节点计数，
+        每节点合计 ≤ T27_MAX_GATE_ATTEMPTS 次（失败也计数，防循环内重复烧 LLM）。
+        调用点：与 _maybe_formula_gate 相同（每轮兜底 + 合成前），两 hook 正交：
+        T26 管形式（有没有公式）、本 hook 管等价（公式算得对不对）。
+        """
+        if not getattr(self.cfg, "use_closure_gate", False):
+            return
+        from mech_closure import closure_violations
+        gate_attempts: dict[str, int] = {}
+        for ev in self.rework_events:
+            if ev.get("type") == "closure_rework":
+                nid = ev.get("node_id")
+                if nid:
+                    gate_attempts[nid] = gate_attempts.get(nid, 0) + 1
+        flagged = []
+        for n in self.nodes:
+            if n.source == "synthesis":
+                continue
+            if gate_attempts.get(n.id, 0) >= T27_MAX_GATE_ATTEMPTS:
+                continue
+            v = closure_violations(n.claim)
+            if v:
+                flagged.append((n, v))
+        if not flagged:
+            print("  [closure-gate] no closure violations", flush=True)
+            return
+        print(f"  [closure-gate] {len(flagged)} node(s) with closure violations: "
+              f"{[n.id for n, _ in flagged][:20]}", flush=True)
+
+        def _do(nv):
+            n, v = nv
+            return n.id, self._closure_gate_rework(n, v)
+        by_id = {n.id: n for n, _ in flagged}
+        with ThreadPoolExecutor(max_workers=min(len(flagged), 4)) as ex:
+            results = list(ex.map(_do, flagged))
+        fixed = 0
+        for nid, new_claim in results:
+            node = by_id.get(nid)
+            if node is None:
+                continue
+            old = node.claim
+            if new_claim:
+                node.claim = new_claim
+                node.rework_count += 1
+                node.evidence = (f"[closure-gate r{node.rework_count}] 闭合修复: "
+                                 f"{old[:40]} → {new_claim[:40]}")
+                self.rework_events.append({
+                    "type": "closure_rework", "node_id": nid,
+                    "old_claim": old[:80], "new_claim": new_claim[:80], "ok": True,
+                })
+                fixed += 1
+            else:
+                self.rework_events.append({
+                    "type": "closure_rework", "node_id": nid,
+                    "old_claim": old[:80], "new_claim": "", "ok": False,
+                })
+        print(f"  [closure-gate] {fixed}/{len(flagged)} node(s) closure-fixed", flush=True)
 
     def _maybe_end2end_synthesis(self):
         """T22: 分解跑完后补端到端数值合成（cfg.use_end2end_synthesis 开时）。

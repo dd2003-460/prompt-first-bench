@@ -183,6 +183,16 @@ class ObjectiveConfig:
     # → 不注入（仍缺，回执登记）。0 LLM、只增节点、不改既有节点 claim。默认关：不影响
     # 既有臂行为。
     suggested_variable_closure_gate: bool = False
+    # ── 2026-12-12: 闭合等价 hook (D 分工判据: 机械层=存在性+形式等价) ──
+    # 根因 (r5 实证): 7 处闭合错全是"丢因子"型 (比值 2^3/2^7), 模型把因子写进
+    # 公式但求值时漏乘; T26 公式门禁只管形式 (claim 有没有 =/≈/×), 不管等价
+    # (公式算出来等不等于 claim 值) — 7 错节点全带公式形式, T26 门禁全放过。
+    # 判据 (mech_closure.closure_violations, 与事后工具 verify_numeric_claims
+    # 单源): 显式产品链等式机械求值, 双口径 (裸比+单位缩放) 均不在 [0.5,2.0]
+    # = 闭合违例 → 定向 rework (prompt 带丢因子诊断, 不是泛泛"数值不一致")。
+    # 默认关 = 既有臂行为字节级不变; 与 use_formula_gate 正交可叠加
+    # (T26 管形式、本开关管等价, 两 hook 各自幂等)。
+    use_closure_gate: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
