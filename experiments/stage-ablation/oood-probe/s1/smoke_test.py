@@ -84,7 +84,30 @@ def main():
         check("P1H_INDEX 渲染成功", not isinstance(e, (NameError, AttributeError)),
               f"{type(e).__name__}: {e}")
 
+    # ⑥ 域污染扫描 (2026-12-12: D 指出 p1h_index.md 不 general; 机械拦截不依赖 LLM 在场)
+    # report 模式: 命中只报告不 fail (p1h_index.md 在 allowlist, 缺口 #5 待 r9 分层)。
+    # r9 分层做完: allowlist 清空 + 本项翻 strict (allowlist 外命中 = fail)。
+    try:
+        _pollution_report()
+        check("域污染扫描 (report)", True)
+    except Exception as e:
+        check("域污染扫描 (report)", False, f"{type(e).__name__}: {e}")
+
     return finish()
+
+
+def _pollution_report():
+    """跑 pollution_scan.report, 命中打印但不计入 FAIL (allowlist 内已知污染)."""
+    import pollution_scan
+    hits = pollution_scan.scan()
+    for fname, fh in hits.items():
+        tag = "allowlist" if fname in pollution_scan.ALLOWLIST else "OFFEND"
+        print(f"  [pollution:{tag}] {fname}: {sum(fh.values())} 命中")
+    # OFFEND (allowlist 外) 命中 = 新污染, 计入 FAIL
+    offenders = [f for f in hits if f not in pollution_scan.ALLOWLIST]
+    if offenders:
+        raise AssertionError(f"allowlist 外域污染: {offenders}")
+    return 0
 
 
 def finish():
