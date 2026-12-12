@@ -1,0 +1,99 @@
+"""S4 T0 mech8-general 臂 + WEBLLM-ON 变体 (usage-gap-sweep T3, 2026-12-12):
+与 run_t0_mech8_gs.py 唯一差异 = 不写死 _WEBLLM_BROKEN=True (webllm 通道交给快速失败标志自管)。
+目的: P2 裁决验证——webllm 端点活着(12-12 探测), 恢复后 rework_fix_rate 是否真改善。
+对照: r9/r10 (webllm 写死关) 的 rework_events 基线。
+arm='t0_mech8_gs_webllmon'。输出 sm-t0-mech8-gs-webllmon-r{REP}.json。
+原 docstring 如下:
+"""
+"""S4 T0 mech8-general 臂: 与 run_t0_mech8.py 唯一差异 = use_general_stages=True。
+general 思考动作分阶段注入 (2026-12-11 D 指令, P5 5231c3316):
+质疑(分解) / 清洗(核验) / 反思(综合) 三段片段追加进主线三阶段 prompt。
+目的: 真正的"提升测试臂"——r5 及以前全是同配置重复 (use_general_stages 默认 False,
+2026-12-12 D 质疑"质疑有没有带"后核 cfg 确认), r6 才第一次实际带上质疑/清洗/反思。
+对照: r1(0.596 基线) / r4,r5(同配置稳定性) / r6(本臂, 提升度量)。
+无泄漏断言与 mech8 臂完全一致 (同 P1H_INDEX 门禁集)。
+arm='t0_mech8_gs'。输出 oood-probe/sm-t0-mech8-gs-webllmon-r{REP}.json。
+"""
+import sys, os, json, time
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
+sys.path.insert(0, AB)
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
+sys.path.insert(0, S1)
+os.chdir(AB)
+import s5_state_machine, prompts, s5_pipeline
+assert s5_state_machine.__file__.startswith(S1), f"WRONG SM: {s5_state_machine.__file__}"
+assert prompts.__file__.startswith(S1), f"WRONG prompts: {prompts.__file__}"
+assert s5_pipeline.__file__.startswith(S1), f"WRONG pipeline: {s5_pipeline.__file__}"
+# mech6 正面断言 (与 mech8 臂一致)
+assert "【标称→有效机制链（总门禁）】" in s5_pipeline.P1H_INDEX, "mech6 master gate MISSING"
+assert "轴1 访问模式" in s5_pipeline.P1H_INDEX, "axis1 MISSING"
+assert "轴2 执行路径 dispatch" in s5_pipeline.P1H_INDEX, "axis2 MISSING"
+assert "轴3 缓存驻留层级" in s5_pipeline.P1H_INDEX, "axis3 MISSING"
+assert "轴4 竞争条件" in s5_pipeline.P1H_INDEX, "axis4 MISSING"
+assert "可辩护的量化忽略判据" in s5_pipeline.P1H_INDEX, "mech6 (e) de-golded MISSING"
+assert "只有七条都不满足" in s5_pipeline.P1H_INDEX, "gate count 7 MISSING"
+# mech6 泄漏负面断言 (与 mech8 臂一致)
+for _bad in ["util=(AI/ridge)", "cuBLAS", "向量核", "参数流/中间结果流/状态缓存流",
+             "矩阵乘类与逐元素类", "技术淘汰/代际更替", "符号可否翻转", "≥5%", "九条"]:
+    assert _bad not in s5_pipeline.P1H_INDEX, f"LEAK REMAINS: {_bad}"
+import research_hook
+# T3 (2026-12-12): 不写死 _WEBLLM_BROKEN —— webllm 通道交给快速失败标志自管
+# (端点真全挂会自动置位, 不会空转; 12-12 探测 perplexity/chatgpt 都活着+已登录)
+from s5_state_machine import DecompStateMachine, ObjectiveConfig
+
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
+assert "【前提审计】" not in q, "mech arm must not contain audit warning"
+
+REPS = sys.argv[1:] or ["1"]
+# 2026-12-12: 机械 hook 臂 (r7+): --hooks 打开 T26 公式门禁(存在性/形式) +
+# 闭合等价门禁(公式算值≠写值, mech_closure 单源判据)。r6 不带 = 纯 general_stages
+# 臂, 可复跑; r7 起带 hook = "general_stages + 机械谓词在环内"臂。
+# 2026-12-12 T37: --structure 打开结构门禁(op_relation 标注 + 树级机械闭合 +
+# 结构核验反馈回路)。与 --hooks 正交可叠加。
+HOOKS = "--hooks" in REPS
+STRUCTURE = "--structure" in REPS
+REPS = [r for r in REPS if r not in ("--hooks", "--structure")]
+GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
+           "use_structure_gate": STRUCTURE}
+for REP in REPS:
+    out_fp = f"{AB}/oood-probe/sm-t0-mech8-gs-webllmon-r{REP}.json"
+    if os.path.exists(out_fp):
+        print(f"[skip] rep {REP} exists", flush=True)
+        continue
+    qid = f"oood-s4-t0-mech8-gs-webllmon-r{REP}"
+    print(f"[start] rep {REP} {time.strftime('%H:%M:%S')} "
+          f"(mech8 + use_general_stages=True + hooks={HOOKS})", flush=True)
+    sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=160, max_depth=6,
+                                                             use_general_stages=True,
+                                                             **GATE_KW))
+    # 运行时守卫: cfg 必须真的带上了 general 阶段 (2026-12-12 教训: 汇报"新版"前必须核 cfg)
+    assert getattr(sm.cfg, "use_general_stages", False) is True, "cfg NOT carrying use_general_stages"
+    assert (getattr(sm.cfg, "use_formula_gate", False) is HOOKS
+            and getattr(sm.cfg, "use_closure_gate", False) is HOOKS
+            and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE), "hooks/structure cfg mismatch"
+    t0 = time.time()
+    res = sm.run()
+    out = {"qid": qid, "arm": "t0_mech8_gs_webllmon", "audit_source": None,
+           "cfg": {"max_nodes": 160, "max_depth": 6, "use_general_stages": True,
+                   "use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
+                   "use_structure_gate": STRUCTURE,
+                   "mech_patches": ["mech8-maxnodes160", "webllmon"]},
+           "question": q,
+           "wall_sec": round(time.time() - t0, 1),
+           "final_state": res.final_state, "n_nodes": len(res.nodes),
+           "nodes": [{"id": n.id, "claim": n.claim, "level": n.level, "source": n.source,
+                      "status": n.status, "edge_type": n.edge_type, "parent_ids": n.parent_ids,
+                      # r11 修 (2026-12-12): op_relation/formula 此前漏存——
+                      # 标注 pass 写的值全丢在内存里, 事后分析看不到 (r10 实证 0/160 有该字段)。
+                      "op_relation": getattr(n, "op_relation", ""),
+                      "formula": getattr(n, "formula", "")}
+                     for n in res.nodes],
+           "rework_events": res.rework_events,
+           "rounds_log": res.rounds_log[-30:]}
+    json.dump(out, open(out_fp, "w"), ensure_ascii=False, indent=1)
+    from collections import Counter
+    lv = dict(sorted(Counter(n["level"] for n in out["nodes"]).items()))
+    print(f"[done] rep {REP}: {out['n_nodes']} nodes {lv}, {out['wall_sec']}s, state={out['final_state']} {time.strftime('%H:%M:%S')}", flush=True)
+print("[all-done]", flush=True)
