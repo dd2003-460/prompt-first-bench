@@ -409,6 +409,32 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             out.append(n)
         return out
 
+    def _final_verify_drain(self, batch_size: int = 40, max_batches: int = 3):
+        """终态验证 drain (W0, 2026-12-13, D: 连跑分解好的规划也没做到):
+        主循环 STOP 后, 历史 pending 积压 (r13/r15/r16 实测 74-86 个) 从未被
+        验证 — _verify_batch 每轮只吃当轮新节点, 无回收通道。此处把 pending
+        过一遍 verify 拿终态判定。有界: 单批 batch_size, 最多 max_batches 批,
+        某批零进展即停。不触发 rework 级联 (只判不改), 不消耗主循环预算。
+        """
+        total = 0
+        for bi in range(max_batches):
+            pend = [n for n in self.nodes if n.status == "pending"]
+            if not pend:
+                break
+            batch = pend[:batch_size]
+            before = {n.id: n.status for n in batch}
+            self._verify_batch(batch)
+            progressed = sum(1 for n in batch if before[n.id] != n.status)
+            total += progressed
+            print(f"  [SM] final-verify-drain 批{bi+1}: {len(batch)} 个 pending → "
+                  f"{progressed} 个获终态判定 (累计 {total})", flush=True)
+            if progressed == 0:
+                print("  [SM] final-verify-drain: 零进展 → 停 (剩余 pending 维持原状)",
+                      flush=True)
+                break
+        rem = sum(1 for n in self.nodes if n.status == "pending")
+        print(f"  [SM] final-verify-drain 完成: 剩 {rem} 个 pending", flush=True)
+
     def _stale_value_nodes(self) -> list:
         """值传播一致性判据 (2026-12-13, 咨询级 — 未校准不硬拦, K3 教训):
         树内值被求和修订 (A+B=T) 后, 旧值 A 仍在下游被消费 / 声明节点结论
@@ -1038,6 +1064,13 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # → 孤儿根 (r15 实测 8 个: N20/N83-N86/N189-N192, 破坏 L1 递归可达)。
         # 0 LLM 机械挂最近合理父, 挂不上标 degraded 不静默。放所有合成之后。
         self._repair_orphans()
+
+        # 终态验证 drain (W0, 2026-12-13): 主循环 STOP 后回收 pending 积压
+        # (r13/r15/r16 实测 74-86 个从未被验证)。有界 + 零进展即停, 只判不改。
+        try:
+            self._final_verify_drain()
+        except Exception as _ve:
+            print(f"  [SM] final-verify-drain failed (ignored): {_ve}", flush=True)
 
         # 值传播一致性 (咨询级, 2026-12-13): 终态树全扫, 覆盖所有 STOP 出口。
         # 只报告不改停止判定/不加节点 (未校准不硬拦, K3 教训; 治好=rework 触发,
