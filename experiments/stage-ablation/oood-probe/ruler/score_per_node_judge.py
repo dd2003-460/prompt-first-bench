@@ -132,7 +132,46 @@ def parse_verdict(text):
             "reason": (o.get("reason") or "").strip()}
 
 
-def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None, mech=False):
+# ── 定义对齐层 (P4, usage-gap-sweep T4) ──────────────────────────────
+# 覆盖判定之后追加: 对 hit 节点检查 gold 与 model 是否用同一组变量。
+# 动机: LLM judge 判"覆盖"只看主题匹配, 不看变量是否同名/同义。
+# 例: gold "cost_per_hour = depreciation + electricity" vs model
+#     "cost_per_hour = rental_price / h" → 覆盖=是, 对齐=否。
+ALIGN_PROMPT = """你是变量对齐裁判。判断 gold 因子定义与匹配的模型节点是否使用**同一组变量**表示同一物理量。
+
+Gold 因子: {gid} — {label}
+Gold 定义: {card}
+匹配的模型节点 ({mid}): {mclaim}
+
+检查要点:
+- 同一变量名或公认同义词 → aligned
+- 不同变量表示同一物理量但定义不同 (如 rental_price vs purchase_price_amortized) → misaligned
+- 模型多了 gold 没有的变量 → 记录但不一定 misaligned
+- 模型缺少 gold 必需的变量 → misaligned
+
+只输出 JSON:
+{{"aligned": 0 或 1, "mismatches": ["<var>: gold=<X>, model=<Y>", ...], "why": "<≤30字>"}}"""
+
+
+def align_check(gid, label, card, mid, mclaim, url=None, model=None):
+    """对一对匹配的 (gold, model) 节点跑对齐检查。"""
+    prompt = ALIGN_PROMPT.format(gid=gid, label=label,
+                                 card=card or "(无独立卡片)",
+                                 mid=mid, mclaim=mclaim)
+    try:
+        txt = judge_call(prompt, url=url, model=model)
+        m = re.search(r"\{.*?\}", txt, re.S)
+        if not m:
+            return {"aligned": -1, "mismatches": [], "why": "PARSE_FAIL"}
+        o = json.loads(m.group(0))
+        return {"aligned": int(o.get("aligned", -1)),
+                "mismatches": o.get("mismatches", []),
+                "why": (o.get("why") or "").strip()[:50]}
+    except Exception as e:
+        return {"aligned": -1, "mismatches": [], "why": f"ERR:{type(e).__name__}"}
+
+
+def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None, mech=False, align=False):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
     # 2026-12-03 测量效度修复: r1/r2 跨轮判分 gold 集合 37→44 漂移且无迹可查
@@ -178,15 +217,37 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, jud
                     print(f"    parse fail ({e.__class__.__name__}), retry {p_attempt+1}", flush=True)
                     time.sleep(3)
         assert v is not None, "judge retry loop exited without verdict"
+        # P4 对齐层: 仅对 hit 节点追加一次对齐检查 (miss 无从对齐)
+        if align and v["hit"] and v.get("matched_node_id"):
+            mn = next((n for n in d.get("nodes", []) if n.get("id") == v["matched_node_id"]), None)
+            a = align_check(g["id"], g["label"], g["card"], v["matched_node_id"],
+                            mn.get("claim", "") if mn else "(节点未找到)",
+                            url=judge_url, model=judge_model)
+            v["alignment"] = a
+            mark_a = "✓" if a["aligned"] == 1 else ("?" if a["aligned"] == -1 else "✗")
+            print(f"      [align] {mark_a} {g['id']} vs {v['matched_node_id']} :: {a['why'][:40]} "
+                  f"{'mismatch=' + ';'.join(a['mismatches'][:3]) if a['mismatches'] else ''}", flush=True)
+            time.sleep(sleep_s)
         results.append({"gold_id": g["id"], "kind": g["kind"], **v})
         mark = "✓" if v["hit"] else "✗"
         print(f"  [{i+1}/{len(gold_nodes)}] {mark} {g['id']} {v['matched_node_id'] or '-'} :: {v['reason'][:60]}", flush=True)
         time.sleep(sleep_s)
     n_hit = sum(1 for r in results if r["hit"])
+    # P4 对齐层汇总: 只对带 alignment 字段的 verdict 统计 (mech 短路节点无对齐检查)
+    al = [r["alignment"] for r in results if "alignment" in r]
+    n_aligned = sum(1 for a in al if a["aligned"] == 1)
+    n_mis = sum(1 for a in al if a["aligned"] == 0)
+    n_unk = sum(1 for a in al if a["aligned"] == -1)
     out = {
         "run": os.path.basename(run_fp), "qid": d.get("qid"), "arm": d.get("arm"),
         "judge": MODEL, "mode": "per-node-independent", "temperature": 0,
         "mech_shortcut": mech, "n_mech_shortcut": n_shortcut if mech else 0,
+        "align_check": align,
+        "alignment": ({"n_checked": len(al), "n_aligned": n_aligned, "n_misaligned": n_mis,
+                       "n_unknown": n_unk,
+                       "acc": round(n_aligned / len(al), 4) if al else None,
+                       "mismatches": [m for a in al for m in a.get("mismatches", [])]}
+                      if align else None),
         "n_gold": len(gold_nodes), "n_hit": n_hit,
         "coverage": round(n_hit / len(gold_nodes), 4),
         "gold_fingerprint": {"path": gold_md, "sha256_16": _gh, "n_parsed": len(gold_nodes)},
@@ -211,8 +272,11 @@ def main():
     ap.add_argument("--judge-model", default=None, help="覆盖判官 model id（如 Qwen4-35B-A3B-oQ4e-mtp）")
     ap.add_argument("--mech", action="store_true",
                     help="P3 落地(2026-12-11): 机械谓词层前置短路, HIT 免 LLM 调用。默认关。")
+    ap.add_argument("--align", action="store_true",
+                    help="P4 落地(usage-gap-sweep T4): 定义对齐层, 对 hit 节点追加变量对齐检查。默认关。")
     a = ap.parse_args()
-    score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model, mech=a.mech)
+    score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model,
+          mech=a.mech, align=a.align)
 
 
 if __name__ == "__main__":
