@@ -663,7 +663,9 @@ class GateSplitMixin:
     强制/硬停门禁 a/b/c/e/f/g/T0 机制链), 拆掉的负载变成独立 gate, 每个 gate
     只看单节点(+父/子), 不看全树上下文, 单规则甚至单 LLM 无上下文负责:
       g-quant : 机械谓词(复用 T26 公式判据) + 单节点 LLM 改写(复用 _t26_formula_rework)
-      g-reason: 机械谓词(定量 claim 但 reasoning 空) + 单节点 LLM 补推理链
+      g-reason: 机械前置(reasoning 缺失) + 单节点 LLM 判断+补推理链 (D 12-12 纠正:
+                触发不能用机械数字正则——"有数字"≠"需要推理链"; 该不该有推理链
+                由 LLM 判: claim 断言了需要依据的名词/量才算, 纯定义/定性不算)
       g-mech  : 父级 LLM 检查(父+子, 域轴从域包文件注入, 通用层零域词汇),
                 缺轴 → 直接建子节点(不重拆父)
     幂等: rework_events 计数 (gate_split_quant/reason/mech), 每节点 ≤1 次, 失败也计数。
@@ -686,19 +688,25 @@ class GateSplitMixin:
                                    "detail": detail[:120]})
 
     def _gs_reason_rework(self, node, max_attempts: int = 1) -> "str | None":
-        """g-reason: 单节点补推理链——只喂该节点 claim, 无树上下文。"""
+        """g-reason: 单节点 LLM 判断+补推理链——只喂该节点 claim, 无树上下文。
+        D 12-12: 判断该不该有推理链 = LLM (claim 是否断言了需要依据的名词/量),
+        不用机械数字正则。needs=false → 返回 None (节点不动)。"""
         from harness_backend import call_llm as _cll
         p = (
-            "你是严谨的研究员。下面的事实节点给出了定量结论, 但没有推理链。"
-            "请补一句推理链: 依据什么(规格/公式/检索事实)、怎么算出来的。"
+            "你是严谨的研究员。判断下面的节点 claim 是否需要推理链: "
+            "claim 断言了某个名词/量的具体取值、关系或程度(即读者会问'凭什么') → 需要; "
+            "纯定义、纯维度声明、纯定性描述(没有可被质疑的断言) → 不需要。"
+            "若需要, 补一句推理链: 依据什么(规格/公式/检索事实)、怎么得出的。"
             "只依据该节点自身的信息, 不要新增事实, 不要改变结论。"
-            "输出 JSON: {\"reasoning\": \"<一句话推理链>\"}。\n\n"
+            "输出 JSON: {\"needs\": true/false, \"reasoning\": \"<一句话推理链, 不需要时空串>\"}。\n\n"
             f"【节点】{node.claim}\n\n【输出】"
         )
         for _ in range(1, max_attempts + 1):
             try:
                 out, _ = _cll(p, max_tokens=300, temperature=0.2, retries=2)
                 d = _extract_json(out or "") or {}
+                if not d.get("needs"):
+                    return None
                 r = str(d.get("reasoning") or "").strip()
                 if len(r) >= self.GS_MIN_REASON_LEN:
                     return r
@@ -727,7 +735,7 @@ class GateSplitMixin:
         每个 gate 独立幂等; g-mech 建的子节点直接进 self.nodes (下一轮走正常核验)。"""
         if not getattr(self.cfg, "use_gate_split", False):
             return
-        from s5_core import T26_NUMBER_RE, _t26_needs_formula_rework, _t26_exempt
+        from s5_core import _t26_needs_formula_rework  # g-quant 复用 T26 公式谓词
         # ── g-quant: 定量 claim 无公式形式 → 单节点 LLM 改写 ──
         q_att = self._gs_gate_attempts("gate_split_quant")
         q_flag = [n for n in self.nodes
@@ -747,14 +755,14 @@ class GateSplitMixin:
                 print(f"  [gs-gate] g-quant {n.id}: 公式形式改写 OK", flush=True)
             else:
                 self._gs_gate_record("gate_split_quant", n.id, False)
-        # ── g-reason: 定量 claim 但 reasoning 空 → 单节点 LLM 补推理链 ──
+        # ── g-reason: reasoning 缺失 → 单节点 LLM 判断该不该有 + 补 (D 12-12:
+        # 机械前置只查"reasoning 空"这一便宜条件; 该不该有推理链由 LLM 判,
+        # 不用数字正则——"有数字"≠"需要推理链") ──
         r_att = self._gs_gate_attempts("gate_split_reason")
         r_flag = [n for n in self.nodes
                   if n.source != "synthesis"
                   and int(str(n.level).lstrip("L")) >= 2
                   and r_att.get(n.id, 0) < 1
-                  and not _t26_exempt(n.claim, is_root=False)  # 维度声明豁免 (与 g-quant 同判据)
-                  and T26_NUMBER_RE.search(n.claim)
                   and len((getattr(n, "reasoning", "") or "").strip()) < self.GS_MIN_REASON_LEN]
         for n in r_flag:
             r = self._gs_reason_rework(n)
