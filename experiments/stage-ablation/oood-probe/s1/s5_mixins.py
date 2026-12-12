@@ -9,7 +9,7 @@ s5_state_machine 顶部 re-export 这三个 mixin 名 → 外部 import 面不�
 import json
 import prompts
 from concurrent.futures import ThreadPoolExecutor
-from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS
+from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS, _t26_needs_formula_rework
 from s5_pipeline import _extract_json, decompose, search_node, verify_node
 from synthesis import (
     synthesize_end2end_nodes,
