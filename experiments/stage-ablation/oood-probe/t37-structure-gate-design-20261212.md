@@ -62,3 +62,13 @@ op_relation=×, 组装得 214.4GB, 父节点 N3 写 2.68GB——差 80 倍，检
 - s5_mixins.py: 解析 op_relation + _maybe_tree_closure + _verify_parent_nodes 反馈
 - general_stages.py: STRUCTURE_FRAGMENT（分解 prompt 追加）
 - smoke_test.py: 新增结构门禁 smoke（op_relation 解析 + assemble 单测）
+
+## 执行状态（12-12）
+- r7: 基线（无 --structure）。r8: 无效（_cll NameError 静默死亡, verdict-mech8-gs-r8.md）。
+- r9: 无效（op_relation 注入分解大 prompt 后 27b 不输出, 0% 覆盖, 指令稀释）。
+- **r10: 首个有效样本** — T37-C 独立标注 pass（commit 359faf4ea）:
+  op_relation 12/44 父节点 (27%), tree-closure 检出 5 违规 (N46/N68/N72/N91/N103),
+  rework 执行 10 次, 0/5 fixed（3/5 与 structure-gate 结构病重叠, 预期内）。
+  verdict-mech8-gs-r10.md。
+- 遗留（低优）: rework prompt 加"结构病 vs 数值病"分流——structure-gate 已判不完备的
+  父节点, tree-closure rework 让位给重拆而非改数值。
