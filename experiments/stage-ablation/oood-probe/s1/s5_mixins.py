@@ -205,6 +205,17 @@ class DecomposeMixin:
         if getattr(self.cfg, "use_structure_gate", False):
             from general_stages import STRUCTURE_FRAGMENT
             prompt += STRUCTURE_FRAGMENT
+            # r9 修 (2026-12-12): r8 实证 op_relation 覆盖率 0%——STRUCTURE_FRAGMENT 的
+            # "加个字段"指令被【格式】段的固定 JSON 示例压掉（LLM 严格照 schema 输出）。
+            # 机械修: gate 开时把 op_relation 直接写进格式段的字段清单和 JSON 示例。
+            prompt = prompt.replace(
+                "reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）。只输出 JSON",
+                "reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）、"
+                "op_relation（父=f(子们) 的运算表达式，S1/S2 按输出顺序占位；非纯运算组合留空字符串）。只输出 JSON",
+            ).replace(
+                '"description": "...", "formula": "", "reasoning": "..."}, ...]',
+                '"description": "...", "formula": "", "reasoning": "...", "op_relation": ""}, ...]',
+            )
         # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
         # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
         recon_block = self._recon_candidates()
@@ -336,7 +347,7 @@ class VerifyReworkMixin:
         全部通过 → 父节点标 verified
         任一失败 → 父节点不标 verified（保持 pending），记录原因
         """
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         import json as _json
 
         # 按父节点分组
@@ -442,7 +453,7 @@ class VerifyReworkMixin:
               （不同角度/同义替换/英文化），逐个试，任一 verified 即收。
         度量：rework_fix_rate = 定向修正成功数 / 定向修正尝试数。
         """
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         # 建矛盾索引：node_id -> [event, ...]
         contra_idx: dict[str, list[dict]] = {}
         for ev in getattr(self, "contradiction_events", []):
@@ -485,7 +496,7 @@ class VerifyReworkMixin:
 
     def _rework_directed(self, node: "NodeRecord", events: list[dict]) -> bool:
         """D34: 定向矛盾修正——拿双方 evidence 让 LLM 裁决，产出修正 claim + 新检索词。"""
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         by_id = {n.id: n for n in self.nodes}
         blocks = []
         for ev in events[:3]:
@@ -528,7 +539,7 @@ class VerifyReworkMixin:
 
     def _rework_angle(self, node: "NodeRecord") -> bool:
         """D34: 换角度重拆——LLM 给 2 个改写检索词（不同角度/英文化），逐个重试。"""
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         prompt = prompts.rework_angle_prompt(node.claim, node.evidence[:150])
         out, _ = _cll(prompt, max_tokens=800, temperature=0.3, retries=2)
         d = _extract_json(out or "") or {}
@@ -560,7 +571,7 @@ class VerifyReworkMixin:
         (b) 度量 contradiction_rate / fix_success_rate（信息获取提升度量的核心项）。
         只对 verified 节点扫（degraded 的 claim 本身不完整，扫了是噪声）。
         """
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         ver = [n for n in self.nodes if n.status == "verified"]
         if len(ver) < 4:
             return
@@ -605,7 +616,7 @@ class GatesSynthMixin:
         注：内部 _cll(retries=2) 是网络层重试，不是逻辑重试；max_attempts 才是逻辑重试。
         返回改写后的 claim（含公式标志）；全部尝试失败返回 None（调用方保留原 claim）。
         只改 claim 的"形式"，不重核验、不改数值结论方向（保留原 status）。"""
-        from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化) as _cll
+        from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
         base_p = (
             "你是严谨的研究员。下面的事实节点 claim 是一个定量判断（含具体数字），"
             "但没写成公式形式。请把它改写为 `量 = 表达式` 或 `量 ∈ 区间` 形式，"
