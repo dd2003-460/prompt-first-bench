@@ -32,7 +32,7 @@ cfg = ObjectiveConfig(
     use_contrib_predicate=on, use_inst_layer_sep=on,
     stop_by_density=on, contrib_all_depth=on,
 )
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 qid = f"oood-s4-t0-r5e-conv-sm-T20fix-{arm}"
 print(f"[t20b] start {time.strftime('%H:%M:%S')} arm={arm} qid={qid} "

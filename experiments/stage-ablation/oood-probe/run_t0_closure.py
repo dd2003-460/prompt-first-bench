@@ -26,7 +26,7 @@ research_hook._WEBLLM_BROKEN["flag"] = True
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
 
 # 收口臂: 题面 = T0 原文, 不拼任何 warning（与 bare 同口径，唯一差异 = s1-closure 核）
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q, "closure arm must not contain audit warning"
 
 REPS = sys.argv[1:] or ["1", "2"]

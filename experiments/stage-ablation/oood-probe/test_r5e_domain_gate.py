@@ -54,7 +54,7 @@ def run_case(question, nodes, label):
 cy = json.load(open(f"{AB}/oood-probe/sm-cyclone-flagon-r1.json"))
 t0 = json.load(open(f"{AB}/oood-probe/sm-t0-bare-r1.json"))
 c1 = run_case(cy["question"], cy["nodes"], "case1-cyclone-negative")
-c2 = run_case(open(f"{AB}/oood-probe/q-t0.txt").read(), t0["nodes"], "case2-t0-positive")
+c2 = run_case(open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read(), t0["nodes"], "case2-t0-positive")
 
 ok1 = c1["llm_calls"] == 0 and c1["new_nodes"] == 0
 ok2 = (c2["llm_calls"] > 0 and c2["new_nodes"] > 0

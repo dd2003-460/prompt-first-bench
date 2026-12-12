@@ -26,7 +26,7 @@ cfg = ObjectiveConfig(
     demote_formula_parents=False, wp_merge_jac_threshold=0.5,
     use_end2end_synthesis=True,   # ← T22 新开关
 )
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 qid = "oood-s4-t0-r5e-conv-sm-T22"
 print(f"[t22] start {time.strftime('%H:%M:%S')} qid={qid} "

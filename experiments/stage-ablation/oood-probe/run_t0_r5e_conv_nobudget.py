@@ -20,7 +20,7 @@ import research_hook
 research_hook._WEBLLM_BROKEN["flag"] = True
 from s5_state_machine import DecompStateMachine, ObjectiveConfig
 
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 cfg = ObjectiveConfig(max_nodes=500, max_depth=4, contradiction_rework=True)
 assert cfg.contradiction_rework is True, "flag must be ON"

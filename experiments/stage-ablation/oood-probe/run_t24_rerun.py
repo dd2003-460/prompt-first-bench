@@ -28,7 +28,7 @@ cfg = ObjectiveConfig(
     use_end2end_synthesis=True,      # T22 开关（端到端点值合成）
     use_elasticity_synthesis=True,   # ← T24 新开关（弹性 + 配置排名合成）
 )
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 qid = "oood-s4-t0-r5e-conv-sm-T24"
 print(f"[t24] start {time.strftime('%H:%M:%S')} qid={qid} "

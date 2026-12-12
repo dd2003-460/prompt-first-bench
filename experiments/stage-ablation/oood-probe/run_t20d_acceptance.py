@@ -29,7 +29,7 @@ cfg = ObjectiveConfig(
     use_workpoint_rule=True, merge_workpoint_siblings=True,
     demote_formula_parents=False, wp_merge_jac_threshold=0.5,
 )
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 qid = "oood-s4-t0-r5e-conv-sm-T20d"
 print(f"[t20d] start {time.strftime('%H:%M:%S')} qid={qid} "

@@ -32,7 +32,7 @@ cfg = ObjectiveConfig(
     use_formula_gate=True,           # ← T26 新开关（公式形式 rework 门禁）
 )
 assert cfg.use_formula_gate is True, "T26 arm must have formula gate ON"
-q = open(f"{AB}/oood-probe/q-t0.txt").read().strip()
+q = open(f"{AB}/../../bench/questions/q0-deploy-27b.txt").read().strip()
 assert "【前提审计】" not in q
 qid = "oood-s4-t0-r5e-conv-sm-T26"
 print(f"[t26] start {time.strftime('%H:%M:%S')} qid={qid} "
