@@ -132,6 +132,15 @@ g-quant/g-reason/g-mech 三个独立 gate 兜住。每个 gate 单节点或父�
 **g-reason 触发判据（D 12-12 纠正）**：该不该有推理链由 LLM 判，不用机械数字正则
 ——"claim 有数字"≠"需要推理链"。
 
+**定义闸门硬停（2026-12-12 r15 后补，D 指令"目前只需分解定义+写表达式"）**：
+瘦 prompt 原只要求 formula 字段必填，无硬停——r15 实测 172 节点里 25% 定量节点
+无 formula 也没人拦。补 prompt 规则 6（`p1h_index_gatesplit.md`，~1790 chars）：
+claim 含数值/公式的节点，formula 必填且每个变量必须已确定（题面给定/父节点推出/
+标注待检索项）；存在未定变量 → 该节点不是叶子，继续拆或在 claim 显式标注假设值
+（如"≈ BS × 15GB（假设 120K 上下文）"）。定量节点无 formula = 分解未完成，禁止输出为叶子。
+这是 defgate missing_def（域内 recall 1.0）在分解 prompt 侧的前置化——
+事后打分（P3）之外的环内硬停。r16 生效。
+
 **调用时序**（`s5_state_machine.run`）：
 - 主循环每轮：decompose → verify(P3) → `_verify_parent_nodes`(T37-C) → `_maybe_formula_gate`(T26) → `_maybe_closure_gate`(T36) → `_maybe_gate_split`(g-quant/g-reason/g-mech)
 - 循环结束后合成前：T26 → T36 → **T37-B**（此时子节点值已被 T26/T36 治理过）→ T22/T24 合成 → T31
