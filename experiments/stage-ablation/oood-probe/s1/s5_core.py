@@ -207,6 +207,13 @@ class ObjectiveConfig:
     #      → 下一轮 decompose 的 return_block 喂回分解 prompt（定向重拆）。
     # 默认关 = 既有臂行为字节级不变。
     use_structure_gate: bool = False
+    # ── gate(h) (2026-12-12): 叶子审计——"递归判断"（何时停）从 prompt 软规则升级为机械 gate ──
+    # 根因：BFS 主循环里浅层节点一旦没拆出孩子就永远是叶子，再不会被复查——
+    # "停不停"完全靠生成者当场自觉。r10 机械模拟：45/99 叶子命中"停早了"信号
+    # （44 个含定义式 X=f(A,B) 未展开 = 门禁(a) 漏网 + 7 个纯定性/待核验）。
+    # 机制：每轮机械预筛全部叶子（零 LLM 成本），命中的强制回灌 frontier 再拆一轮，
+    # 每节点最多审计一次（audited 打标）防震荡。默认关 = 行为字节级一致。
+    use_leaf_audit: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -309,6 +316,33 @@ T20C_MERGE_LINE_MAX = 120  # 归并表单行上限（设计 §3.4）
 # 计数，若按它们放行，节点会过门禁却仍挂机判（与验收 ≥85% 相悖），故以机判为准。
 T26_FORMULA_MARKER_RE = re.compile(r"[=≈]|×|÷|\\frac")
 T26_NUMBER_RE = re.compile(r"\d")
+# ── gate(h) (2026-12-12): 叶子审计谓词（机械，零 LLM 成本）──
+# "递归判断"（何时停）的机械化：叶子 claim 含公式但 RHS 有"符号式"变量
+# （下划线/驼峰命名）且该变量在全树从未被赋过数字 → 分解停早了。
+# r10 标定：26/99 叶子命中（B_peak/M_weights 等硬件常数从未落地成数值）。
+# 纯定性叶子（claim 无任何数字）同判。STOPWORDS 排除场景参数（p_base 等
+# 在 claim 内已内联赋值，不是待展开符号）。
+GATE_H_SYMBOL_VAR_RE = re.compile(
+    r"\b[A-Z]?[a-z][a-z0-9]*(?:_[A-Za-z0-9]+)+\b"   # snake_case
+    r"|\b[A-Z][a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b"  # CamelCase
+    r"|\b[A-Z][A-Za-z0-9]*_\w+\b")                   # Mixed_case
+GATE_H_STOPWORDS = {"p_base", "c_overhead", "fp16", "kv_cache"}
+GATE_H_ASSIGNED_RE = re.compile(r"([A-Za-z][A-Za-z0-9_]*)\s*[=≈]\s*[\d.]")
+GATE_H_NO_NUM_RE = re.compile(r"\d")
+
+
+def _gate_h_audit_reason(claim: str, assigned_vars: set) -> str:
+    """返回命中原因（空串 = 不命中）。"""
+    if "=" in claim:
+        rhs = claim.split("=", 1)[1]
+        syms = {v for v in GATE_H_SYMBOL_VAR_RE.findall(rhs)
+                if v not in GATE_H_STOPWORDS}
+        unres = {v for v in syms if v not in assigned_vars}
+        if unres:
+            return "unresolved:" + ",".join(sorted(unres)[:3])
+    if not GATE_H_NO_NUM_RE.search(claim):
+        return "qualitative"
+    return ""
 # 豁免判据①：claim 以维度动词开头（描述要评估/拆解/分析的维度本身，不含判定结论）。
 T26_DIM_VERB_RE = re.compile(
     r"^(评估|拆解|分析|定义|框架|边界|考察|梳理|盘点|枚举|识别|界定|厘清|概述|规划)")
@@ -709,6 +743,7 @@ class NodeRecord:
     # LLM 在分解时标注该节点与兄弟节点如何运算得到父节点（如 "N5*N6" / "N5+N6" / "max(N5,N6)"）。
     # 空串 = 未标注（兼容旧臂）。机械层用此字段组装树级公式，闭合检查从"LLM 写公式"降到"结构组装"。
     op_relation: str = ""
+    audited: bool = False  # gate(h): 叶子审计已强制回灌过一次（防震荡：每节点最多审计一次）
 
 
 @dataclass

@@ -53,6 +53,7 @@ from s5_core import (  # noqa: F401
     judge_necessary_batch, judge_necessary, classify_edge, classify_edge_var,
     redundancy_score, S_alpha_corrected,
     State, NodeRecord, SMResult,
+    _gate_h_audit_reason, GATE_H_ASSIGNED_RE,
 )
 
 # M 层拆分② (2026-12-11): 类方法按职责拆到 s5_mixins.py, 此处 re-export 保持接口冻结 (M2)。
@@ -454,6 +455,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
                     print(f"  [T20c] wp-leaf r{rnd}: {len(_wp_ids)} 工作点节点作叶子不进 frontier "
                           f"{sorted(_wp_ids)}", flush=True)
 
+            # ── gate(h): 叶子审计（2026-12-12, cfg.use_leaf_audit, 默认关 = 行为不变）──
+            # 实现见 DecomposeMixin._gate_h_audit_batches（s5_mixins.py）。
+            _audit_batches = self._gate_h_audit_batches(rnd, lv_max)
+
             # ── DECOMPOSE ──
             self.state = State.DECOMPOSE
             new_nodes = []
@@ -501,8 +506,12 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
                 low_ids = {p.id for p in low_contrib_nodes}
                 frontier = [p for p in frontier if p.id not in low_ids]
 
-            for i in range(0, len(frontier), 3):
-                batch = frontier[i:i+3]
+            # gate(h): batch 序列 = 主 frontier 批 + 审计批（审计批按层级单独成批，
+            # 防止 _decompose_layer 用 batch 内 max level 把浅层叶子的孩子错标成深层）。
+            # 两套批共用同一套后处理（edge 复核/fanout cap/wp-merge/Q2），行为一致。
+            _all_batches = [frontier[i:i+3] for i in range(0, len(frontier), 3)]
+            _all_batches.extend(_audit_batches)
+            for batch in _all_batches:
                 try:
                     kids = self._decompose_layer(batch)
                     # ── 三边复核：子节点出来后，用实际 children 确认父节点的 edge_type ──

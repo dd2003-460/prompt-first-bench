@@ -11,6 +11,7 @@ import re
 import prompts
 from concurrent.futures import ThreadPoolExecutor
 from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS, _t26_needs_formula_rework
+from s5_core import _gate_h_audit_reason, GATE_H_ASSIGNED_RE  # gate(h) 叶子审计谓词
 from s5_pipeline import _extract_json, decompose, search_node, verify_node
 from synthesis import (
     synthesize_end2end_nodes,
@@ -278,6 +279,51 @@ class DecomposeMixin:
             )
             new_recs.append(rec)
         return new_recs
+
+    def _gate_h_audit_batches(self, rnd: int, lv_max: int) -> list:
+        """gate(h) 叶子审计（2026-12-12, cfg.use_leaf_audit, 默认关 = 返回 [] 行为不变）。
+
+        "递归判断"（何时停）机械化：BFS 里浅层节点没拆出孩子就永远是叶子，
+        再不会被复查——停不停全靠生成者当场自觉。这里机械预筛全部叶子
+        （零 LLM 成本）：claim 含公式但 RHS 有未赋值符号变量（全树都没赋过
+        数字的符号式变量）或纯定性叶子 → 停早了，强制回灌再拆一轮。
+        - 防震荡：每节点最多审计一次（audited 打标）。
+        - 审计叶子按层级单独成批，不与主 frontier 混批（_decompose_layer 用
+          batch 内 max level 定子节点层级，混批会把浅层叶子的孩子错标成深层）。
+        - frontier 层（lv_max）叶子本轮正常分解就会处理，排除防双重分解。
+        - 预算保护：距 max_nodes 硬顶不足 30 节点时跳过——撞顶 run 里
+          "未赋值符号叶子"混了预算耗尽（分解本来要继续被砍停），审计批再烧
+          预算只会把树砍得更碎。
+        返回 [(batch_nodes, ...)] 形式的批次列表（每批 ≤3 节点）。
+        """
+        if not (getattr(self.cfg, "use_leaf_audit", False)
+                and len(self.nodes) < self.cfg.max_nodes - 30):
+            return []
+        has_kids = set()
+        for n in self.nodes:
+            for pid in (n.parent_ids or []):
+                has_kids.add(pid)
+        assigned_vars = set()
+        for n in self.nodes:
+            for m in GATE_H_ASSIGNED_RE.finditer(n.claim):
+                assigned_vars.add(m.group(1))
+        by_lv = {}
+        for n in self.nodes:
+            if n.id in has_kids or getattr(n, "audited", False):
+                continue
+            if int(str(n.level).lstrip("L")) == lv_max:
+                continue
+            why = _gate_h_audit_reason(n.claim, assigned_vars)
+            if why:
+                n.audited = True
+                by_lv.setdefault(int(str(n.level).lstrip("L")), []).append(n)
+                print(f"  [gate-h] audit r{rnd}: {n.id} ({n.level}) {why} → force re-expand", flush=True)
+        batches = []
+        for lv in sorted(by_lv):
+            grp = by_lv[lv]
+            for i in range(0, len(grp), 3):
+                batches.append(grp[i:i+3])
+        return batches
 
 
 class VerifyReworkMixin:

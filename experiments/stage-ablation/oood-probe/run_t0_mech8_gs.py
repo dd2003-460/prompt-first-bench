@@ -46,9 +46,26 @@ REPS = sys.argv[1:] or ["1"]
 # 结构核验反馈回路)。与 --hooks 正交可叠加。
 HOOKS = "--hooks" in REPS
 STRUCTURE = "--structure" in REPS
-REPS = [r for r in REPS if r not in ("--hooks", "--structure")]
+LEAF_AUDIT = "--leaf-audit" in REPS
+# --max-nodes N: 覆盖硬顶（验证 gate(h) 需要更高预算让树自然收敛，不撞顶）。
+# 成对删除旗标+值，防值被误当 rep（--rep 11 同源 bug）。
+MAX_NODES = 160
+_clean = []
+_i = 0
+while _i < len(REPS):
+    _v = REPS[_i]
+    if _v == "--max-nodes" and _i + 1 < len(REPS):
+        MAX_NODES = int(REPS[_i + 1]); _i += 2; continue
+    if _v == "--max-nodes":
+        _i += 1; continue  # 值缺失: 丢弃旗标, 不让它漏进 REPS 当 rep 名
+    if _v.startswith("--max-nodes="):
+        MAX_NODES = int(_v.split("=", 1)[1]); _i += 1; continue
+    _clean.append(_v); _i += 1
+REPS = _clean
+REPS = [r for r in REPS if r not in ("--hooks", "--structure", "--leaf-audit")]
 GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
-           "use_structure_gate": STRUCTURE}
+           "use_structure_gate": STRUCTURE,
+           "use_leaf_audit": LEAF_AUDIT}
 for REP in REPS:
     out_fp = f"{AB}/oood-probe/sm-t0-mech8-gs-r{REP}.json"
     if os.path.exists(out_fp):
@@ -57,20 +74,21 @@ for REP in REPS:
     qid = f"oood-s4-t0-mech8-gs-sm-r{REP}"
     print(f"[start] rep {REP} {time.strftime('%H:%M:%S')} "
           f"(mech8 + use_general_stages=True + hooks={HOOKS})", flush=True)
-    sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=160, max_depth=6,
+    sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=MAX_NODES, max_depth=6,
                                                              use_general_stages=True,
                                                              **GATE_KW))
     # 运行时守卫: cfg 必须真的带上了 general 阶段 (2026-12-12 教训: 汇报"新版"前必须核 cfg)
     assert getattr(sm.cfg, "use_general_stages", False) is True, "cfg NOT carrying use_general_stages"
     assert (getattr(sm.cfg, "use_formula_gate", False) is HOOKS
             and getattr(sm.cfg, "use_closure_gate", False) is HOOKS
-            and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE), "hooks/structure cfg mismatch"
+            and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE
+            and getattr(sm.cfg, "use_leaf_audit", False) is LEAF_AUDIT), "hooks/structure/leaf-audit cfg mismatch"
     t0 = time.time()
     res = sm.run()
     out = {"qid": qid, "arm": "t0_mech8_gs", "audit_source": None,
-           "cfg": {"max_nodes": 160, "max_depth": 6, "use_general_stages": True,
+           "cfg": {"max_nodes": MAX_NODES, "max_depth": 6, "use_general_stages": True,
                    "use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
-                   "use_structure_gate": STRUCTURE,
+                   "use_structure_gate": STRUCTURE, "use_leaf_audit": LEAF_AUDIT,
                    "mech_patches": ["mech8-maxnodes160"]},
            "question": q,
            "wall_sec": round(time.time() - t0, 1),
