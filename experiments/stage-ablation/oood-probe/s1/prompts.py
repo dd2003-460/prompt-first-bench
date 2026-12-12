@@ -141,6 +141,12 @@ P1_L1_METHOD_CHALLENGE = _load_const("P1_L1_METHOD_CHALLENGE", "p1_l1_method_cha
 P1H_RECON = _load_const("P1H_RECON", "p1h_recon.md", _FALLBACK_P1H_RECON)
 P1H_INDEX = _load_const("P1H_INDEX", "p1h_index.md", _FALLBACK_P1H_INDEX)
 
+# 2026-12-12 gate 层解耦 (D 批准): 瘦身分解模板。砍掉定量强制(规则1)/硬停门禁
+# a/b/c/e/f/g/T0 机制链, 只留纯结构规则(正交/深度/反参数展开/何时停/来源/格式)。
+# 拆掉的负载由 GateSplitMixin._maybe_gate_split 的独立 gate 层兜住 (cfg.use_gate_split)。
+# 文件缺失时回退 P1H_INDEX 全量模板 (行为退化为不瘦身, 不炸)。
+P1H_INDEX_GATESPLIT = _load_const("P1H_INDEX_GATESPLIT", "p1h_index_gatesplit.md", P1H_INDEX)
+
 # 2026-12-12 D 批准: 域 overlay 机制。通用模板恢复纯净(删了规则2/3+门禁(d)),
 # T0 硬件推理域的「标称→有效机制链」门禁抽到 p1h_index_t0_overlay.md,
 # T0 系 runner 在 import prompts 前设 PFB_PROMPT_P1H_OVERLAY=<overlay路径> 即恢复 T0 行为;

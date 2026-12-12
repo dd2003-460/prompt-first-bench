@@ -8,9 +8,12 @@ s5_state_machine 顶部 re-export 这三个 mixin 名 → 外部 import 面不�
 
 import json
 import re
+import sys
 import prompts
 from concurrent.futures import ThreadPoolExecutor
 from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS, _t26_needs_formula_rework
+from s5_core import T26_FORMULA_MARKER_RE  # 2026-12-12 修: _t26_formula_rework 引用它但此前漏 import
+                                          # (NameError 被内部 try/except 吞掉 → T26 公式门禁 rework 一直静默失败)
 from s5_core import _gate_h_audit_reason, GATE_H_ASSIGNED_RE  # gate(h) 叶子审计谓词
 from s5_pipeline import _extract_json, decompose, search_node, verify_node
 from synthesis import (
@@ -135,7 +138,11 @@ class DecomposeMixin:
 
     def _decompose_layer(self, parents: list[NodeRecord]) -> list[NodeRecord]:
         """对一组父节点做 INDEX 分解，返回新子节点（含 edge_type 标注）。"""
-        from prompts import P1H_INDEX  # 2026-12-11: 原从 s5_pipeline 导入 stale 副本(无候选族枚举段), 切到 prompts 单一来源
+        from prompts import P1H_INDEX, P1H_INDEX_GATESPLIT  # 2026-12-11: 原从 s5_pipeline 导入 stale 副本(无候选族枚举段), 切到 prompts 单一来源
+        # 2026-12-12 gate 层解耦 (D 批准): use_gate_split 时换瘦身分解模板
+        # (砍定量强制/硬停门禁 a/b/c/e/f/g/机制链, 只留纯结构规则)——拆掉的负载
+        # 由 _maybe_gate_split 的独立 gate 层兜住 (逐节点/逐父, 单 LLM 无全树上下文)。
+        _gs_tpl = P1H_INDEX_GATESPLIT if getattr(self.cfg, "use_gate_split", False) else P1H_INDEX
         parents_block = "\n".join(
             f"{p.id} [{p.level}] (edge={p.edge_type}): {p.claim}" for p in parents)
         confirmed_block = (
@@ -190,7 +197,7 @@ class DecomposeMixin:
                 "若判断回退原因不成立，在子节点 evidence 栏注明「回退信号已驳回」。\n")
 
 
-        prompt = self._safe_prompt(P1H_INDEX,
+        prompt = self._safe_prompt(_gs_tpl,
             question=self.question,
             confirmed_block=confirmed_block + (contradiction_block or "") + (return_block or ""),
             parents_block=parents_block + edge_block,
@@ -647,6 +654,174 @@ class VerifyReworkMixin:
             print(f"  [SM] r{rnd} CONTRADICTION: {a} vs {b} — {str(it.get('desc',''))[:60]}", flush=True)
         if found:
             print(f"  [SM] r{rnd}: {found} contradiction(s) → fed back to next decompose round", flush=True)
+
+
+class GateSplitMixin:
+    """gate 层解耦 (2026-12-12 D 批准: "分解agent尽量少看prompt", 负载移 gate 层)。
+
+    思路: 分解 prompt 瘦身 (use_gate_split 时换 p1h_index_gatesplit.md, 砍掉定量
+    强制/硬停门禁 a/b/c/e/f/g/T0 机制链), 拆掉的负载变成独立 gate, 每个 gate
+    只看单节点(+父/子), 不看全树上下文, 单规则甚至单 LLM 无上下文负责:
+      g-quant : 机械谓词(复用 T26 公式判据) + 单节点 LLM 改写(复用 _t26_formula_rework)
+      g-reason: 机械谓词(定量 claim 但 reasoning 空) + 单节点 LLM 补推理链
+      g-mech  : 父级 LLM 检查(父+子, 域轴从域包文件注入, 通用层零域词汇),
+                缺轴 → 直接建子节点(不重拆父)
+    幂等: rework_events 计数 (gate_split_quant/reason/mech), 每节点 ≤1 次, 失败也计数。
+    默认关 = 既有臂行为字节级不变。
+    """
+
+    GS_MIN_REASON_LEN = 8  # g-reason: reasoning 少于该长度视为缺失
+
+    def _gs_gate_attempts(self, ev_type: str) -> dict:
+        c: dict = {}
+        for ev in self.rework_events:
+            if ev.get("type") == ev_type:
+                nid = ev.get("node_id")
+                if nid:
+                    c[nid] = c.get(nid, 0) + 1
+        return c
+
+    def _gs_gate_record(self, ev_type: str, nid: str, ok: bool, detail: str = ""):
+        self.rework_events.append({"type": ev_type, "node_id": nid, "ok": ok,
+                                   "detail": detail[:120]})
+
+    def _gs_reason_rework(self, node, max_attempts: int = 1) -> "str | None":
+        """g-reason: 单节点补推理链——只喂该节点 claim, 无树上下文。"""
+        from harness_backend import call_llm as _cll
+        p = (
+            "你是严谨的研究员。下面的事实节点给出了定量结论, 但没有推理链。"
+            "请补一句推理链: 依据什么(规格/公式/检索事实)、怎么算出来的。"
+            "只依据该节点自身的信息, 不要新增事实, 不要改变结论。"
+            "输出 JSON: {\"reasoning\": \"<一句话推理链>\"}。\n\n"
+            f"【节点】{node.claim}\n\n【输出】"
+        )
+        for _ in range(1, max_attempts + 1):
+            try:
+                out, _ = _cll(p, max_tokens=300, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                r = str(d.get("reasoning") or "").strip()
+                if len(r) >= self.GS_MIN_REASON_LEN:
+                    return r
+            except Exception as e:
+                print(f"  [gs-gate] reason rework {node.id} error: {e}", flush=True)
+        return None
+
+    def _gs_mech_axes(self) -> str:
+        """域机制轴文件 (PFB_GATESPLIT_AXES_FILE); 未设/缺失 = g-mech 跳过(返回空串)。
+        通用层零域词汇: 轴清单由域包文件提供 (T0 = 退化轴1-4)。"""
+        import os as _os
+        fp = _os.environ.get("PFB_GATESPLIT_AXES_FILE")
+        if not fp:
+            return ""
+        from pathlib import Path as _P
+        p = _P(fp)
+        if not p.exists():
+            print(f"  [gs-gate] WARN: PFB_GATESPLIT_AXES_FILE 指向不存在文件 {fp}, g-mech 跳过",
+                  file=sys.stderr)
+            return ""
+        return p.read_text(encoding="utf-8")
+
+    def _maybe_gate_split(self):
+        """gate 层解耦主入口 (cfg.use_gate_split 开时)。每轮 decompose+extend 后调一次。
+        顺序: g-quant(公式形式) → g-reason(推理链) → g-mech(域机制轴, 父级)。
+        每个 gate 独立幂等; g-mech 建的子节点直接进 self.nodes (下一轮走正常核验)。"""
+        if not getattr(self.cfg, "use_gate_split", False):
+            return
+        from s5_core import T26_NUMBER_RE, _t26_needs_formula_rework, _t26_exempt
+        # ── g-quant: 定量 claim 无公式形式 → 单节点 LLM 改写 ──
+        q_att = self._gs_gate_attempts("gate_split_quant")
+        q_flag = [n for n in self.nodes
+                  if n.source != "synthesis"
+                  and int(str(n.level).lstrip("L")) >= 2
+                  and q_att.get(n.id, 0) < 1
+                  and _t26_needs_formula_rework(n.claim, is_root=False,
+                                                formula=getattr(n, "formula", ""))]
+        for n in q_flag:
+            new_claim = self._t26_formula_rework(n)
+            if new_claim:
+                old = n.claim
+                n.claim = new_claim
+                n.rework_count += 1
+                n.evidence = f"[gs-g-quant r{n.rework_count}] {old[:40]} → {new_claim[:40]}"
+                self._gs_gate_record("gate_split_quant", n.id, True, "formula-form")
+                print(f"  [gs-gate] g-quant {n.id}: 公式形式改写 OK", flush=True)
+            else:
+                self._gs_gate_record("gate_split_quant", n.id, False)
+        # ── g-reason: 定量 claim 但 reasoning 空 → 单节点 LLM 补推理链 ──
+        r_att = self._gs_gate_attempts("gate_split_reason")
+        r_flag = [n for n in self.nodes
+                  if n.source != "synthesis"
+                  and int(str(n.level).lstrip("L")) >= 2
+                  and r_att.get(n.id, 0) < 1
+                  and not _t26_exempt(n.claim, is_root=False)  # 维度声明豁免 (与 g-quant 同判据)
+                  and T26_NUMBER_RE.search(n.claim)
+                  and len((getattr(n, "reasoning", "") or "").strip()) < self.GS_MIN_REASON_LEN]
+        for n in r_flag:
+            r = self._gs_reason_rework(n)
+            if r:
+                n.reasoning = r
+                self._gs_gate_record("gate_split_reason", n.id, True)
+                print(f"  [gs-gate] g-reason {n.id}: 推理链补齐 ({r[:40]})", flush=True)
+            else:
+                self._gs_gate_record("gate_split_reason", n.id, False)
+        # ── g-mech: 域机制轴检查 (父级, 单 LLM 无全树上下文) ──
+        axes = self._gs_mech_axes()
+        if not axes:
+            return
+        from harness_backend import call_llm as _cll
+        m_att = self._gs_gate_attempts("gate_split_mech")
+        nominal_re = re.compile(r"峰值|理论|额定|rated|peak|theoretical|标称|规格表")
+        for p in self.nodes:
+            if p.source == "synthesis" or p.status == "degraded":
+                continue
+            if int(str(p.level).lstrip("L")) < 2 or m_att.get(p.id, 0) >= 1:
+                continue
+            if not nominal_re.search(p.claim):
+                continue
+            children = [c for c in self.nodes if p.id in (c.parent_ids or [])]
+            if not children:
+                continue
+            child_block = "\n".join(f"- {c.claim}" for c in children)
+            pr = (
+                "你是严谨的研究员。下面父节点给出标称/规格值类结论, 子节点是它的分解。"
+                "对照【机制轴清单】, 判断哪些轴没有被任何子节点实质覆盖"
+                "(子节点 claim 里出现该轴的量化系数/达成率/驻留判定/竞争影响才算覆盖;"
+                " 仅定性提及不算)。只输出 JSON: {\"missing\": [\"轴名\", ...], \"reason\": \"一句话\"}。\n\n"
+                f"【父节点】{p.claim}\n\n【子节点】\n{child_block}\n\n"
+                f"【机制轴清单】\n{axes}\n\n【输出】"
+            )
+            try:
+                out, _ = _cll(pr, max_tokens=400, temperature=0.0, retries=2)
+                d = _extract_json(out or "") or {}
+            except Exception as e:
+                print(f"  [gs-gate] g-mech {p.id} error: {e}", flush=True)
+                self._gs_gate_record("gate_split_mech", p.id, False, "llm-error")
+                continue
+            missing = [str(x).strip() for x in (d.get("missing") or []) if str(x).strip()]
+            if not missing:
+                self._gs_gate_record("gate_split_mech", p.id, True, "complete")
+                continue
+            # 缺轴 → 直接建子节点(定向补, 不重拆父)
+            plv = int(str(p.level).lstrip("L"))
+            made = 0
+            for ax in missing[:4]:
+                if len(self.nodes) >= self.cfg.max_nodes:
+                    break
+                self._nid += 1
+                cn = NodeRecord(
+                    id=f"N{self._nid}",
+                    claim=f"{ax}：{p.claim[:40]} 沿该轴的量化修正（实际/标称系数或无退化论证）",
+                    level=f"L{plv + 1}",
+                    source="search",
+                    parent_ids=[p.id],
+                    edge_type=p.edge_type,
+                    search_query=ax,
+                )
+                self.nodes.append(cn)
+                made += 1
+            self._gs_gate_record("gate_split_mech", p.id, made > 0,
+                                 f"missing={','.join(missing)[:60]}")
+            print(f"  [gs-gate] g-mech {p.id}: 缺轴 {missing} → 建 {made} 子节点", flush=True)
 
 
 class GatesSynthMixin:

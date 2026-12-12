@@ -21,6 +21,15 @@ os.chdir(AB)
 # 显式设 PFB_PROMPT_P1H_OVERLAY 可关闭/自定义。
 # 例外: 显式设了 PFB_PROMPT_P1H_INDEX(整模板替换, 如 r12 lite 实验)时不挂默认
 # overlay——整模板替换=实验者自管模板内容, 强拼 overlay 会污染实验臂。
+# 2026-12-12 gate 层解耦 (--gate-split): 瘦身分解模板 (p1h_index_gatesplit.md) +
+# 独立 gate 层 (GateSplitMixin._maybe_gate_split)。分解 agent 少看 prompt: 拆掉的
+# 负载 (定量形式/推理链/域机制链) 由逐节点/逐父独立 gate 兜住 (单 LLM 无全树上下文)。
+# gate-split 模式: PFB_GATESPLIT_AXES_FILE 指向 T0 域轴文件 (g-mech 域包, 通用层零
+# 域词汇); 默认 overlay 照挂 (P1H_INDEX 保持全量供断言, 分解 prompt 实际用瘦模板,
+# overlay 不污染瘦模板——两者是不同常量)。
+GATE_SPLIT = "--gate-split" in sys.argv
+if GATE_SPLIT:
+    os.environ["PFB_GATESPLIT_AXES_FILE"] = f"{S1}/prompts/gatesplit_axes_t0.md"
 if (not os.environ.get("PFB_PROMPT_P1H_OVERLAY")
         and not os.environ.get("PFB_PROMPT_P1H_INDEX")
         and "--no-overlay" not in sys.argv):
@@ -73,10 +82,11 @@ while _i < len(REPS):
         MAX_NODES = int(_v.split("=", 1)[1]); _i += 1; continue
     _clean.append(_v); _i += 1
 REPS = _clean
-REPS = [r for r in REPS if r not in ("--hooks", "--structure", "--leaf-audit")]
+REPS = [r for r in REPS if r not in ("--hooks", "--structure", "--leaf-audit", "--gate-split")]
 GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
            "use_structure_gate": STRUCTURE,
-           "use_leaf_audit": LEAF_AUDIT}
+           "use_leaf_audit": LEAF_AUDIT,
+           "use_gate_split": GATE_SPLIT}
 for REP in REPS:
     out_fp = f"{AB}/oood-probe/sm-t0-mech8-gs-r{REP}.json"
     if os.path.exists(out_fp):
@@ -93,7 +103,8 @@ for REP in REPS:
     assert (getattr(sm.cfg, "use_formula_gate", False) is HOOKS
             and getattr(sm.cfg, "use_closure_gate", False) is HOOKS
             and getattr(sm.cfg, "use_structure_gate", False) is STRUCTURE
-            and getattr(sm.cfg, "use_leaf_audit", False) is LEAF_AUDIT), "hooks/structure/leaf-audit cfg mismatch"
+            and getattr(sm.cfg, "use_leaf_audit", False) is LEAF_AUDIT
+            and getattr(sm.cfg, "use_gate_split", False) is GATE_SPLIT), "hooks/structure/leaf-audit/gate-split cfg mismatch"
     t0 = time.time()
     # 增量 checkpoint (2026-12-12 r12 教训: 原先只在 run 结束 dump 一次,
     # 中途 SIGTERM = 整轮白跑)。每 30s 原子快照 sm.nodes, 被杀最多丢 30s。
@@ -121,6 +132,7 @@ for REP in REPS:
            "cfg": {"max_nodes": MAX_NODES, "max_depth": 6, "use_general_stages": True,
                    "use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
                    "use_structure_gate": STRUCTURE, "use_leaf_audit": LEAF_AUDIT,
+                   "use_gate_split": GATE_SPLIT,
                    "mech_patches": ["mech8-maxnodes160"]},
            "question": q,
            "wall_sec": round(time.time() - t0, 1),

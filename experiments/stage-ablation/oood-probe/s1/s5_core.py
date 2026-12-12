@@ -214,6 +214,16 @@ class ObjectiveConfig:
     # 机制：每轮机械预筛全部叶子（零 LLM 成本），命中的强制回灌 frontier 再拆一轮，
     # 每节点最多审计一次（audited 打标）防震荡。默认关 = 行为字节级一致。
     use_leaf_audit: bool = False
+    # ── gate 层解耦 (2026-12-12 D 批准: "分解agent尽量少看prompt", 负载移 gate 层) ──
+    # 分解 prompt 瘦身 (换 p1h_index_gatesplit.md, 砍定量强制/硬停门禁 a/b/c/e/f/g/
+    # T0 机制链, 只留纯结构规则); 拆掉的负载变成独立 gate (GateSplitMixin.
+    # _maybe_gate_split), 每个 gate 只看单节点(+父/子), 不看全树上下文:
+    #   g-quant  机械谓词(复用 T26 公式判据) + 单节点 LLM 改写
+    #   g-reason 机械谓词(定量 claim 但 reasoning 空) + 单节点 LLM 补推理链
+    #   g-mech   父级 LLM 检查(域轴从 PFB_GATESPLIT_AXES_FILE 域包注入, 通用层零域词汇),
+    #            缺轴 → 直接建子节点(不重拆父)
+    # 幂等: rework_events 计数, 每节点 ≤1 次, 失败也计数。默认关 = 既有臂行为字节级不变。
+    use_gate_split: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:

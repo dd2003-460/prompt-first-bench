@@ -58,10 +58,10 @@ from s5_core import (  # noqa: F401
 
 # M 层拆分② (2026-12-11): 类方法按职责拆到 s5_mixins.py, 此处 re-export 保持接口冻结 (M2)。
 from s5_mixins import (  # noqa: F401
-    DecomposeMixin, VerifyReworkMixin, GatesSynthMixin,
+    DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, GateSplitMixin,
 )
 
-class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
+class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, GateSplitMixin):
     """目标函数驱动的 decomp 状态机。
     
     用法:
@@ -821,6 +821,11 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin):
             # 紧跟公式门禁之后：T26 把裸数字改写成 量=表达式 形式后，本 hook 才有
             # 显式等式可查等价（形式→等价，两 hook 正交叠加）。
             self._maybe_closure_gate()
+            # 2026-12-12: gate 层解耦 (cfg.use_gate_split 开时，默认关 = 行为不变)。
+            # 分解 prompt 瘦身后, 拆掉的负载 (定量形式/推理链/域机制轴) 由独立 gate 层
+            # 兜住: 逐节点/逐父, 单 LLM 无全树上下文, 幂等 (rework_events 计数)。
+            # 紧跟公式/闭合门禁之后 (g-quant 复用 T26 谓词, 与 use_formula_gate 正交可叠加)。
+            self._maybe_gate_split()
 
             # ── D33: 全局矛盾扫描（每轮一次，批处理省 LLM 调用）──
             # 旧流程"内部/外部校验有没有逻辑矛盾"的恢复：单节点 P3_VERIFY 只查自己 vs 来源，
