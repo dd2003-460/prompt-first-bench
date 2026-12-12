@@ -159,8 +159,13 @@ gate-split 与 hooks/structure 正交可叠加（g-quant 复用 T26 谓词但独
 2. **op_relation 标注质量未测量**：27b 探针（简单 2 子节点）完美标注，但 T0 实际树
    （多子节点/嵌套/混合运算）的标注正确率未知。r8 出数后核日志里 op_relation 覆盖率。
 3. **T37-C 的独立 LLM = 同族 27b**：自指环问题（同族判正交完备），置信度封顶"中"。
-4. **P3_VERIFY 的 angle rework 对算术错无效**（r7 实证 14% vs 6% 已证明具体反馈有用，
-   但 angle 模式本身没改）——T26/T36/T37 的 directed rework 是补充不是替代。
+4. ~~**P3_VERIFY 的 angle rework 对算术错无效**~~ **r15 修 (2026-12-12, 6feb0d93b)**：
+   angle rework 此前只重搜不改 claim——质询诊断（如"KV Cache 15GB 失实"）石沉大海，
+   重搜失败→degraded，假数值原封不动（N25 实证）。修：prompt 加诊断修正指令
+   （corrected_claim 最小改动，只动被诊断点名的部分），`_rework_angle` 消费之。
+   连带修：g-reason 不再给 degraded 节点补推理链（不给已知错误背书）；
+   runner export 补 reasoning/evidence/corrected_claim/rework_count/description 五字段
+   （此前 gate 产物只活在 checkpoint 树，最终 JSON 全树为空）。
 5. **prompt 通用性缺口（2026-12-12 D 指出，当日 D 定层次）**：`p1h_index.md` 约 40% 是
    T0/GPU 域词汇硬编码在通用 prompt 里——(d) 四轴（访问模式/dispatch/缓存驻留/竞争）、
    (e) 数据流、(f) 持有成本、(g) 业务输入、"最终用途锚定"的时间尺度框架（即时/短期/长期持有）。
