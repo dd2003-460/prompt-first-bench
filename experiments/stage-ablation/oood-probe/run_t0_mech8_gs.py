@@ -15,6 +15,16 @@ sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-mac
 sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
 sys.path.insert(0, S1)
 os.chdir(AB)
+# 2026-12-12 D 批准: 通用模板删了门禁(d)「标称→有效机制链」(GPU 专属, 占 19%),
+# 抽成 T0 overlay 恢复 T0 行为。必须在 import prompts 之前设 env——prompts 在
+# import 时读 env 定 P1H_INDEX。T0 系 runner 默认挂 overlay; --no-overlay 或
+# 显式设 PFB_PROMPT_P1H_OVERLAY 可关闭/自定义。
+# 例外: 显式设了 PFB_PROMPT_P1H_INDEX(整模板替换, 如 r12 lite 实验)时不挂默认
+# overlay——整模板替换=实验者自管模板内容, 强拼 overlay 会污染实验臂。
+if (not os.environ.get("PFB_PROMPT_P1H_OVERLAY")
+        and not os.environ.get("PFB_PROMPT_P1H_INDEX")
+        and "--no-overlay" not in sys.argv):
+    os.environ["PFB_PROMPT_P1H_OVERLAY"] = f"{S1}/prompts/p1h_index_t0_overlay.md"
 import s5_state_machine, prompts, s5_pipeline
 assert s5_state_machine.__file__.startswith(S1), f"WRONG SM: {s5_state_machine.__file__}"
 assert prompts.__file__.startswith(S1), f"WRONG prompts: {prompts.__file__}"
@@ -26,7 +36,8 @@ assert "轴2 执行路径 dispatch" in s5_pipeline.P1H_INDEX, "axis2 MISSING"
 assert "轴3 缓存驻留层级" in s5_pipeline.P1H_INDEX, "axis3 MISSING"
 assert "轴4 竞争条件" in s5_pipeline.P1H_INDEX, "axis4 MISSING"
 assert "可辩护的量化忽略判据" in s5_pipeline.P1H_INDEX, "mech6 (e) de-golded MISSING"
-assert "只有七条都不满足" in s5_pipeline.P1H_INDEX, "gate count 7 MISSING"
+assert ("只有六条都不满足" in s5_pipeline.P1H_INDEX
+        or "只有七条都不满足" in s5_pipeline.P1H_INDEX), "gate count MISSING (6/7)"
 # mech6 泄漏负面断言 (与 mech8 臂一致)
 for _bad in ["util=(AI/ridge)", "cuBLAS", "向量核", "参数流/中间结果流/状态缓存流",
              "矩阵乘类与逐元素类", "技术淘汰/代际更替", "符号可否翻转", "≥5%", "九条"]:
