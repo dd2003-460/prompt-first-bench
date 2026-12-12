@@ -382,13 +382,19 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 continue
             if T26_FORMULA_MARKER_RE.search(n.claim) or (
                     getattr(n, "formula", "") and T26_FORMULA_MARKER_RE.search(n.formula)):
-                # 例外条款 (2026-12-13): 叶子自标排除 (未计入/忽略/...) 但无
+                # 例外条款 (2026-12-13): 叶子自标排除 (未计入/未含/...) 但无
                 # 数值界 → 没收账 = 分解未完成。收账后 (建子节点变非叶子, 或
                 # claim 带 "<5%" 类界) 自动脱离。纯正则, 0 LLM。
-                # r15 标定 (2026-12-13): 声明查 claim+formula+reasoning 全文,
-                # 数值界只查声明 ±40 字邻域 (claim 远处的无关百分比不算收账);
-                # "排除" 不入声明表 (N251 "T4 被显式排除"=剪枝结论, 误伤)。
-                # 标定结果: 320 节点额外命中 1 (N266 真排除, 0 误伤)。
+                # 声明查 claim+formula (不查 reasoning: 定性分析/引用他节点
+                # "未考虑X" 不是本节点漏项, r16 N288 边界案例), 数值界只查
+                # 声明 ±40 字邻域 (远处的无关百分比不算收账)。
+                # 标定勘误 (2026-12-13 二次标定, r16 400 节点全树):
+                # 初版声明表含"忽略"→ r16 命中 12 中 11 误伤 ("不可忽略"=
+                # 很重要被当排除; "可忽略不计"是定性重述) → "忽略"出局;
+                # 界表补 "<N" ("<0.5ms" 已是收账)。修正后 r15/r16 命中 0-1
+                # (r16 N288: 引用他节点"未考虑效率因子"的边界案例)。
+                # 另: 首轮报的"N266 命中"经复核不存在 (N266 无任何排除
+                # 声明), 该标定作废。
                 _stmt = ((n.claim or "") + " " + (getattr(n, "formula", "") or "")
                          + " " + (getattr(n, "reasoning", "") or ""))
                 for _m in EXCLUSION_DECL_RE.finditer(_stmt):
