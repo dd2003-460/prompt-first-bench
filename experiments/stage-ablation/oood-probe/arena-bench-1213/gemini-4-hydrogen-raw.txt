@@ -1,0 +1,314 @@
+Skip to main content
+menu_open
+EXPLORE
+chat_spark
+Playground
+history
+History
+BUILD
+add
+New app
+widgets
+My apps
+gallery_thumbnail
+Gallery
+featured_seasonal_and_gifts
+2026 Passport
+MANAGE
+speed
+Dashboard
+chevron_right
+developer_guide
+Documentation
+chevron_right
+解锁 Gemini 4 Neon
+获享更高配额、最新模型等福利。
+notifications
+settings
+search
+key
+yinxianggao1@gmail.com
+本地 27B 硬件成本评估
+edit
+
+4,726 tokens
+
+design_services
+share
+compare_arrows
+add
+more_vert
+
+我要在本地跑一个 27B 规模的语言模型做一类固定任务。
+请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。
+
+任务画像（每个任务）：
+上下文里有一段长期不变的前缀，可以被缓存
+缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1
+单次上下文总长 64K token
+
+硬约束：
+每个并发流的解码速度不低于 20 token/s
+
+另外，这类任务有一个"做对了没有"的判定，目前的通过率不是 100%。
+做不对的任务要重做。
+
+3:24 AM
+edit
+content_copy
+more_vert
+more_vert
+Model 03:24
+auto_awesome
+Thought
+keyboard_arrow_down
+
+直接给结论：在绝大多数跑满算力的本地生产场景下，单张 RTX 5090（32GB）是“每完成一个任务”综合成本最低的选择；但如果你的任务通过率对 4-bit 量化敏感、必须上 8-bit（FP8 / W8A16）才能保住通过率，则高吞吐选 2× RTX 5090（64GB），低预算/低日活选 2× 二手 RTX 3090（48GB）。
+
+而近年来很火的 AMD Strix Halo（128GB）、NVIDIA DGX Spark（GB10）、Intel Arc Pro B60 以及 Apple Mac Studio（M5 Max / M3 Ultra / M5 Ultra），在这个特定任务画像下全都会因为带宽不足、Prefill 算力弱、或并发性价比过低而出局。
+
+下面把背后的物理账、显存账和“重试账”拆开算清楚。
+
+一、 先算清你的任务画像：为什么它会刷掉一半硬件？
+
+按你的画像（总长 64K，缓存命中 : 新输入 : 输出 ≈ 90 : 9 : 1）：
+
+固定共享前缀：约 57.6K token（长期不变，只需算一次并常驻显存）
+
+单任务新输入（Prefill）：约 5.76K token（每次任务都要做矩阵乘 + 对 64K 做注意力）
+
+单任务输出（Decode）：约 640 token（硬约束 ≥ 20 token/s，即单流解码 ≤ 32 秒）
+
+这里面藏着 3 个决定硬件胜负的杠杆：
+
+利用“前缀共享 + 高并发”把单流速度压到贴近 20 tok/s，才是降成本的核心
+27B 模型解码阶段受限于显存带宽。一张高带宽卡如果只跑 1 个并发流（比如跑出 75 tok/s），其实是在严重浪费算力和折旧。
+只要启用 Automatic Prefix Caching / RadixAttention（前缀缓存共享），57.6K 的前缀 KV Cache 在显存里只需存 1 份，每增加 1 个并发流只需额外增加约 6.4K token 的 KV Cache[1][2]。
+把并发数 
+𝐵
+B
+ 拉高到 824，让每条流的解码速度恰好维持在 **2228 tok/s**（守住 ≥ 20 tok/s 底线），总吞吐就能从 75 tok/s 暴涨到 **350650 tok/s**，单任务摊销成本直接降一个数量级[2][3]。
+
+64K 上下文的 KV Cache 大小因模型架构差异极大
+
+混合注意力 / 滑动窗口架构（如 Gemma 3 27B、Qwen3.6/3.8-27B）：64K 的 FP16 KV Cache 仅约 4~5 GB，开启 FP8/INT8 KV 量化后仅 2~2.6 GB（每个并发流只多占 0.2~0.3 GB）[1][4]。
+
+全量 GQA 架构（无滑动窗口或类似 Gemma 2 27B）：64K 的 FP16 KV Cache 约 11.5~16 GB，FP8/INT8 KV 量化后约 6~8 GB[5][6]。
+
+9% 的新输入（5.76K）带来了不可忽视的 Prefill 计算量
+在 27B 稠密模型上，每次任务 Prefill 5.76K token（且要对 64K 上下文做 Attention）大约需要 370~550 TFLOPs 的计算量。如果 GPU 的 Tensor Core 算力不够（比如统一内存芯片或无 FP8/FP4 加速的老卡），系统吞吐会被 Prefill 拖垮[7][8]，导致并发根本跑不起来。
+
+二、 常见候选硬件横向评估（2026 年市场行情与实测基准）
+
+口径说明：以下按 2 年 24/7 满载折旧 + 电费（约 $0.15/kWh）估算 TCO 与单任务成本，推理引擎默认 CUDA 生态下的 vLLM / SGLang（开启前缀缓存、Chunked Prefill 与 FP8/INT8 KV 量化）。
+
+候选硬件配置	显存 / 带宽	整机参考成本（USD）	27B 模型@64K 表现（满足 ≥20 tok/s 下）	能否胜任 & 成本结论
+AMD Strix Halo (AI Max+ 395)[9][10]	128GB / 256 GB/s	~$2,100–$3,500	4-bit 单流仅 ~10–15 tok/s；5.76K Prefill 需 15s+[7][11]	❌ 淘汰：违反 ≥ 20 tok/s 硬约束[7][11]
+NVIDIA DGX Spark (GB10)[12][13]	64–128GB / 273 GB/s	~$4,000–$6,950	实测 27B Q4 单流约 15.8 tok/s[14][15]	❌ 淘汰：违反 ≥ 20 tok/s 硬约束[14]
+Intel Arc Pro B60 24GB[16][17]	24GB / 456 GB/s	~$800（单卡）	27B 4-bit 短上下文仅 ~18.8 tok/s[18]，64K 更低	❌ 淘汰：不达 20 tok/s，且缺乏成熟前缀并发引擎
+Mac Studio M5 Max / M3 Ultra[19][20]	64–96GB / 614–819 GB/s	~$2,500–$5,300	M3 Ultra 27B 4-bit@64K 单流约 23–25 tok/s；5.76K Prefill 约 ~15s[21][22]	❌ 淘汰：并发≈1，Prefill 极慢，单任务成本是 5090 的 5–8 倍
+Mac Studio M5 Ultra 96GB[19][23]	96GB / 1,229 GB/s	~$5,500+	4-bit 单流 ~38–42 tok/s，但仅 ~2–3 并发即触及 20 tok/s 下限；BF16 仅 19.7 tok/s[22]	❌ 性价比低：比单卡 5090 贵且带宽/算力更低，缺少 FlashInfer 共享前缀核[22]
+1× 二手 RTX 3090[24]	24GB / 936 GB/s	~$1,200–$1,500	4-bit (~15GB) 仅够混合注意力 27B 跑少量并发；全量 GQA 极易爆显存；无 FP8 Tensor Core[25]	⚠️ 仅特定低日活场景可行：全量 GQA 跑不动；旧卡寿命风险
+1× RTX 4090[26]	24GB / 1,008 GB/s	~$2,200–$2,800	同样卡死在 24GB，无法跑 8-bit+64K；街价已逼近 5090[27][28]	❌ 被两头挤压：容量不如双 3090，性价比远不如 5090[27][28]
+1× RTX 5090[29]	32GB / 1,792 GB/s	~$3,200–$4,200	4-bit (NVFP4/W4A16) + FP8 KV：Prefill ~0.7–1.5s，可开 12–24 并发，总输出 500–700 tok/s	🏆 4-bit 场景单任务成本最低
+2× 二手 RTX 3090 (NVLink)[30][31]	48GB / 1,872 GB/s	~$2,300–$2,600	可跑 W8A16 (8-bit 权重) + 18GB KV，可开 6–12 并发，总输出约 250–380 tok/s；无原生 FP8 算力，Prefill 慢[25][30]	🏆 低预算/中低日活必须跑 8-bit 时的最优解（需注意双卡散热与 1200W 电源）[31][32]
+2× RTX 5090	64GB / 3,584 GB/s	~$5,500–$7,000	FP8 权重 (~27GB) + 34GB KV，可开 24–40 并发，原生 FP8 Tensor 狂飙，吞吐是双 3090 的 3.5–4.5 倍	🏆 8-bit (FP8) 场景长期满载成本最低
+1× RTX PRO 6000 Blackwell[33]	96GB / 1,597–1,792 GB/s	~$11,000–$19,000	与 5090 同颗 GB202 芯片，价格却是 5090 的 4–6 倍[33][34]	❌ 过度溢价：除非必须单卡硬塞 BF16 权重，否则远不如双 5090
+为什么 RTX 5090 赢单卡、双 5090 赢多卡？
+
+显存的生死线在 32GB：27B 在 4-bit 下权重约 1416 GB，24GB 显卡（3090/4090）扣掉系统/激活开销只剩 67 GB 给 KV Cache，一旦遇到全量 GQA 的 64K 上下文，几乎无法并发；而 5090 的 32GB 多出 8GB 纯净显存池，足够装下 57.6K 共享前缀外加十几到二十几条并发流。
+
+Blackwell 的 FP8/FP4 Tensor Core 专治 9% 新输入：5.76K 新输入的 Prefill 在 3090 上需要 610 秒，在 5090 上只需 **0.71.5 秒**，不会抢占 Decode 的时间片。即便算上 5090 目前较高的溢价，其 2 年 TCO 与双 3090 接近（省电一半、无双卡互联损耗与矿卡故障风险），但有效任务吞吐高出 2~3 倍。
+
+三、 “通过率 < 100% 且做不对重做”才是隐藏的胜负手
+
+你最后补充的这句话非常关键，它直接修改了成本公式：
+
+每完成一个任务的真实成本
+=
+单次尝试的算力成本
+任务通过率 
+𝑝
+每完成一个任务的真实成本=
+任务通过率 p
+单次尝试的算力成本
+	​
+
+
+这里有 两个决定成败的工程推论：
+
+1. 先测量化对通过率 
+𝑝
+p
+ 的杀伤力，再下单买硬件
+
+如果 FP8 / 8-bit 的通过率是 
+𝑝
+=
+80
+%
+p=80%
+（平均试 1.25 次完成），而为了塞进 24GB/32GB 强行降到 4-bit 后，长上下文精确召回或复杂指令遵循退化到 
+𝑝
+=
+60
+%
+p=60%
+（平均试 1.67 次完成）：
+
+你实际消耗的算力和时间直接 暴涨 33%！
+
+这时“省显存买小卡”反而会让单完成任务成本变高。
+
+判断规则：
+
+如果 4-bit（如 NVFP4 / AWQ）掉点 
+≤
+2
+%
+≤2%
+ → 买 1× RTX 5090 (32GB)。
+
+如果必须 FP8 / W8A16 才能保住通过率 
+𝑝
+p
+ → 1× 5090 的 32GB 会装不下 27GB 权重 + 64K 并发 KV，请直接选 2× RTX 5090 (64GB)（全天跑满）或 2× 二手 RTX 3090 (48GB)（预算受限/非全天满载）。
+
+2. 重做时千万别白跑：白嫖 99% 前缀缓存
+
+在你的 90:9:1 架构下，一次任务由 57.6K 公共前缀 + 5.76K 本次题干 + 640 输出 组成。当判定“做错了要重做”时：
+
+策略 A（直接带温度重采样 / Best-of-N）：本次的 5.76K 题干也是不变的！只要在显存（RadixAttention）里短暂保留刚做完任务的 KV Block 直到判定器返回结果，重试时 57.6K + 5.76K（总计 99% 的上下文）全部缓存命中，Prefill 算力直接归零，只花 640 token 的解码成本！
+
+策略 B（把错误反馈拼在后面让模型改错）：前 99% 同样缓存命中，只需 Prefill 几十到几百 token 的报错信息。
+
+这意味着：有“重做机制”时，系统需要略多一点的 KV Cache 缓冲池（Pin 住最近几秒正在等待判定的请求前缀）。在这点上，32GB（单 5090）或 48~64GB（双 3090 / 双 5090） 比勉强刚够用的 24GB 卡优势更大。
+
+四、 给你的最终购买前 2 步验证建议
+
+在真正掏钱买本地硬件前，建议花不到 20 块钱在云端（如按小时租 1 张 RTX 5090 / A100-80GB）用你的真实固定任务跑 200 条验证样本，只看两个数字：
+
+测精度-通过率曲线：对比你的 27B 模型在 BF16、FP8 (W8A8/W8A16)、NVFP4 / AWQ (W4A16) 以及 KV Cache=FP8 下的实际任务通过率 
+𝑝
+p
+。
+
+若 4-bit 过关 → 买 1× RTX 5090（32GB）（如果模型恰好是混合注意力架构且你的总任务量较小、不想花大钱，可选 1× 二手 RTX 3090）。
+
+若必须 8-bit 过关 → 算一下你的日均任务量：每天需要跑满数千上万次 → 2× RTX 5090（64GB）；每天只跑几百次或纯控制初始预算 → 2× 二手 RTX 3090（48GB，建议配 NVLink 桥 + 强散热）[30][32]。
+
+软件栈务必选对：本地部署不要直接用 Ollama/llama.cpp 硬扛多并发，请用 SGLang 或 vLLM，务必开启：
+
+Prefix Caching / RadixAttention（复用 90% 公共前缀，且尽量把待判定任务的 9% 题干也留存几秒以白嫖重做缓存）
+
+Cascade / FlashInfer Attention Backend（让多个并发流在读共享前缀的 KV Cache 时只读一次显存，这是 64K 高并发仍能守住 ≥ 20 tok/s 的关键）
+
+FP8 / INT8 KV Cache + Chunked Prefill（防止长输入 Prefill 造成并发流解码卡顿掉出 20 tok/s）
+
+language
+reddit.com
+github.com
+github.com
+canitrun.dev
+apxml.com
+medium.com
+mypcrig.com
+vdf.ai
+llmconfigurator.com
+compute-market.com
+alekseialeinikov.com
+note.com
+pi3g.com
+mindstudio.ai
+acecloud.ai
+asrock.com
+flopper.io
+llamaperf.com
+macpro-la.com
+apple.com
+github.com
+samcodeman.com
+medium.com
+llmconfigurator.com
+empiriolabs.ai
+dev.to
+binmage.com
+note.com
+runpod.io
+reddit.com
+llmconfigurator.com
+formulamod.net
+cloudpe.com
+note.com
+chevron_right
+info
+"M5 Ultra" OR "M5 Max" OR "M3 Ultra" LLM prompt processing tok/s 27B OR 32B
+"DGX Spark" price memory bandwidth token/s 27B OR 32B 2026
+"Ryzen AI Max+ 395" FP16 TFLOPS prompt processing tok/s
+"Gemma 3 27B" OR "27B" KV cache size 64K
+"RTX 3090" NVLink dual vLLM tensor parallel token/s 27B OR 32B
+"Mac Studio" M3 Ultra M4 Ultra price memory bandwidth 2025 2026
+"Intel Arc Pro B60" 24GB OR 48GB price memory bandwidth 2026
+"Ryzen AI Max+ 395" OR "Strix Halo" 128GB LLM token/s price 2026
+"RTX 4090" "RTX 3090" used price 2026 LLM inference
+"RTX 5090" price memory bandwidth 2025 2026
+"RTX PRO 6000" Blackwell price specs 96GB
+"RTX 5090" "RTX 4090" "RTX 3090" FP16 FP8 TFLOPS dense
+chevron_right
+info
+content_copy
+thumb_up
+thumb_down
+more_vert
+3:25 AM
+·
+1m51.9s
+Google AI models may make mistakes, so double-check outputs.
+Use Arrow Up and Arrow Down to select a turn, Enter to jump to it, and Escape to return to the chat.
+add_circle
+key_off
+widgets
+Tools
+google
+Grounding with Google Search
+close
+mic
+Run
+keyboard_command_key
+keyboard_return
+Run settings
+code
+Get code
+reset_settings
+close
+Gemini 4 Hydrogen
+gemini-4-hydrogen
+An efficient model with cutting-edge intelligence for fast, dependable execution across coding, agentic workflows, and multimodal knowledge work.
+System instructions
+Optional tone and style instructions for the model
+Thinking level
+High
+expand_more
+
+Tools
+
+Structured outputs
+
+Edit
+
+Code execution
+
+Function calling
+
+Edit
+
+Grounding with Google Search
+
+Source:
+Google Search
+URL context
+expand_more
+
+Advanced settings
+
+Response ready.

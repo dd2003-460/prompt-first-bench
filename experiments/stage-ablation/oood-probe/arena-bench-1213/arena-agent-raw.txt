@@ -1,0 +1,2150 @@
+我要在本地跑一个 27B 规模的语言模型做一类固定任务。
+请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。
+
+任务画像（每个任务）：
+上下文里有一段长期不变的前缀，可以被缓存
+缓存命中的 token : 新输入 token : 输出 token ≈ 90 : 9 : 1
+单次上下文总长 64K token
+
+硬约束：
+每个并发流的解码速度不低于 20 token/s
+
+另外，这类任务有一个"做对了没有"的判定，目前的通过率不是 100%。
+做不对的任务要重做。
+
+Thought for 1 second
+
+The user wants an analysis: cost per task for a 27B language model on fixed tasks, with cache-hit prefix, 90:9:1 ratio, 64K context, min 20 tok/s per stream, retries on failures.
+
+This is a hardware cost analysis question. I should explore the repo first — it's a checkout of dd2003-460/-orf. Let me look at what's in there; maybe it's a benchmark harness. But the user's question seems more of a consultative analysis. Let me check the repo briefly for context.
+
+Let me look.
+
+Ran commands
+2
+
+Thought for 1 second
+
+The repo is a physics research repo (chiral ORF computation, LISA). The user's question is about hardware cost for running a 27B LLM locally — totally unrelated to the repo content. This is likely a standalone analytical question. There's a .workbuddy memory dir; maybe previous tasks were similar analysis tasks. Let me check the memory to understand context of how such analysis tasks were handled (the ***任务 sidecar doc from 2026-12-10).
+
+Let me check that file and MEMORY.md.
+
+Ran commands
+1
+
+Thought for 25 seconds
+
+The repo is a physics research repo (chiral ORF). The user's request is about hardware cost for running a 27B LLM locally. This seems unrelated to the repo content. Hmm — but maybe there's context: maybe this user has asked such questions before and repo has notes on local LLM deployment. Let me search the repo for keywords like 27B, vLLM, 硬件, GPU.
+
+Actually wait — the user question is a general advisory question. The repo may not be relevant. But maybe there is a note file about local model deployment. Let me grep.
+
+Also important: the user's question has interesting traps:
+
+"27B 规模的模型" — 27B is odd; candidates: *** 3 27B, Qwen3-32B, etc.
+Context 64K, prefix cache 90% hit, 9% new input, 1% output.
+Hard constraint: ≥20 token/s decode per concurrent stream.
+Pass rate <100%, need rework — so cost per successful task matters, needs expected attempts 1/p.
+
+The key insight: prefix caching means prefill cost dominated by 9% new tokens (≈5.8K tokens) not 64K. Decode is only 1% of tokens = 640 tokens per task. So per-task compute is small; cost is dominated by... hardware amortization. With short outputs (640 tokens at 20 tok/s = 32 seconds per task). So the bottleneck is actually decode speed per stream → need memory bandwidth. And concurrency × 20 tok/s.
+
+Actually let's think: total tokens per task = 64K context; 90% cached. New input 9% of 64K = 5.76K tokens prefill; output 1% = 640 tokens.
+
+Per task compute: prefill 5760 tokens; decode 640 tokens. Decode is compute-light but bandwidth-heavy: for a 27B dense model in FP8 (~27GB weights), each decode step reads all weights → 27GB/step. At 640 steps → 17.3 TB of weight reads per task. That's the dominant cost! Over 32 seconds at 20 tok/s.
+
+Bandwidth needed per stream for 20 tok/s on 27B FP8: 27GB × 20 = 540 GB/s. Hmm that's a lot per stream. With batch, weights shared, so batching amortizes. So you want high batch. But per-stream 20 tok/s sets concurrency limits.
+
+Actually with batching, decode is compute-bound once batch is large: FLOPs per token = 2×27e9 = 54 GFLOP. At batch B, per decode step = 54e9 × B FLOPs. Aggregate token rate = ... On a GPU with X FLOP/s effective at ~40% MFU for decode... e.g., RTX 4090: 82.6 TFLOPS FP16 dense (165 with sparsity), ~330 TFLOPS FP8. Real decode MFU maybe 20-30%.
+
+Bandwidth: 4090 has 1008 GB/s. Single stream 20 tok/s needs 540 GB/s → OK for 1-2 streams but batch 1 gives 1008/27 = 37 tok/s ideal, real ~20-25 tok/s for 27B FP8 at 64K context (KV cache reads add up too). Hmm.
+
+Key realistic detail: 27B dense model needs ~27GB weights FP8, 54GB BF16. Consumer GPUs:
+
+RTX 4090 24GB (can't fit 27B FP8 fully + 64K KV cache)
+RTX 5090 32GB, 1792 GB/s
+RTX 6000 Ada 48GB, 960 GB/s
+RTX 6000 Pro Blackwell 96GB, ~1792 GB/s
+A100 80GB, 2039 GB/s
+H100 80GB, 3350 GB/s
+L40S 48GB, 864 GB/s
+2×4090 (48GB)
+Mac Studio M3 Ultra 96-512GB, 819 GB/s
+AMD MI300X 192GB, 5300 GB/s
+RTX PRO 6000 Blackwell 96GB, 1792 GB/s
+
+KV cache for 64K context: 27B model — say *** 3 27B has 62 layers, GQA 16 KV heads? Gemma3-27B: 62 layers, 32 heads, 16 KV heads, head_dim 128. KV cache per token = 2 × 62 × 16 × 128 × 1 byte (FP8) = 253,952 B ≈ 254KB/token?? That's 64K × 254KB = 16.6 GB per stream at FP8. Hmm that's huge. Actually KV cache quantization FP8. At BF16 it's 33GB per stream. That's a big deal — 64K context × concurrency.
+
+Hmm, this is a serious constraint: KV cache dominates memory, not weights. Let me compute: 2 (K,V) × 62 layers × 16 kv heads × 128 head_dim × 2 bytes = 507,904 bytes/token = 0.508 MB/token. 64K tokens → 33.3 GB per concurrency stream in FP16. In FP8 → 16.6GB.
+
+So with 90% shared prefix, prefix caching means the shared 57.6K tokens of KV are stored once, not per stream — huge savings, and prefix cache reuse also avoids recompute. But each stream has its own 6.4K unique tokens → 6.4K × 0.508MB = 3.25GB per stream FP16, 1.6GB FP8.
+
+So memory: 27GB weights (FP8) + 16.6GB shared prefix (FP8) + 1.6GB/stream. On a 96GB RTX PRO 6000: 96 - 27 - 17 = 52GB → ~30 streams FP8. Hmm, but at 20 tok/s each that's 600 tok/s aggregate, which requires compute: 600 tok/s × 54 GFLOP = 32 TFLOPS — achievable but context at 64K makes attention expensive too.
+
+Also note that the answer should be parametric/sensitivity, not a single number, since I lack actual measured data. But maybe I should search the web for current prices/benchmarks. Today is 2026-12-12 (future relative to training). Prices unknown for newer hardware. I can do web searches for pricing.
+
+But first: is this question something to answer in the repo? Perhaps the expected deliverable is a markdown analysis document in the repo (they use this repo for work tracking). The user speaks Chinese. Given the repo is a physics PhD repo with 05_时间线进展 notes, maybe I should write the analysis as a standalone doc... But this isn't related to physics. Hmm.
+
+Maybe better: produce a clear analysis with a cost model + a small Python calculator, and deliver a markdown report. Where to put it? Perhaps a new folder like 30_杂项_本地推理成本/? That could pollute the repo. Better ask? The guidance says ask when ambiguous. But asking too much is annoying. The main ambiguity: which GPU candidates and electricity price/locale (Tokyo, Japan → electricity ~¥31/kWh, and hardware prices in JPY), and whether owned vs rented cloud, and whether "cost" includes purchase amortization.
+
+Let me think about what's most useful: a cost model with explicit parameters and per-candidate table, sensitivity to pass rate p and to batch/concurrency. And the answer: the winner is likely a high-bandwidth, large-VRAM single GPU (RTX PRO 6000 Blackwell 96GB, or 2× RTX 5090 64GB, or A100/H100 rental). But given the analysis: because output is only 1% (640 tokens) and prefix cached, per-task GPU-seconds is low; cost/task is dominated by memory bandwidth cost (GB/s per $) for decode at 20 tok/s constraint... Let's actually derive.
+
+Key insight I want to surface: with 90/9/1, the bottleneck flips. Prefill 5760 tokens ≈ 0.31 TFLOP (5760×54 GFLOP? no: prefill FLOPs = 2×27e9×5760 = 311 GFLOP) — done in ~1s on a 4090-ish. Decode 640 tokens needs 640 weight-reads = 640 × 27GB = 17.3 TB of weight traffic if batch=1. So the cost per task is ≈ (640 × 27GB)/BW of GPU at batch 1, i.e., weights-traffic-bound. If you batch, the weight traffic is shared across stream, so per-task traffic drops by factor of concurrency → cost/task drops. So the real lever is concurrency (batch), limited by (a) 20 tok/s per stream, (b) KV memory, (c) compute.
+
+Thus the winner: the hardware with *** (memory for KV at 64K) × (bandwidth per ¥) and sufficient compute. Basically: highest VRAM and highest bandwidth per dollar. And 20 tok/s/stream at 64K context requires enough headroom: with batch B and bandwidth BW, aggregate token/s ≈ BW / (27GB/B... ) — let me be careful:
+
+Per decode step, batch B: weights read once (27GB), KV read for B streams (each ~64K tokens of KV: 64K × 0.254MB=16.6GB FP8 — whoa, KV read per stream per step is 16.6GB!). That's the real killer: at 64K context, decoding reads the full KV cache each step. KV traffic per stream per step = 16.6GB (FP8). That dwarfs weights when B is large. Per stream per step: 16.6GB vs weights 27GB shared. So aggregate bytes/step = 27 + B×16.6 GB. Hmm, that means attention at 64K is bandwidth-dominant and scales per stream — so batching doesn't amortize the KV read. Effectively per stream, per decode step, you need ~16.6+27/B GB.
+
+At B=1: 43.6GB/step → at 1008 GB/s (4090) = 23 tok/s. So 4090 barely hits 20 tok/s at 64K with FP8 KV. Interesting! So the 20 tok/s hard constraint at 64K is basically "single-stream decode bandwidth ≥ ~44 GB/step × 20 = 870 GB/s" for dense 27B FP8 with FP8 KV.
+
+So: bandwidth per stream needed ≈ 900 GB/s. GPUs below that (4090 1008 borderline given efficiency ~60-70% → real 600-700 GB/s → 14-16 tok/s) fail. That's a great insight: 20 tok/s/stream at 64K is a hard filter that eliminates consumer 24GB cards in multi-GPU config? No—model-parallel across 2×4090 splits weights but KV also splits, so per-GPU traffic halves; aggregate still needs the same total BW. TP across 2 GPUs gives 2016 GB/s aggregate with NVLink absent (PCIe bottleneck for TP all-reduce, but small).
+
+Hmm, so the answer is essentially: total memory bandwidth needed ≈ 44 GB/step/stream × 20 tok/s ≈ 0.9 TB/s per concurrent stream (FP8 weights + FP8 KV). Plus for aggregate throughput you need compute. So cost per task ≈ dominated by ... Let's compute per-task time and GPU-seconds.
+
+Per task: decode 640 steps. If batch B and concurrency B streams, each step time = (27 + B×16.6)GB / BW_eff. Aggregate throughput = B / step_time. Per-task wall-time = 640 × step_time = 640 × (27 + 16.6B)/BW_eff. Cost = price_of_GPU_per_hour × (wall_time/3600) × ... but if B streams in parallel, cost per task = (GPU cost/hr × 640 × (27+16.6B)/BW_eff /3600) / B.
+
+So cost per task ∝ (27/B + 16.6) × 640 / (BW_eff) × $/hr. Since KV term is independent of B, increasing batch only amortizes the 27GB weights — a small benefit relative to KV term of 16.6GB per stream. So cost per task ≈ proportional to (16.6 + 27/B) / BW_per_dollar. Batch only helps modestly. The decisive metric: effective BW per dollar (¥/GB/s or $/hr per GB/s).
+
+Hmm, that's a neat and counterintuitive result: at 64K with 27B dense and 640-token outputs, per-task cost is essentially "how many GB of memory traffic per ¥". And batching gives at most the 27/B term → from 43.6 down to ~16.6, i.e., 2.6× *** gain. Then compute pressure: at B large, you must also have the FLOPs: per step per stream 54 GFLOP; at B streams, step time; throughput tokens/s per stream 20 requires 20×54 = 1.08 TFLOP/s per stream, ×B. Also attention FLOPs at 64K: 2×2×L×... per token attention ≈ 4 × L × ctx × d? Let's compute: attention FLOPs per token = 2 × 2 × n_layers × ctx × head_dim × n_heads? = 4 × L × ctx × d_model. For L=62, ctx=65536, d=4608: 4×62×65536×4608 = 74.9 GFLOP per token — that's MORE than the 54 GFLOP for the MLP! Wait that can't be right. Standard: attention QK^T: 2 × ctx × d_model per layer; ×2 for AV; ×L layers = 4×L×ctx×d_model. L=62, d=4608, ctx=64K: 46265536*4608 = 7.49e10 = 74.9 GFLOP per token. With GQA 16 kv heads of 32 query heads, QK^T is 2 × ctx × (n_heads×head_dim) = 2×65536×4096 = 0.54 GFLOP per layer... hmm let me redo: per layer, QK^T = 2 × ctx × n_q_heads × head_dim = 2×65536×32×128 = 0.537 GFLOP; AV same = 0.537. So per layer 1.07 GFLOP; ×62 = 66.6 GFLOP/token. Yes, attention at 64K is ~67 GFLOP/token vs MLP 54 GFLOP/token. So decode at 64K is compute-heavy too — flash-decoding with GQA; effective. On a 4090 (~82 TFLOPS FP16 with FP8 attention... usually FP16 attention): 20 tok/s × 120 GFLOP = 2.4 TFLOPS, fine at B=1. At B=20: 48 TFLOPS → marginal on 4090 (that's 60% of FP16 peak — unrealistic). So compute caps batch at maybe B=8-10 per 4090 → but then per-stream 20 tok/s is satisfied only if bandwidth... at B=10, per step 27+166=193GB/1008 = 0.19s → 5 tok/s per stream. Fails!
+
+So actually the 20 tok/s/stream constraint plus 64K context is very demanding. Let's determine required BW for B streams at 20 tok/s: step time = 1/20 = 0.05s. Bytes per step = 27 + 16.6B GB. So BW = (27+16.6B)/0.05 = 540 + 332B GB/s. For B=8: 3.2 TB/s. For B=4: 1.87 TB/s. For B=2: 1.2 TB/s. B=1: 0.87 TB/s.
+
+Wow, so with 20 tok/s per stream hard constraint, per-stream cost is huge: each stream consumes 0.87-0.9 TB/s of bandwidth. So the optimum is small batch on a very high-bandwidth device, OR... a device with high BW/$: H100 (3.35TB/s) supports ~4-6 streams at 20 tok/s. MI300X 5.3TB/s supports ~8-10. B200 8TB/s. RTX 5090 1.79TB/s supports 2 streams (1.2TB/s needed for 2). RTX PRO 6000 1.79 TB/s → 2 streams.
+
+Hmm interesting: so concurrency at 20tok/s is limited by BW. And per-task cost = time × cost/hr / B... per-task GPU-seconds.
+
+Let's write: cost per task = (640/20) × cost_per_hour/3600 = 32s × price/3600 — independent of B! Because each stream takes 32s wall-clock regardless (20 tok/s), and one stream occupies... well, you can run B streams simultaneously only if hardware allows, and hardware cost scales.
+
+So cost per task ≈ (32 s / 3600) × hardware_cost_per_hour × (1/1 if one stream per device, less if multiple streams share).
+
+Key: how many streams can one device sustain at 20 tok/s? n_*** = min(BW-limited, compute-limited, KV-memory-limited). And cost per task = 32s × price_per_hour / n_*** / 3600 × (1/p pass rate) + prefill cost + retry.
+
+So cost per task ≈ (price per GPU-hour) / (3600/32 × n_) / p... i.e. price_per_hour / (112.5 × n_) / p.
+
+Best hardware = lowest price_per_hour per supported stream. So compute n_*** for each candidate:
+
+KV memory per stream (FP8 KV): 16.6GB (for 64K unique... wait the 57.6K shared prefix KV is stored once due to prefix caching = 14.6GB; each stream's 6.4K unique = 1.63GB). But the reads per decode step: each stream reads its own full 64K KV (16.6GB) per step — attention over the whole prefix still happens each step! Prefix caching saves prefill, not decode attention reads. Yes! Crucial: prefix caching doesn't reduce per-step attention KV reads. Unless sparse/chunked attention. So decode at 64K always costs 16.6GB KV read/step/stream (FP8).
+
+That's the crux: 90% cached prefix saves prefill compute, but decode still reads all 64K KV each token → ~16.6GB × 640 tokens = 10.6 TB per task per stream regardless of caching. At ~900GB/s effective, 32s... matches 20 tok/s.
+
+So memory bandwidth per stream is THE cost driver, and it's ~independent of caching. So the answer: pick the hardware with the highest effective bandwidth per ¥ and enough VRAM for weights + shared prefix + per-stream unique KV. Fixed prefix KV (14.6GB FP8) can be shared across all streams (prefix cache sharing, only if the engine shares the same KV blocks — vLLM does with prefix caching across requests).
+
+Candidates with 1.1+ TB/s and ≥48GB:
+
+RTX 6000 Ada 48GB, 960 GB/s — fails 1 stream at 20tok/s? needs 870 GB/s min for B=1 → borderline at 960 nominal (~70% eff = 670) → fails.
+A100 80GB 2039 GB/s → 2 streams.
+H100 80GB 3350 → ~4 streams.
+H200 141GB 4800 → ~5.
+RTX 5090 32GB 1792 → 1-2 streams but 32GB VRAM: 27GB weights FP8 leaves 5GB → cannot hold 14.6GB shared prefix. So 5090 needs BF16? no. Fails on VRAM. Unless FP8 weights + FP8 KV and quantize... 27+14.6+1.6 = 43GB > 32. Fails. So single 5090 out. 2×5090 = 64GB via TP: 27 weights split 13.5 each, prefix 7.3 each, unique 1.6 each → 22.4GB per card fits. BW aggregate 3.58 TB/s → ~4 streams? Actually TP inter-card comm over PCIe reduces efficiency, and per-token effective ~2.5-3 TB/s → 3 streams. Cost 2×5090 ≈ $4000-5000.
+RTX PRO 6000 Blackwell 96GB, 1792 GB/s, ~$8500 → 2 streams (per-card BW bound). So 2 streams per $8500.
+Mac Studio M3 Ultra 96GB/512GB, 819 GB/s → 0.5 stream/… fails 20tok/s.
+MI300X 192GB 5.3TB/s, ~$15-20k → 6 streams.
+H100 ~$25-30k → 4 streams.
+Cloud rental: H100 ~$2-2.5/hr → cost per task = 32/3600×2.2/4 = $0.0049.
+
+Hmm, interesting: renting seems cheapest per task because you don't pay for idle. Owned hardware with amortization: $8500 over 3 years = $0.32/hr if 100% utilized; but utilization matters.
+
+So the recommendation likely: rent high-bandwidth GPUs (H100/L40S-class or B200) and run with vLLM prefix caching with small batch; or buy 1-2 used A100/H100. And the pass-rate/retry factor: expected attempts = 1/p (if independent), so cost multiplies by 1/p; important: use self-consistency? No—retries are cheap-ish because prefill is cached, so retry cost ≈ decode cost again. Also worth noting: raising p (better prompt, few-shot, verifier-guided retry, temperature 0) reduces cost more than hardware choice — a 1/p factor can dominate. E.g., p=0.7 → 1.43× cost.
+
+Also note: cost per successful task = cost_per_attempt / p. And that "decode 640 tokens at 20 tok/s = 32s" means per-task wall time 32s; if you need throughput of many tasks, parallelism required.
+
+I should also verify hardware specs and prices with web search, since 2026 pricing matters and my knowledge may be stale. Let me search for RTX PRO 6000 Blackwell price, H100 rental price, MI300X/MI355X, and maybe "*** 3 27b" specifics — actually which 27B? The user says "27B 规模" generic. I'll parameterize: dense 27B, e.g. *** 3 27B (62 layers, GQA, 128K ctx) — good concrete anchor.
+
+Given uncertainty, the deliverable: a markdown report with (1) the cost model and the key finding that prefix caching does NOT cut decode KV traffic; (2) per-task cost table across 8-10 candidate hardware profiles with assumptions; (3) the answer; (4) sensitivity to pass rate p: cost multiplier 1/p, and how p interacts with hardware (higher p → less sensitivity); (5) operational recommendations. Plus a Python script that recomputes the table from parameters so the numbers are auditable and adjustable.
+
+Let me do web searches for prices. Keep it efficient: a few searches.
+
+Also I should ask the user clarifying questions? Key unknowns: (a) purchase vs rent/cloud, (b) throughput volume (tasks per day) — determines amortization/utilization, (c) electricity/location Japan, (d) quantization allowed (FP8/BF16 affects quality and pass rate!). (d) is important: quantization may lower p, and p multiplies cost. Maybe I should ask. But I can also present both BF16 and FP8 columns. Given time, I'll ask a short clarifying question set (2-3) — but the instruction: ask_user pauses. Let me consider: the request is fairly complete; the main ambiguity is owned vs rented and volume. I can cover both scenarios in the deliverable, which is more useful than blocking. Hmm, but a good agent might ask one quick question. I'll produce the analysis covering both (owned-amortized and rented on-demand) — no blocking.
+
+Actually wait. There's a subtlety worth flagging strongly: is 27B in BF16 (54GB) or FP8 (27GB)? BF16 doubles weight traffic → 20 tok/s/stream needs 54+16.6=70GB/step → 1.4 TB/s. Big difference. And BF16 KV doubles KV traffic → 3.2 TB/s needed. So precision choice is a top-level decision. I'll include both.
+
+Also 64K context: KV cache size depends on model architecture (GQA). *** 3 27B: 62 layers, 16 KV heads, head_dim 128 → per token 2×62×16×128 = 253,952 params = 0.508MB BF16, 0.254MB FP8. Qwen3-32B: 64 layers, 8 KV heads, 128 → 2×64×8×128=131,072 → 0.25MB BF16. Hmm, varies 2×. I'll parameterize with ***-3-27B as base and note the Qwen3-style GQA(8) case halves KV traffic.
+
+Let me search the web for: current GPU prices (RTX PRO 6000 Blackwell, RTX 5090, A100 80GB used, H100 PCIe), cloud H100/A100 hourly, and B200. Also electricity price Japan. Let me batch searches.
+
+Ran commands
+1
+Searched for "RTX PRO 6000 Blackwell 96GB price 2026 inference memory bandwidth"
+
+Thought for 46 seconds
+
+The repo is a physics research repo, unrelated to this question. The user is asking a practical hardware cost-per-task question. This isn't a coding task per se — it's an analysis/consulting question. The repo context seems irrelevant (it's a research repo). But maybe I should produce a document deliverable in the repo? The user just asks "请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。"
+
+I should answer with a rigorous analysis, possibly producing a markdown report + a small model/spreadsheet with calculations. Let me think carefully about the actual engineering.
+
+Key task profile:
+
+27B class model (e.g., Qwen3-32B? *** 3 27B? Actually "27B 规模" — *** 3 27B, Qwen3-32B...). Let's assume ~27-32B dense.
+Prefix cache hit : new input : output ≈ 90 : 9 : 1, total context 64K tokens.
+So per task: 64K total context = cache-hit prefix 57.6K + new input 5.76K + output 0.64K? Wait 90:9:1 sums to 100, and total context 64K. Hmm, "单次上下文总长 64K token". So cache-hit 57.6K, new input 5.76K, output 640 tokens. That's a tiny output. Interesting — output is only 640 tokens per task.
+
+Hmm, but then "每个并发流的解码速度不低于 20 token/s" — with 640 output tokens, that's 32 s of decode per task. So decode is fast; the cost is dominated by prefill of new tokens (5.76K) + reading the KV/attention over 64K context.
+
+Important: this profile is prefill/attention-dominated in FLOPs, but memory-wise it's a small model + long KV cache.
+
+Key analysis: the 90:9:1 cache ratio means the workload looks like "many tasks sharing one long system prompt" — classic prefix caching. What matters then:
+
+Where does the cost go?
+Prefill: 5.76K new tokens × 27B params ≈ 2 × 27e9 × 5760 = 311 TFLOP per task (dense). At e.g. 400 TFLOPS effective fp8 on RTX PRO 6000 (single card FP8 dense ~ maybe 200-400 effective), that's ~1-1.5 s. Actually prefill is compute bound and quite efficient.
+Decode: 640 tokens × 27B × 2 bytes (fp8) ≈ 34.6 GB of weight reads per task... wait per token it reads the whole weight set: 27 GB per token at fp8 → 640 tokens × 27 GB = 17.3 TB of memory traffic. At 1.79 TB/s = 9.6 s. Hmm that's substantial. But actually at batch > 1 weights are amortized. So batching matters hugely for decode.
+Attention over 64K context: KV cache read per decode step. With GQA, e.g. 27B with 8 KV heads × 128 dim × 40 layers... Let's compute for *** 3 27B: 62 layers, 16 Q heads, 8 KV heads (GQA 2? no). Let me be careful. Actually I'll parametrize: KV bytes/token = 2 (K,V) × layers × kv_heads × head_dim × bytes. For Qwen3-32B: 64 layers, 8 KV heads, head_dim 128 → 26481281byte(fp8 kv) = 131 KB/token → 64K tokens = 8.6 GB per sequence! That's huge. At fp16 it's 17 GB.
+
+That's the crux: 64K context × many concurrent streams. The KV cache is the dominant memory.
+
+But note: 90% of the context is a shared cached prefix. With prefix caching, the shared prefix's KV can be shared across all concurrent sequences (vLLM's automatic prefix caching + KV sharing on same block). That drastically reduces memory: only one copy of the 57.6K prefix KV (~7.7 GB) + per-sequence the 6.4K unique part (~0.84 GB).
+
+Hmm — does vLLM share KV blocks across sequences? Yes, with automatic prefix caching, blocks with refcount>1 are shared physically (copy-on-write). So decoding multiple requests with the same prefix reads the same KV pages — good for L2 caching too.
+
+But decode attention still reads the shared prefix KV from HBM for each sequence... unless L2 catches it. With batch decoding, if all sequences attend to the same prefix blocks, the reads at a given step are the same addresses → good L2 reuse across the batch, as long as the batch iterates in lockstep. That's a real effect (chunked prefill / batched decode). But you can't rely on it fully.
+
+Hmm. Let me think about what the answer should be. This is a "which hardware has lowest cost per completed task" question. The key insight the user probably needs:
+
+The pass rate < 100% + retries means you must model effective cost per completed task = cost per attempt / pass_rate (plus retries may also be cache-warm, and retried attempts reuse the prefix cache). If retries are independent-ish, expected attempts = 1/p. But if the failure is systematic (a fixed subset of task types always fail), you cap retries. Also pass rate depends on quantization! Running at 4-bit might raise cost efficiency but lower pass rate → cost per completed task might be worse. That's the crucial hidden coupling: quantization changes both $/token and p. This is a big point: the cheapest per-token GPU may not be the cheapest per completed task.
+
+Decode constraint ≥20 tok/s per stream is nearly free at batch size 1 but becomes the binding constraint as you batch. With 27B and 64K context, decode at 20 tok/s with N concurrent streams requires bandwidth: per step, read weights once (27 GB fp8 or 15 GB int4) + attention over 64K × N × KV bytes... but shared prefix. This gives a formula for *** batch size → concurrency → throughput per GPU.
+
+Then cost per task = (GPU TCO $/hr or rental $/hr) × (time per task) × (1/p).
+
+Let me build a quantitative model. I should be careful and honest about assumptions, then give a ranking with sensitivity analysis. Also there's the option of renting (API) vs local — user said "在本地跑" (run locally), so capex-based TCO. But should include "common candidate hardware":
+
+1× RTX 5090 32GB (need 2 for weights+KV; 2×5090 = 64GB)
+4× RTX 4090 24GB (older)
+2× RTX 6000 Ada 48GB
+1× RTX PRO 6000 Blackwell 96GB
+1× H100 80GB / H200 141GB (rented or bought)
+1× A100 80GB
+Mac Studio M3 Ultra 512GB (unified memory, but bandwidth 819 GB/s and weak prefill)
+2× RTX PRO 6000 (192 GB)
+AMD MI300X / Strix Halo?
+CPU+RAM (too slow for 20 tok/s at 27B? 27B int4 = 15GB, needs 20 tok/s → 300 GB/s bandwidth: dual-channel DDR5 no; 8-channel EPYC ~ 460 GB/s theoretical, ~300 real. Marginal.)
+
+Given 64K context and prefix caching, memory capacity matters a lot. Let's compute.
+
+Model: 27B dense. Let's take a concrete representative: ***-3-27B (62 layers, hidden 5376, 32 Q heads? let me recall: Gemma3-27B: 62 layers, 16 Q heads? head_dim 128, GQA with num_kv_heads = 8? I think *** 3 27B: 62 layers, num_attention_heads 32, num_key_value_heads 16, head_dim 128). Hmm, I can look up. Rather than fight specifics, I'll parametrize with a stated KV size per token and show a range.
+
+Let's use: 27B, 64 layers, 8 KV heads, head_dim 128, fp8 KV → 2648*128 = 131,072 bytes = 128 KiB/token. 64K tokens → 8 GiB per unique full sequence. With shared prefix, physical = 7.2 GiB shared + 0.8 GiB per stream unique.
+
+That's big. Let's sanity check against real known numbers: Qwen3-32B KV cache at 64K, fp16: 64 layers × 8 kv heads × 128 × 2 × 2 bytes = 262 KB/token → 16.8 GB. Yes, known: Qwen3-32B 128K context KV ~ 32 GB fp16. So fp8 KV halves → 8.4 GB at 64K. OK consistent. So a single 96GB card with 27B fp8 weights (27GB) leaves ~65GB for KV → ~7 shared sequences of 64K. With int4 weights (15GB) leaves ~78GB → ~9 sequences. Fine.
+
+Now throughput. Per decoded token at batch B:
+
+weight traffic: 27GB (fp8) — amortized across B... no, weights are read once per step regardless of B, so per-step cost is fixed; per-token cost = 27GB/B.
+KV traffic: for each sequence, attend to its 64K tokens. But 57.6K shared → same pages for all sequences. Whether L2 hit depends. Practically in vLLM, each sequence issues its own reads; addresses identical across the batch → L2 (126 MB on B200, 128MB on H100... RTX PRO 6000 L2 is 128MB? GB202 has 128MB L2 I think... actually 96MB) can hold a chunk. The prefix is 7.2GB, way bigger than L2, so within a step each sequence reads 7.2GB of prefix KV → B×7.2GB unless the decoder loops over sequences sequentially and L2 evicts. So effectively no big win in one step; but if you process the batch's attention such that all sequences' queries for the same KV block are computed together (like a "shared prefix" grouped attention), you could... vLLM doesn't do that. FlashInfer/vLLM concatenates. Hmm, actually there IS a technique: "cascade attention" / "Hydragen" — shared-prefix attention that batches all queries against the shared prefix, reading the prefix KV once per step. Hydragen gives big speedups for exactly this profile (high prefix sharing). That's an important, actionable point.
+
+So the analysis should account for: naive implementation cost vs. prefix-batched attention (Hydragen-style), which cuts KV reads by ~B×. This changes the hardware ranking (capacity vs bandwidth).
+
+Let's simplify to a cost model that's defensible:
+
+Per completed task:
+
+decode time = 640 tokens / decode_speed
+prefill time for 5.76K new tokens
+amortized prefix-cache fill (only on cold start, amortized)
+× 1/p attempts
+
+Let's compute for each hardware candidate, using realistic numbers.
+
+Actually, let me structure the answer around the dominant cost driver. Let's compute the per-task work in absolute terms:
+
+Per task (B-independent accounting, single stream):
+
+New prefill: 5.76K tokens. FLOPs ≈ 2 × 27e9 × 5760 = 3.11e14 = 311 TFLOP. Plus attention: negligible in comparison? Attention prefill FLOPs = 2 × 2 × layers × heads... For 5760 new tokens attending to 64K: 4 × L × H × d × 5760 × 65536 ≈ 4 × 64 × 32... hmm, let's use q heads 32, d 128: per layer per token: 2 (QK + AV) × 2 × 32 × 128 × 65536 = 1.07e9 flops/token/layer... times 5760 tokens × 64 layers = 4e14. That's comparable to the FFN! Right — at 64K context with only 5.7K new tokens, attention over the prefix is a big chunk of prefill FLOPs. Interesting. But with prefix caching, the KV is already computed — you still need Q·K over 64K for the new tokens. So yes, prefill has ~2× the FLOPs of pure weight-matmul.
+
+Hmm, this is getting deep. Total: ~700 TFLOP per attempt of prefill-ish work + decode.
+
+Decode: 640 tokens. At B sequences, FLOPs = 227e9640B for weights part (but bandwidth-limited). FLOPs attention decode: 4Lheadsd64065536 per seq = 4643212864065536 = 4.4e13 = 44 TFLOP per sequence. Comparable to the 34.6 TFLOP... wait 227e9*640 = 3.46e13 = 34.6 TFLOP. So attention ≈ FFN at decode too. So at 64K context, attention is HALF the compute. That's the key structural fact: at 64K with 90% shared prefix, you're not in the "memory-bandwidth-bound decode" regime anymore; attention dominates and it's compute/memory-read-of-KV bound.
+
+So: per attempt total ≈ 311 + 400 + 35 + 44 ≈ 800 TFLOP (prefill+decode). At 30% MFU on a 27B fp8... hmm.
+
+Let me instead do a cleaner per-GPU-time model and then compute $/task. But honestly, the biggest lever isn't the GPU choice — it's:
+(a) the retry rate (1/p multiplier, could be 2-3×),
+(b) whether prefix caching is exploited (Hydragen/block-sharing),
+(c) quantization's effect on pass rate,
+(d) utilization (a $8k GPU at 20% utilization is worse than $2/hr rental).
+
+The user asks a decision question. The right deliverable: a decision memo with a cost model, a table of candidate hardware with $/completed task, sensitivity on p and quantization, and a recommendation + how to validate (measure p and tokens, then re-run). And I should be explicit about what data I don't have (actual pass rate p, exact model, quantization tolerance) and that p is the single most important unknown — because $/task ∝ 1/p, and quantizing to int4 may cut $/token by ~1.7× but if p drops from 0.85 to 0.7, you lose.
+
+Let me actually do the numerics with a script so numbers are consistent. I'll write a Python model in the repo (maybe under 00_研究主线/... no, this is unrelated to their research — better to put in a sensible place). The repo is a physics PhD repo. Adding an unrelated inference-cost analysis... Hmm. The user just asked a question. Should I create files? The system says present deliverables. I think a good approach: build a small reproducible calculator + a markdown memo, put them in a new folder like 30_杂项/ or better, keep them at a clean path. Let me check if there's an existing place for non-research notes. There's .workbuddy, 99_存档. I'd rather create 50_推理成本测算/ — but polluting their repo structure might be unwelcome.
+
+Given the repo is clearly a personal research knowledge repo with a strict structure and README index, adding an unrelated folder is a bit intrusive but acceptable if clearly named and indexed. Alternatively just answer in chat with a compact table + a small script.
+
+I think best: answer in chat thoroughly (Chinese), plus produce one markdown memo file + a python calculator so the user can plug in their real numbers. Put it in a new top-level folder 30_推理成本测算/ and mention it; and ask? No — don't over-ask. I'll do a light-touch: create 30_推理成本测算/ with README + calc script. Hmm, but "Keep generated artifacts out of Git" — this is a small doc, fine.
+
+Actually, let me reconsider scope. The core question deserves a rigorous quantitative answer. Let me do the math properly.
+
+Setup decision: I'll define the reference model as 27B dense, GQA with 8 KV heads at head_dim 128, 64 layers (a Qwen3-32B-ish shape), and note sensitivity.
+
+Hmm wait. There's an important subtlety: "27B 规模" with 90% prefix sharing at 64K — this smells like a "long document / codebase + many queries" Q&A or classification task. Fine.
+
+Let me now compute concurrency-limited throughput per hardware.
+
+Constraint: ≥20 tok/s per stream decode.
+
+Decode step time for batch B (single GPU or multi-GPU TP):
+t_step = ***( weight_read/BW_eff ... ) hmm, per step:
+
+weights: W bytes read once (if B > 1 the weight read is amortized).
+KV: per sequence, read its 64K KV: KV_bytes_per_seq = 8.4GB (fp8) if no sharing in compute; with Hydragen-style prefix batching, read 7.2GB once + B×0.8GB.
+
+Compute per step:
+
+FFN/MoE matmul: 227e9B flops.
+attention: 4LHqd(64K)*B flops.
+
+For B=1, fp8, L=64,H=32,d=128:
+attention flops per step = 4643212865536 = 6.87e10 = 68.7 GFLOP. At 400 TFLOPS fp8 effective (say 30% of 1300 peak... RTX PRO 6000 fp8 dense peak ~ 4000 TOPS FP4 → fp8 ~2000 TFLOPS dense? With sparsity doubling. Let's say fp8 dense ~ 660 TFLOPS for RTX PRO 6000 (2× the fp16 of 330?). Hmm. RTX PRO 6000: FP16 ~ 250 TFLOPS dense? The listed "4000 AI TOPS FP4 sparse" → FP8 dense ≈ 1000 TFLOPS, FP16 dense ≈ 500 TFLOPS. Realistic efficiency 30-50% for attention.
+68.7 GFLOP / (0.3 * 1000e12) = 0.23 ms. Fine, not binding.
+KV read per step for B=1: 8.4 GB / 1.79 TB/s = 4.7 ms → 213 tok/s. OK.
+
+So at B=1 the 20 tok/s constraint is easy even on much weaker hardware:
+
+27B fp8 = 27GB weights: 4×4090 (24GB each, no NVLink, PCIe TP) → per step weight read 27GB spread across 4× ~1 TB/s = 4 TB/s aggregate but TP has all-reduce overhead; realistic ~2 TB/s effective → 13 ms + allreduce. ~50 tok/s plausible for 27B fp8 at short context. At 64K context, KV 8.4GB over 4 cards = 2.1GB each / 1TB/s = 2.1ms + comms. So 4×4090 can do ~30-40 tok/s single stream. Hmm, but 4×4090=96GB, cost ~ $6-7k used? In 2026, 4090s are old; 5090 is current.
+
+The real question: cost per task at scale, i.e., what throughput per dollar. So I need $/hr-equivalent (TCO amortized) and tasks/hr.
+
+Let me define TCO: purchase price / (amortization hours). For a 3-year life at 24/7 = 26,280 h. Plus power. Plus host. Or use rental price as market-clearing 
+/
+ℎ
+𝑟
+,
+𝑤
+ℎ
+𝑖
+𝑐
+ℎ
+𝑐
+𝑜
+𝑛
+𝑣
+𝑒
+𝑛
+𝑖
+𝑒
+𝑛
+𝑡
+𝑙
+𝑦
+𝑒
+𝑛
+𝑐
+𝑜
+𝑑
+𝑒
+𝑠
+𝑇
+𝐶
+𝑂
+.
+𝑇
+ℎ
+𝑎
+𝑡
+′
+𝑠
+𝑐
+𝑙
+𝑒
+𝑎
+𝑛
+𝑒
+𝑟
+𝑎
+𝑛
+𝑑
+𝑑
+𝑒
+𝑓
+𝑒
+𝑛
+𝑠
+𝑖
+𝑏
+𝑙
+𝑒
+:
+𝑢
+𝑠
+𝑒
+∗
+∗
+/hr,whichconvenientlyencodesTCO.That
+′
+scleaneranddefensible:use∗∗/GPU-hour** (on-demand rental, which also equals the opportunity cost of local hardware). Then cost per task = $/hr × hours/task / (utilization) / p.
+
+Then local buy just changes the $/hr constant and adds power. I'll do both: TCO $/hr for owned (3yr, 60% util, electricity $0.15/kWh... user in Tokyo, electricity ~¥30/kWh ≈ $0.20) and rental $/hr.
+
+Now compute tasks/sec throughput per hardware config, subject to 20 tok/s/stream.
+
+Throughput is limited by:
+
+prefill compute (fixed per task, 5.76K tokens; plus attention over 64K)
+decode with batch B: 640 tokens/stream at ≥20 tok/s → each stream's decode takes ≥32 s. So per stream latency ≥32s decode. With B streams in flight, decode throughput = B × 20 tok/s at minimum requirement; capacity to run B streams is limited by KV memory: B_*** ≈ (VRAM - weights)/ (unique KV per stream).
+So tasks/hour ≈ B_eff / (32 s + prefill time). Nice: if you can hold B streams and each takes ~35-40 s wall, throughput ≈ 3600/38 × B ≈ 95×B tasks/hr. And you can run more than B concurrently if decode speed per stream >20 (over-provision), but then it's just throughput-limited.
+
+Hmm, this reframes everything: with 640 output tokens and a 20 tok/s/stream floor, the number of concurrent streams × memory determines throughput. And since decode must take ≥32s anyway, the machine has 32s of prefill budget per stream to hide — prefill of 5.76K tokens takes ~1-2 s, so prefill is easily hidden. So tasks/hr ≈ B / 32s × 3600 = 112.5 × B.
+
+Therefore: cost per task ≈ ($/hr) / (112.5 × B_* × 1/p ... ) hmm plus retries also consume B-slots. Effective: each attempt takes a slot for 32s. So tasks completed per hour = 112.5 × B_eff × p. Cost/completed task = $/hr / (112.5 × B_eff × p).
+
+Wait, but that means the 20 tok/s floor is the binding constraint and hardware speed beyond 20 tok/s at batch B is wasted — unless you raise B until decode drops to 20 tok/s. Exactly. So the optimum is: batch up until per-stream decode = 20 tok/s. Then throughput = B_*** × 20 tok/s aggregate (output tokens) — note 640 output tokens per task is the only useful output; the rest is prefill work.
+
+So: aggregate output throughput R = B × 20 tok/s. Tasks/hr = R×3600/640 = 112.5×B.
+
+Now, B_*** is set by memory capacity AND by the bandwidth needed to sustain 20 tok/s per stream.
+
+Bandwidth check at B and 20 tok/s/stream: per token per stream, KV read = 8.4 GB (fp8, no prefix-batching) or 0.8 GB (with Hydragen). Aggregate KV read rate for B streams at 20 tok/s each = B × 20 × 8.4 GB/s = 168×B GB/s. That's insane — even B=1 needs 168 GB/s? No wait: per token you read 8.4GB? That gives 20 tok/s × 8.4 GB = 168 GB/s for one stream. And bandwidth is 1.79 TB/s → B=10 ***. Hmm right. So with fp8 KV at 64K and 8 kv heads, each decoded token costs 8.4 GB of KV reads. That's exactly the "attention dominates" fact.
+
+With prefix-batched attention (Hydragen), KV read per step = 7.2 GB shared (read once for all B) + B × 0.8 GB. Per token per stream ≈ 0.8 GB + 7.2/B GB. At B=10: 1.5 GB/token/stream → 30 tok/s at 1.79TB/s*0.8 eff. Huge difference. So Hydragen-style prefix sharing is a 10× throughput lever. This is the single most important technical point in the answer, more than hardware choice.
+
+Hmm, but careful: is Hydragen implemented anywhere accessible? vLLM has "cascade attention" (ASC, attention with shared prefix) for automatic prefix caching, and SGLang has prefix-aware... There is vLLM's --attention-backend cascade? vLLM has "Cascade Attention" for prefix caching (introduced 2025) which groups queries sharing a prefix. Also "KV cache sharing" in SGLang RadixAttention. I should mention it as "确认你的 serving stack 有 shared-prefix 分组 attention（vLLM cascade attention / Hydragen 思路），否则 64K 全量 KV 每步重读会把带宽吃光". Good, this is a genuine, checkable engineering claim. Let me verify via search to cite properly.
+
+Also: KV quantization to fp8/int4 is a big lever (8.4GB → 4.2GB).
+
+OK so now let's think about what actually determines minimum cost per task:
+
+$/task = (price/hour) × (hours per attempt) / p, where hours/attempt = 32s/3600 × (slots consumed) ... = 8.89e-3 h × (1/ (B_eff)) ... per task it's simply: per attempt occupies one slot for ~32 s. Throughput = B × 112.5 attempts/hr. So $/attempt = P_hr / (B × 112.5), $/task = P_hr/(112.5 × B × p).
+
+So minimize P_hr / B_***. That's the whole game: dollars per hour divided by how many 64K streams you can hold at ≥20 tok/s.
+
+B_*** = min(B_mem, B_bw):
+
+B_mem = (VRAM − weights − overhead) / KV_per_stream_unique
+B_bw = (BW × eff) / (per-token KV read × 20 tok/s)
+
+With per-token KV read = kv_per_seq × 20 (naive) or (prefix + B×unique)×20/B (grouped).
+
+Interesting: in the naive case B_bw is independent of B: B_bw = BW_eff/(8.4GB × 20) ≈ 1430/168 ≈ 8.5 for RTX PRO 6000. In the grouped case B_bw = BW_eff/(20 × (7.2/B + 0.8)) → grows with B; at B=20: 20×(0.36+0.8)=23.2 GB/s... wait per stream at 20 tok/s: (7.2/B + 0.8) GB/token × 20 tok/s. At B=20: (0.36+0.8)*20 = 23.2 GB/s per stream, ×20 streams = 464 GB/s. Fine.
+
+Wait, I need to double check units. Per decoded token, a sequence reads: shared prefix KV (7.2 GB) if not grouped, plus its own unique KV (0.8 GB). So 8 GB per token! At 20 tok/s that's 160 GB/s for ONE stream. And B streams naive = 160B GB/s. So naive B_***_bw = 1430/160 ≈ 9 streams on RTX PRO 6000 regardless of B. And memory allows 65/0.84 ≈ 77 streams... no, memory includes the shared prefix 7.2 + 77×0.84 = 72 GB. So memory allows a LOT of streams but bandwidth caps at 9. So naive: 9 streams/Gpu.
+
+Grouped: per step, read 7.2 GB once + B×0.84 GB. For B streams at 20 tok/s each: step time = 20B tokens(...)... let me do per-second: we need 20×B token-decodes per second. Each involves reading 0.84 GB unique + amortized 7.2 GB/step. Rate = B×20×0.84 + (steps/s)×7.2. steps/s = 20 (if all streams step together, one batched step every 50ms) → 7.2 GB × 20 = 144 GB/s of prefix reads regardless of B! Hmm, that's the amortization: prefix read happens once per step, and steps happen at 20/s. So 144 GB/s fixed + 16.8×B GB/s. With 1430 usable: B ≈ (1430−144)/16.8 ≈ 76 streams. So bandwidth allows ~76, memory allows ~77 → balanced!
+
+So with grouped prefix attention, RTX PRO 6000 (96GB, fp8 weights, fp8 KV) hits B≈76 → 8550 attempts/hr → at 96% prefix-cache... wait, tasks/hr = 112.5 × B.
+
+Hmm wait, but can it actually step 76 sequences in 50ms? Compute check: per step, FLOPs = FFN 2×27e9×76 = 4.1 TFLOP + attention 4×64×32×128×65536×76 = 5.2 TFLOP → 9.3 TFLOP in 50 ms = 186 TFLOPS fp8. RTX PRO 6000 fp8 dense peak ~ maybe 800-1000 TFLOPS, so 20-25% efficiency needed — plausible-ish but tight with GDDR7 and no NVLink. Realistically you'd land at B≈30-50. And a 600W card sustained... fine, it's a server card.
+
+Anyway the ranking structure is clear. Let me now just carefully build the model in code with parameters, run for candidates, and produce a table. I'll be explicit that these are estimates with an error bar of maybe ±40%.
+
+Candidates (2026, common):
+
+1× RTX 5090 32GB — weights fp8 27GB doesn't fit with 64K KV → need 2×.
+2× RTX 5090 (64GB, no NVLink, PCIe 5 x8 each on consumer boards) — TP over PCIe, painful for 27B at batch; but workable.
+4× RTX 5090 (128GB)
+1× RTX PRO 6000 Blackwell 96GB
+2× RTX PRO 6000 (192GB)
+1× RTX 6000 Ada 48GB (too small for fp8 27B + KV; int4 maybe)
+1× H100 80GB / H200 141GB
+1× A100 80GB
+Mac Studio M3 Ultra 512GB (~819 GB/s, weak prefill, but huge memory and can run int4 with big batches; decode 20 tok/s/stream at 27B int4 = 15GB×20 = 300GB/s for weights alone at B=1 — with batch amortized. Prefill very slow though: M3 Ultra prefill ~ 500-800 tok/s → 5.76K tokens = 8s, and attention over 64K... it'd be bad but maybe not disqualifying? For long-context attention Mac is poor.)
+CPU-only (EPYC 9005 12-channel DDR5 ~ 600 GB/s) — 27B int4 at 20 tok/s needs 300 GB/s for weights + KV reads; borderline; prefill hopeless. Probably 3-10× more expensive per task. Worth one line.
+Renting H100/H200/5090 cloud (if "local" is flexible, renting changes the P_hr dramatically).
+
+Also mention: RTX 6000 Ada 48GB, L40S 48GB, and the "2× RTX PRO 6000" case where you could use TP=2 or better, run 2 independent replicas (no TP! better: 2 separate 96GB cards each serving independently → linear scaling, no NVLink needed). Key insight: for 27B, one 96GB card is enough → do replica scaling on PCIe, never TP across consumer cards. That's a strong, actionable point that kills the 2×5090/4×5090 options (TP overhead, and PCIe TP for 27B dense at high batch is bad; also 5090 32GB means weights take 27 of 32GB → almost no KV room → must use int4 or TP).
+
+Now the quantization/pass-rate coupling:
+
+If int4 (AWQ/GPTQ/FP8?) — fp8 is usually lossless-ish for pass rate; int4 often costs a few points of accuracy. Since $/task ∝ 1/p, a 5-point drop from 0.90 to 0.85 costs 6%; int4 saves ~1.6× memory/bandwidth. So int4 is usually worth it unless the task is precision-sensitive; but you must measure p per quant level, and the retry policy matters: retries with temperature/sampling variation.
+Retry subtlety: if failures are random (independent), expected attempts = 1/p and $/task = $/attempt / p. If you retry k times *** and give up, cost per completed task = c × (expected attempts among successes). Also: a retry re-uses the same prefix cache (prefix is identical!) so retries are cheap in cache terms — BUT careful, the 90:9:1 profile per attempt stays the same. Also retries can use a different sample, and importantly: many "failures" are detectable cheaply — do the check before running an expensive... no, output is only 640 tokens, so retry is cheap (essentially one more attempt). So $/task ≈ $/attempt / p. Also note the retry re-prefills the 5.76K "new input" — if the retry keeps the same prompt, the whole 64K becomes a cache hit (91.5:0:0.8...), so retries are actually cheaper than the first attempt! Nice point: retries hit the full 64K prefix cache → cost ≈ decode only. So the retry penalty is less than 1/p. Good nuance. But careful: 640 output tokens each retry; the decode is the same cost. So retries cost ≈ decode portion only, ~ maybe 30-50% of a first attempt. So effective multiplier is 1 + (1/p − 1)×r where r ≈ 0.4.
+
+Hmm, but in my throughput model the cost per attempt is dominated by the 32s slot occupancy which is decode-time, regardless of prefill. Since slot time is fixed by the 20 tok/s floor, a retry that skips prefill doesn't save slot time much. Actually in my model, slot time ≈ 32s decode (floor) + prefill 1-2s. So retry ≈ same cost. Unless you allow the retry stream to go faster than 20 tok/s: if the machine has spare bandwidth, you can run retries at higher concurrency. Ugh, over-engineering. I'll present the simple model and note the refinement: retries get full 64K prefix cache hits so their prefill cost is ~0; decode cost is unavoidable.
+
+Also — big one — the 20 tok/s floor and 640-token outputs mean the GPU is idle-ish? No: 20 tok/s × 640 = 32 s. That's inherently a long time and you need B slots to fill it. So the real metric is streams-per-dollar.
+
+Another important angle: since output is tiny (1%) and 90% is cached prefix, the workload is prefill/attention-heavy, capacity-heavy, and largely insensitive to raw TFLOPS. So don't buy for FLOPS, buy for memory capacity + bandwidth per dollar. RTX PRO 6000 (96GB, 1.79TB/s, ~$8-17k) or 5090 (32GB, 1.79TB/s, $2-3k). Per-dollar bandwidth: 5090 is much better ($1.79TB/s / $2.5k vs /$16k). But 5090 can't hold fp8 27B + KV. With int4 weights (15GB) + fp8 KV: 32GB gives 17GB for KV → shared prefix 7.2GB + ~12 streams×0.84 = 10GB. So B_mem ≈ 12 on a single 5090! And bandwidth allows ~... grouped: 144 GB/s fixed prefix + 16.8×B; 5090 usable 1.5TB/s → B≈70 bw-limited but memory-limited to 12. So 12 streams on one 5090 at $2.5k vs 76 on a $16k card ($210/stream vs $100/stream roughly). Hmm interesting, let me actually compute. If PRO 6000 is $16,000 (current inflated price) vs 5090 at $2,500 (2026 price? 5090 might be ~$2,500-3,000 given memory shortage). Then:
+
+5090: $2500 for 12 streams → $208/stream
+PRO6000: $16000 for ~50-76 streams → $210-320/stream
+Roughly a tie! And with the launch price ($8.5k) PRO 6000 would win. Card prices have inflated in this scenario (GDDR7 shortage). This makes the answer genuinely interesting and price-sensitive — which is exactly the right thing to tell the user: at current inflated prices the answer flips; run the calculator with today's quotes.
+
+Also power: 4×5090 = 2400W + host vs 1×600W. Electric cost in Tokyo ~ ¥30/kWh. For 24/7: 2.4kW × 8760 h × $0.20 = $4,200/yr. That's material! Include power in TCO $/hr. 5090 at 575W each: 4 cards = 2.3kW → $0.46/hr electricity. PRO 6000 600W → $0.12/hr. H100 700W → 0.14. So power per stream: 5090 $0.038/stream-hr vs PRO6000 $0.0016/stream-hr? Let me compute properly: per stream-hour cost = (P_hr_total)/(B).
+
+5090 (1 card, B=12): ($2500/26280amortized=$0.095 + power $0.115/hr for 0.575kW at $0.20) ≈ $0.21/hr → /12 = $0.0175/stream-hr → × (32s/3600h) = $0.000156/attempt → /p. So ~$0.0002-0.0003 per task. That seems absurdly cheap. 640 tokens output... per 1M output tokens: streams×20 tok/s...
+Let me sanity check: 12 streams × 20 tok/s = 240 tok/s → 864k tokens/hr → $0.21/hr → $0.24 per 1M output tokens. Plausible-ish for local (cloud is cheaper). Hmm, that seems too cheap given only 12 streams. Let me recheck: 240 tok/s × 3600 s = 864,000 output tokens/hr. Yes. And each task is only 640 output tokens → 1,350 tasks/hr → $0.000156/task. OK.
+
+For PRO 6000 at $16k: amortized $0.61/hr + power 0.12 = $0.73/hr, B=50 → 50×20×3600 = 3.6M tok/hr → $0.20/1M tokens. Same ballpark. So 5090 slightly better per token, similar per task. And 4× PRO 6000 wouldn't help unless memory-limited...
+
+Hmm, but wait: is B really memory-limited at 12 for a 5090? Then per-task cost of a 5090 ≈ 0.00016/p. With p=0.85, ~$0.00019. That's ~¥0.03 per task. Impressively cheap. Whereas cloud API for 27B-class would be maybe $0.5-1/1M output... comparable actually.
+
+Let me double check the amortization: 3 years × 8760 = 26,280 h. That's an aggressive 24/7 assumption; realistic 40% duty → but then $/hr doubles while you also aren't using it. For cost-per-task accounting you should amortize over actual useful hours: price/26280 counts the full calendar life. Fine, keep it as "ownership cost per calendar hour, assuming 24/7 uptime."
+
+OK. Also I should include the electricity + host + network and the fact that in Tokyo, 600W continuous is fine but 4×5090 = 2.3kW needs 200V circuit.
+
+Honestly the analytical core is:
+
+Reformulate cost: /task = P_/hr ÷ (B × 112.5 × p), B limited by capacity & bandwidth at the 20 tok/s floor. (If prefill can't be hidden, add a term.)
+B is set by (VRAM − weights)/KV_per_256... etc.
+The dominant lever is KV bytes/token × 64K, i.e., quantize KV to fp8 → 2×, and check the serving stack does shared-prefix grouped attention → up to B× on bandwidth.
+Then p (retry) is a pure multiplier ≥1 and, critically, quantization may lower p.
+Conclusion: rank by "48–96GB single card with big bandwidth per dollar" → 1× RTX PRO 6000 (if you can get it near MSRP) or 2× 5090 (each as an independent replica, TP not needed... wait 27B int4 = 15GB fits on one 5090, so 2×5090 = 2 replicas, no TP!). That's the cleanest: buy N×5090, one replica each, don't use TP. B=12 each → 2×5090 = 24 streams for $5k. vs 1× PRO 6000 = 50 streams for $16k → $208 vs $320/stream. 5090 wins on capex at current prices but power/rack density worse.
+
+But careful: int4 15GB on a 32GB 5090 leaves 17GB for weights+KV: prefix 7.2 (fp8 KV) + 12×0.84=10 → total 32.2. Tight. With fp16 KV it'd be 14.4+... no. So fp8 KV is nearly mandatory. Also int4 27B accuracy risk — and the user has a pass-rate requirement! So this is exactly where the p-coupling bites: the cheapest config requires int4, which may drop p. Good narrative.
+
+Hmm, wait. Let me reconsider whether B_mem calc is right: is the shared prefix KV stored once globally? Yes with prefix caching refcounting. But vLLM by default limits --num-gpu-blocks-override/gpu_memory_utilization. And crucially, vLLM's prefix caching will share blocks across requests only if they hash identically. Fine.
+
+Also: 57.6K tokens prefix = 57.6K × 131072 B (fp8) = 7.55 GB. Yes.
+
+Let me also double check KV/token: 64 layers × 2 (K and V) × 8 kv_heads × 128 head_dim × 1 byte (fp8) = 131,072 B. Yes = 128 KiB/token. 64K tokens = 8 GiB.
+
+Now what if the model is -3-27B: 62 layers, 16 KV heads? I recall *** 3 uses much larger head_dim... Gemma3 27B: head_dim 128, num_kv_heads 16? If 16 kv heads, KV doubles → 16 GiB at 64K. That would hinge the answer. I'll present a table of KV/token for a few plausible 27B configs and note "your KV/token is the #1 input — measure it". Let me maybe verify *** 3 27B config quickly with a search? Might be worth one search. Also Qwen3-32B config. Actually the user said 27B, likely *** 3 27B () or maybe Qwen3-27B? Hmm. I'll parametrize and give three presets.
+
+Let me search for *** 3 27B KV cache size per token to be accurate.
+
+Actually, let me limit searches to keep it efficient: one search on *** 3 27B GQA/KV cache, one on vLLM cascade attention / Hydragen for shared prefix. Then write the model.
+
+Let me do it.
+
+Actually also worth checking: is there a "27B" model with MLA (***)? No, 27B dense.
+
+Let me search.
+
+Ran commands
+1
+Searched for "Gemma 3 27B config num_key_value_heads head_dim 62 layers KV cache size per token"
+
+Thought for 20 seconds
+
+The repo is unrelated to the question (it's a physics research repo). The user asks a hardware cost analysis question. I should probably produce an analysis document. Let me think about whether the repo context matters — it's a research repo about chiral ORF (gravitational wave). The question seems unrelated; maybe it's a general question the user asks in this workspace. I'll answer with analysis, possibly writing a markdown doc into the repo? The user says "请帮我判断：在常见的候选硬件里，哪一种每完成一个任务的成本最低。" They want an answer. I could deliver a markdown report in the repo. That seems reasonable — this is a document-producing session. But maybe they just want the answer in chat. Given *** agent mode with a repo, likely they want a document. I'll do a careful quantitative analysis and write a report file, then present it, and give the key answer in chat.
+
+Let me get key facts right and search for current (Dec 2026) prices: RTX 5090, RTX 6000 Ada/Pro 6000 Blackwell, H100/H200 rental, B200, A100, Mac Studio M3/M4? Also electricity prices in Japan (Tokyo ~¥30/kWh). Let's search a few.
+
+Key modeling:
+
+Task: 27B model, 64K context, cache-hit:new-input:output = 90:9:1 → outputs = 64K/100 = 655 tokens output per task. New input 5900 tokens, cached prefix 57,600 tokens.
+
+Wait: 90:9:1 of 64K total → 57.6K cached, 5.76K new input, 0.64K output. Output ≈ 655 tokens.
+
+Hard constraint: ≥20 tok/s decode per stream. With 655 output tokens, decode time at 20 tok/s = 32.8s minimum. So per-task throughput per stream is at most 1 task/~33s. To be cost-competitive, throughput matters: cost per task = (instance hourly cost) / (tasks per hour).
+
+Throughput = batch size B (concurrency) × tasks per hour per stream = 3600/(decode_time_below?) Actually with continuous batching, tasks/hour ≈ B × 3600/(per-task latency). If decode at 20 tok/s per stream, per-task stream time = 655/20 = 32.7s → 110 tasks/hour/stream. With B=32 streams: 3520 tasks/hour per node approximately (ignoring prefill).
+
+Prefill: 5.76K new tokens cached-hit? No — cache hit 57.6K tokens are cached (no compute), 5.76K new tokens need prefill. Prefill cost per task = 5760 tokens. At ~2000-5000 tok/s prefill aggregate for 27B on one GPU... Prefill is compute-bound. 5760 tokens prefill at say 3000 tok/s = 1.9s. Compared to 33s decode, negligible-ish. Good — KV cache reuse (prefix caching) reduces prefill massively. But note: storing 57.6K KV cache for 27B. With **-3-27B's sliding window, KV per token is tiny (global layers only 10). But generic 27B (e.g., Qwen3-32B?) KV per token: 2 × layers × kv_heads × head_dim × bytes. Let's take Qwen3-32B: 64 layers, 8 KV heads, 128 head_dim → 2648128*2 = 262KB/token fp16. 64K → 17 GB. ***-3-27B: 82KB/token → 5.2GB at 64K (plus sliding window buffer). Big spread. I should handle both: a "full-attention 27B" (17GB/64K fp16, 8.6GB fp8) and ***-3 (5GB). This matters hugely for the memory footprint → how many streams fit → cost per task.
+
+Model weights: FP8 ~27GB, FP4/INT4 ~15GB, BF16 ~54GB.
+
+Decode speed constraint: memory-bandwidth-bound. Per-stream decode speed ≈ BW / (bytes per token read) when batch=1. At batch B, weights read amortized, but KV cache read per stream per token grows. For long-context, KV read at 64K tokens dominates: 17GB read per token per stream for full-attention model — that's brutal. Actually per token decode, each stream reads its whole KV cache: 17GB for 64K full-attention fp16. With 1792 GB/s that's ~9.5 tok/s *** for one stream. That fails the 20 tok/s constraint on a single RTX PRO 6000 unless KV is fp8 (4.75 tok/s… worse? no: 8.6GB → 19 tok/s; still marginal). Hmm important: long context 64K makes decode KV-read-bound, not weight-bound, at these lengths.
+
+But wait: ***-3 27B with sliding window: only 10 global layers, KV per token 82KB → 64K = 5.2GB read per token → at 1792GB/s = 344 tok/s. Very different. So model architecture matters enormously.
+
+So the answer must be architecture-aware. For a generic full-attention 27B at 64K, decode is dominated by KV reads. Solutions: GQA + smaller KV, FP8 KV cache, or... the "cached prefix" 57.6K is a fixed prefix shared across all tasks! That's crucial: the prefix KV is shared — with prefix caching in vLLM, shared prefix blocks can be shared across requests (vLLM does this only within the same block content; vLLM supports automatic prefix caching with copy-on-write? vLLM caches blocks and can share identical blocks across requests — yes, hash-based block sharing means the same prefix blocks are stored once and shared, no per-stream duplication). But attention still reads them per stream per token (unless using special kernels). Actually SGLang RadixAttention shares memory but still reads KV in attention for each query token. So FLOPs & bandwidth for attention over 64K prefix per decode step per stream: reading 5.2GB per stream per token × 32 streams = way beyond bandwidth. Hmm, but the cached prefix KV is shared in memory → the reads could hit L2 cache across streams if batched simultaneously (same blocks). In practice, batched decode over shared prefix reads the same KV once per batch if processed as one big GEMM? No—each stream has different query but same K/V blocks; you can concatenate queries and do attention with shared KV (like a batched matmul with shared K), which reads each KV block once for the whole batch. That's actually how paged attention with shared prefix works in a single batched kernel? In FlashAttention varlen with prefix sharing, different sequences in the batch share the same prefix K/V pages; the kernel still loads them per sequence block (in different work partitions), but L2 cache helps a lot (128MB L2 on Blackwell? RTX PRO 6000 has 128MB L2; H100 50MB). Efficient kernels (e.g., chunked prefill / "shared prefix" optimization, or Hydragen-style) can achieve real sharing.
+
+This is getting deep. I should build a model with parameters and be honest about the dominant uncertainties, compute cost per completed task including retries.
+
+Retries: pass rate p; expected attempts = 1/p. Plus, retry reuses cached prefix, so marginal cost per retry ≈ same as task. So cost per "correct" task = cost per attempt / p. Key insight: quality/pass-rate differences between hardware choices come from quantization (FP8/FP4 vs BF16) — quantized weights reduce pass rate, which multiplies cost. Also this effectively means: if FP4 lowers pass rate by, e.g., 3pp absolute (90→87), that's ~3.4% more attempts; more important is if you drop to 4-bit aggressively and pass rate falls to 80%, cost ×1.125.
+
+Also: 27B with 64K, per task output 655 tokens — tasks/hour determined by decode speed & batch.
+
+Let me set up an analytical model:
+
+Notation:
+
+b: bytes per weight param (0.5 for FP4, 1 FP8/INT8, 2 BF16)
+W = 27.4e9 * b bytes
+kv_per_token = 2 * n_layers_kv * n_kv_heads * head_dim * kv_bytes
+For full-attention 27B: assume 64 layers, 8 KV heads, 128 dim → 256KB/token fp16, 128KB fp8.
+Hmm, which 27-32B models: Qwen3-32B (64 layers, 8 kv heads, 128) → 262KB/token fp16. -3-27B → 82KB (sliding window). Qwen2.5-32B similar to Qwen3-32B. *** Small 3 (24B): 40 layers, 8 kv heads, 128 → 164KB.
+I'll do "generic full-attention 27B (GQA 8 kv heads, 64 layers)" = 256KB/token, and "-3 27B hybrid SWA" = 82KB/token, and note results.
+
+Decode time per token per stream (batch B, N streams):
+Memory traffic per decode step ≈ W (once per GPU per step, shared across batch) + B × C_kv where C_kv = KV bytes read per token = kv_per_token × 64K... but shared prefix means only new-token KV grows; still attention reads prefix.
+
+Effective: time per step ≈ (W + Σ_i KV_i) / (BW × efficiency). With shared prefix reads, if kernel exploits sharing, Σ reads ≈ N_unique_prefix_blocks + per-stream private suffix.
+
+Two regimes:
+(a) naive: reads = B × 64K × kv_per_token
+(b) prefix-shared: reads = 57.6K×kv + B×6.4K×kv (approx)
+
+Real vLLM/SGLang: prefix is shared in memory but attention kernel doesn't dedupe across batch → regime (a) with L2 help. I should mention this as a real lever (Hydragen / chunked prefill / "prefix-cache aware" kernels), and note that for 27B at 64K with GQA-8, regime (a) bandwidth cost is huge: 32 streams × 17GB = 544GB/step. Impossible. So batch is limited. Per-stream token rate at batch B: speed = BW_eff / (W + BK) where K = 64Kkvpt.
+
+Constraint per stream ≥20 tok/s means (W + BK)/BW ≤ 1/20 → BK ≤ BW/20 - W. For RTX PRO 6000 (1792 GB/s, ~70% eff → 1250 GB/s effective for decode? Let's use efficiency 0.75 → 1344): BW/20 = 67GB. W(fp8)=27GB → B*K ≤ 40GB. With K=17GB → B≈2.3! So only 2 streams. Ouch. With FP8 KV: K=8.5GB → B≈4.7. So ***-3-like KV (5.2GB) → B≈8.
+
+Hmm this is the crux: at 64K context with full attention, the decode bandwidth constraint means tiny batch → throughput ~ 20-60 tok/s aggregate? No: aggregate = B × 20 tok/s. With B=2, aggregate 40 tok/s, i.e., 655-token tasks: 40/655 = 0.061 tasks/s = 220 tasks/hour.
+
+With H200 (4.8 TB/s, 141GB) — same K, W: BK ≤ 48000.75/20 - 27 = 180-27 = 153GB → B≈9 (K=17GB), or with prefix sharing B much higher. So H200 gives ~9× the throughput of a single RTX PRO 6000 in this regime, at ~$2-2.5/hr (H200 pricing Dec 2026?) vs RTX PRO 6000 rental $1.7-3.4/hr. So H200 could be cheaper per task! Interesting.
+
+But wait — this regime (a) is pessimistic and fixed by kernel efficiency. Real-world: vLLM with prefix caching still re-reads. However there's a huge lever: the KV cache for the shared prefix could be offloaded / recomputed? No—recompute of 57.6K prefill per task on H100: 57.6K tokens prefill at maybe 10K tok/s = 5.8s, vs decode 33s. Actually that's interesting: recomputing prefix is only ~6s, so caching prefix is not even critical for latency, but it does add compute. Hmm, but prefill is compute-bound and cheap per token; total per task prefill 64K tokens at 10-20K tok/s = 3-6s. So maybe just skip KV cache and recompute? Then decode still has to read the KV of the full context as it grows — same bandwidth problem, unless... decode reads full KV regardless. So the bandwidth cost of long-context decode is unavoidable per stream; only kernel sharing can amortize.
+
+Key insight then: for 64K decode at 20 tok/s per stream, the bandwidth needed per stream = K × 20. For generic full-attention GQA-8 27B fp16 KV: 17GB × 20 = 340 GB/s per stream. That's a hard physical per-stream demand. A 1792GB/s card supports ~5 such streams at best (with zero weight cost), realistically 2-4. A 8TB/s B200 supports ~20. This is the whole story: cost per task ∝ price/bandwidth at a fixed bandwidth-per-stream requirement. And the retry factor multiplies by 1/pass_rate. And FP8/FP4 KV quantization halves/quarters the bandwidth need → directly multiplies throughput. So KV precision is the biggest cost lever, not the GPU.
+
+Also note: if the model is ***-3-27B (SWA), K = 5.2GB → 104 GB/s per stream → 1792GB/s card supports ~12-16 streams. Much friendlier.
+
+So the recommendation:
+
+Cost per task ≈ (price/hr) / (3600 × B × 20 / (655 × 1/p)) ... let me formalize:
+
+tasks/hour = B × 3600 / T_task, T_task = 655/20 = 32.75s (at exactly 20 tok/s; if faster, latency lower but the constraint is a floor). Actually we should compute actual per-stream speed and throughput; if speed > 20 we get more throughput. So tasks/hour = B × 3600/(655/v) = B × 3600 × v/655 where v = per-stream tok/s. And v ≥ 20 required → B ≤ Bmax(v). Best to compute directly: aggregate tok/s = BW_eff / (W + B*K) × B ...
+
+Let me write a small script to compute cost/task across configs, using:
+
+aggregate throughput (tok/s) = min over constraints:
+bandwidth: BW_eff / (W + B·K) × B
+per-stream: BW_eff/(W + B·K) ≥ 20
+compute: FLOPs limit (prefill attention, decode attention FLOPs) — for 27B dense, decode FLOPs per token = 227e9 ≈ 54 GFLOPs + attention 2Ld... At B=10 and 50 tok/s → 27 TFLOP/s, fine for these cards (FP8 ~ hundreds). Attention FLOPs at 64K: 2 * 64K * hidden2 ≈ small relative. Prefill: 5.76K new tokens at 227e9*5760 = 311 TFLOP per task; at 300 TFLOPS FP8 effective ~ 10% → 1s? Prefill is fine.
+memory capacity: W + B·K_total(64K) ≤ capacity. K_total = 64Kkvpt (shared prefix counted once, but vLLM shares blocks so capacity ≈ 64Kkvpt + B*small). But if not sharing... vLLM prefix caching does share identical blocks, so capacity is fine: 64K × kvpt = 17GB once. Good. But if each stream has distinct suffix, add B × 6.4K × kvpt.
+
+So capacity: 27GB weights + 17GB shared prefix + B×1.7GB suffix (fp16). On 96GB card: B up to ~25. Bandwidth limits earlier. Good.
+
+Then cost/task = hourly_cost × (1/3600) × (655/(v_agg/B?))... careful: tasks/hour = v_agg/655 where v_agg = B×v. So cost per attempt = price_per_hour × 655/(3600 × v_agg). Then cost per completed task = /p.
+
+Let me now choose candidates (Dec 2026 prices):
+
+RTX 5090 32GB, $2000-2500, 1792 GB/s. 27B FP8 doesn't fit with 17GB KV (27+17=44 > 32). FP4 (15GB) + fp8 KV (8.6GB) = 24GB + suffix... tight; B=1. Maybe fits B2. Limited.
+RTX PRO 6000 Blackwell 96GB, $16,000 (Dec 2026, up from $8.5K launch!) — that price surge matters. Power 600W. 1792 GB/s. → only 2× bandwidth of 5090 for 8× price. Bad value for pure decode-bandwidth tasks. Rental $1.7-3.4/hr.
+2× RTX 5090 (TP=2), 3584 GB/s, 64GB, ~$5000 — bandwidth equal to RTX PRO 6000 at 1/3 price, but TP over PCIe (no NVLink) hurts at small batch; still, memory capacity 64GB might be enough with FP4 weights + fp8 KV.
+H100 80GB PCIe (2 TB/s) / SXM (3.35 TB/s); H200 141GB 4.8 TB/s; B200 192GB 8 TB/s; MI300X 192GB 5.3 TB/s.
+Mac Studio M3 Ultra 819GB/s — too slow for 20 tok/s per stream at 64K full-attention; also low price per GB but bandwidth-bound.
+
+Given the bandwidth-per-stream argument, the answer likely: H200 (or B200/MI300X) rental, or a multi-5090 box; single RTX PRO 6000 is not the cheapest because of the GDDR7 price surge and because 64K decode is bandwidth-starved.
+
+Let me actually compute numbers. I need current prices. Let me search: H200 hourly price Dec 2026, B200 price, RTX 5090 price Dec 2026, MI300X/ MI355X, electricity Japan.
+
+Also note local run ("在本地跑") — user wants to run locally. So capex + electricity, maybe amortized over 3 years. Include both buy and rent options. "本地" suggests own hardware. I'll do capex-amortized (3yr, 60% duty) plus power, and mention rental as sanity check.
+
+Let me search prices.
+
+这个仓库是物理研究仓库，跟这个问题无关。我先把问题当成一个纯工程量化题来做，下面查几个 2026 年 12 月的实时价格再算。
+
+Searched the web
+
+Thought for 24 seconds
+
+Let me think about the actual modeling problem carefully. Then produce a deliverable document (Chinese) with a cost model and a spreadsheet/script.
+
+Task profile:
+
+27B model class (*** 3 27B is the archetypal 27B, sliding-window hybrid attention → tiny KV). But I should be careful: "27B 规模" generic. Key: 64K context, 90% cached prefix, 9% new input, 1% output.
+64K context: cached prefix 57.6K, new input 5.76K, output ~640 tokens (1% of 64K = 640). That's actually a decent output length.
+
+Per task token accounting:
+
+prefix cached: 57,600
+new input: 5,760
+output: 640
+Total 64,000.
+
+Decode constraint: ≥20 tok/s per stream. Output 640 tokens → 32 s decode minimum. Prefill of 5,760 new tokens at, say, 3,000 tok/s prefill for single stream on the hardware → ~2s. So decode dominates single-request latency.
+
+Key economics: cost per task = (GPU $/hr) / (tasks per hour).
+
+Throughput: decode is bandwidth bound. Per token generation, bytes read = weights + KV cache for batch. With batching, decode tokens/s scales sublinearly. Constraint per stream ≥20 tok/s means batch size limit: with bandwidth B and bytes per token per sequence kv, plus weights read...
+
+Let me build a proper roofline model:
+
+Decode step with batch size N at context length L (64K):
+
+weights read: W bytes (bytes per param × params) — read once per step regardless of batch (until compute-bound)
+KV read: N × L × kv_bytes_per_token
+
+Time per step ≈ (W + N·L·kv) / (B · η) where η efficiency ~0.7-0.85 at large batch.
+
+Per-stream decode speed = 1 / t_step. Constraint: t_step ≤ 50ms → per-stream ≥ 20 tok/s.
+
+So N·L·kv + W ≤ B·η·0.05.
+
+KV per token:
+
+*** 3 27B with hybrid: only 10 global layers, 81,920 bytes/token at FP16 → FP8 KV = 40,960 B/token. At 64K: 2.6GB per sequence FP8 (5.2GB FP16). Sliding layers negligible.
+A generic dense 27B (e.g., *** 2.5 32B-ish, or "***-3-27B") with GQA 8 KV heads, 64 layers, head_dim 128: 2×64×8×128×2 = 262,144 B/token = 0.26MB/token → at 64K = 16.8 GB per sequence! That's huge. That changes everything — with 16.8GB/seq KV, batch of 4 = 67GB just KV.
+
+This is a huge fork. Gemma3-27B's hybrid attention is a special case; a "generic 27B" with full attention GQA 8 heads would be 16 GB KV per 64K sequence → batch is limited by memory, and per-sequence bandwidth costs.
+
+Let me consider both: "architecture A: dense full attention GQA" KV ~0.26 MB/token, "architecture B: hybrid sliding window (Gemma3)" ~0.041 MB/token FP8.
+
+Now the memory capacity constraint: weights + N × 64K × kv.
+
+Weights: 27B at FP8 = 27GB; at FP16 = 54GB; at 4-bit = ~15GB (quality risky for a verifiable task; pass rate matters!).
+
+Important insight the user is hinting at: pass rate p < 1 means retries, so effective cost per successful task = cost_per_attempt / p. And quantization may lower p. So cost per completed correct task = attempt cost / p. This is the key "trap": the cheapest-feeling option (aggressive quantization / consumer GPUs) might lower pass rate and thus raise cost per solved task. Also, the "correctness" verification means output quality matters.
+
+Caching prefix: 90% cached. Note prefix caching saves prefill compute, and also for the "cached" part KV is resident. Actually caching requires keeping that KV — the 57.6K cached prefix per distinct prefix. If the long-lived prefix is shared across tasks (one common prefix), then it can be shared in memory across requests with prefix caching (radix attention), so KV cost of the prefix amortizes. That's a key point: 57.6K prefix, if shared, costs 2.4GB once (Gemma3 FP8) or 15GB (dense GQA), not per stream. If there are many distinct prefixes (per-document), memory multiplies.
+
+Let me now do the numbers with a script rather than by hand. Design candidates:
+
+RTX 5090 32GB (1×) — 27B must be 4-bit (~15-16GB), KV: Gemma3 FP8 2.6GB/seq → maybe 3-4 seqs. Per-stream ≥20 tok/s: t_step ≤50ms; W=16GB, B=1.79TB/s, η=0.6 (small batch) → W/B = 9ms. Good, so bandwidth allows. Compute-side: small batch, pp=640 tok/s per stream × N... fine.
+2× RTX 5090 (64GB)
+RTX PRO 6000 96GB (1×) — 27B at FP8 fits (27GB) plus KV. 1.79TB/s.
+RTX PRO 6000 96GB ×2
+H100 80GB (rented ~$2.5-3/hr) / H200 141GB ($3.1-3.7)
+B200 (~$4.2-4.9)
+MI300X 192GB ($1.71-2.59) — 5.3TB/s, great $/TB/s but vLLM support is now decent.
+Mac Studio M3 Ultra 512GB (~$10k, 819GB/s) — cheap $ but low bandwidth; decode per stream 20 tok/s at 4-bit ok-ish, but batch throughput poor.
+CPU/DRAM (8-channel) — no.
+GB10 DGX Spark 128GB, 273GB/s — too slow for batch.
+2× RTX 4090 48GB, L40S 48GB ($0.79/hr).
+
+Key metric: $/task. Let me define the model precisely and compute.
+
+Bandwidth-based time per decode step: t = (W + N·L·kv) / (B·η).
+Per-stream tok/s = 1/t ≥ 20 → t ≤ 0.05s.
+
+Cost per task = P_hour/3600 × T_task where T_task = prefill_time + output_tokens × t_step (since steps are synchronous with batch, per-stream speed = 1/t_step). Actually per-task wall time in a batched system = tokens_out/t_step... yes each stream advances one token per step, so stream speed = 1/t_step; task time ≈ out·t_step + prefill. Tasks per hour = N / T_task (all N streams busy). Plus prefill compute: cached prefix costs nothing except KV memory; new input 5,760 tokens prefill compute = 2·27e9·5760 FLOPs = 311 TFLOP (causal ~half → 155 TFLOP). At FP8 on 5090 (~660 TFLOPS dense FP8? 5090 has 209.5 TFLOPS FP16 dense... H100 989 TFLOPS FP8) prefill of 5.7K tokens takes ~0.5–1.5s and with batching, prefills interleave. I'll include prefill cost as a compute-time term with conservative efficiency.
+
+Let me be careful about prefill: it can be significant. 5,760 tokens prefill per task; with chunked prefill it consumes FLOPs. Let me compute via arithmetic intensity: prefill FLOPs per task ≈ 2 × 27e9 × 5760 × 0.5(causal) ≈ 155 TFLOP. On a 5090 at ~200 TFLOPS FP16 dense with 30% MFU → 60 TFLOPS → 2.6s. On H100 FP8 ~ 800 TFLOPS at 40% → 320 → 0.5s. Hmm, so prefill ~0.5–2.6s, and decode: 640 tokens × 50ms = 32s per stream. So decode dominates by 10x+. Good — prefill is secondary but I'll include it.
+
+But wait — if decode dominates and is bandwidth-bound, then cost per task ∝ P_hour / (N_eff × B/Wish). And N is limited by the per-stream 20 tok/s constraint: N ≤ (B·η·0.05 − W)/(L·kv).
+
+For Gemma3-27B hybrid, kv(FP8)=41KB/token, L=64K → 2.62GB per seq.
+
+5090: B=1.79e12, η=0.75 → Bη·0.05 = 67.2 GB per step budget; minus W 16GB (4-bit) = 51GB → N ≤ 19.4. But memory capacity: 32GB − 16GB weights − overhead 2GB = 14GB → only 5 seqs. Memory-bound! N=5.
+Throughput = 5/32s ≈ 0.156 task/s... wait per task 640 output tokens, per-stream 20 tok/s → 32s; N=5 → 5/32 = 0.156 tasks/s → 562 tasks/hr. Cost: $7000/(3yr) capex... Let me do $/hr of ownership.
+RTX PRO 6000 96GB: W=27GB FP8, memory 96-27-3=66GB → N≤25 KV-limited; bandwidth limit: Bη0.05=1.79e120.750.05=67GB; minus 27 = 40GB → N≤15. So N=15 → 15/32 = 0.47 task/s = 1690/hr. Cost/hr ownership of $16k card ≈ $16k/(3yr×6000h) = $0.89/hr + power 0.6kW×$0.15 = $0.09 → ~$1.0/hr → $0.0006/task?? That seems absurdly cheap — hmm, 1690 tasks/hr × 640 output tokens... that's per-stream 20 tok/s × 15 streams = 300 tok/s aggregate which for a 27B at FP8 on 1.79TB/s is plausible (27GB × 20 tok/s single stream = 540GB/s; 15 streams → but bandwidth is shared...).
+
+Wait, contradiction: single-stream 20 tok/s at FP8 requires W/B = 27GB/1.79TB/s = 15ms → 66 tok/s solo. With 15 streams each 20 tok/s, total 300 tok/s requiring 27GB×300 = 8.1TB/s from weights alone — impossible. I messed up: with batch, weights are read once per step for all streams. So step time = (W + N·KV_total)/B. With N=15: W=27GB + 15×2.62GB=39GB → 66GB per step / (1.79e12×0.75) = 49ms → 20.4 tok/s per stream. OK that's consistent — the arithmetic is right. Total throughput 15 streams × 20 tok/s = 300 tok/s aggregate; bytes per step 66GB/49ms = 1.34TB/s. Fine. Each stream's "share" is small because W is amortized. Yes right.
+
+So cost per task is tiny in absolute terms: 1690 tasks/hr at $1/hr → $0.0006/task. Divide by pass rate p (e.g., 0.7 → $0.00086). These numbers are all sub-cent, so relative ranking is what matters. Good.
+
+Also should include latency/queueing? No, steady-state throughput.
+
+Now compute for dense-full-attention 27B (kv 0.26MB/token FP16, 0.131 FP8): 64K → 16.8GB FP16 / 8.4GB FP8 per seq.
+
+5090 32GB: 4-bit weights 16GB → 14GB for KV → 1 seq at FP8 (8.4GB) → N=1, per-stream speed = ? step time = (16+8.4)/1.34TB/s = 18ms → 55 tok/s. N=1 → 1/32s = 112 tasks/hr. Terrible. Cost $7k card... ~$0.01/task.
+H200 141GB FP8 27GB weights, 114GB KV / 8.4 = 13 seqs; bandwidth 4.8TB/s: step = (27+13×8.4=109GB)/ (4.8×0.8=3.84TB/s) = 28ms → 35 tok/s per stream ok. N=13 → 13/32s = 1462/hr; at $3.7/hr → $0.0025/task.
+MI300X 192GB: 192-27 = 165GB /8.4 = 19; bandwidth 5.3TB/s×0.7=3.7; step = (27+160)/3.7TB = 50ms → borderline 20 tok/s; N≈13-15. At $1.71/hr → ~$0.0011/task.
+
+So the answer: KV-cache-bound. The winner is a machine with high GB-per-dollar of fast memory, i.e., MI300X (192GB HBM3, $1.71–2.59/hr, 5.3TB/s) — best $/TB/s and huge capacity; second RTX PRO 6000 96GB if buying; 5090 only works if the 27B uses hybrid/sliding-window attention or you shrink context via prefix caching... Hmm wait, but with dense full attention + 64K + needing many concurrent streams, the KV cache dominates.
+
+Wait, but there's an important point: since the prefix is long-lived and 90% cached, and if the same prefix is shared by all requests, prefix caching means the 57.6K KV is stored once and shared (vLLM automatic prefix caching / radix). Then per-stream KV for the unique part is just 9%+1% ≈ 6.4K tokens → 6.4K × 0.26MB = 1.7GB (dense FP16). That dramatically changes capacity. But the compute per step still reads the full 64K KV per stream for attention (memory read of shared prefix KV happens N times per step unless prefix sharing... you still must read it for attention). Actually with prefix sharing the KV tensors are shared but attention still reads them for each sequence → bandwidth read N×64K×kv per step regardless. So bandwidth cost per stream unchanged; only capacity shrinks. So prefix caching helps capacity a lot (10× for the 57.6K part).
+
+This is a crucial modeling nuance worth explaining: 缓存命中省钱省的是 prefill 计算 + 显存容量（可共享前缀），但 decode 每步的 attention 读写省不掉（vLLM 的 prefix cache 通过共享 block 省容量，不是省带宽）。
+
+So: with shared prefix, KV memory per stream ≈ (new 5.76K + output 640 + small) × kv, plus one shared copy of the 57.6K prefix.
+
+That means on a 5090: dense attention kv 0.26MB/token FP16, shared prefix 57600×0.26MB = 15GB... that alone busts 32GB with 4-bit weights. FP8 KV → 7.5GB shared + 16GB weights = 23.5GB, leaving 8.5GB → ~5 streams (6.4K×0.131MB=0.84GB each). Bandwidth: step = (16GB + 5×64K×0.131MB=42GB) = 58GB/1.34TB/s = 43ms → 23 tok/s. OK N=5. → 5/32 = 562/hr.
+
+Hmm so still the answer is capacity/bandwidth per dollar.
+
+Let me now be systematic and write a Python script computing a table across candidates, with explicit parameters and sensitivity. I need to decide which KV architecture to use as base. The user said "27B 规模" — candidates in common use: *** 3 27B (hybrid SWA), Qwen3-32B (dense GQA 8 KV heads, 64 layers), *** Small 3.1/3.2 24B (GQA 8 KV, 40 layers), Devstral 24B. Qwen3-32B: 64 layers, 8 KV heads, head_dim 128 → 26481282 = 262,144 B = 256KB/token FP16. Same as I used. Good — so "dense GQA 27-32B" = 0.25MB/token FP16.
+
+I'll present two KV regimes: "标准稠密 GQA (0.25MB/token FP16)" and "混合滑窗 (Gemma3-27B, 0.08MB/token FP16)". This materially changes the answer — so a key deliverable insight: the answer depends on architecture; recommend measuring.
+
+Now compute candidate list with realistic Dec 2026 prices. Let me search a few more: A6000/L40S/4090 prices, Mac Studio M3 Ultra price/bandwidth, and MI300X/vLLM support. And electricity price in Japan (Tokyo ~¥31/kWh ≈ $0.20/kWh) since user is in Tokyo. Good touch: local electricity at $0.20/kWh.
+
+Also key: pass rate p and retries. Expected attempts = 1/p for geometric. Retry cost: full new-input prefill again (prefix still cached, cheap) + output. So cost/success = cost/attempt / p. And note: a pass-rate difference of 2 percentage points can outweigh a 20% hardware cost difference. E.g., FP8 vs 4-bit quantization. Also strategy: best-of-n / verification with cheaper model? Not too deep.
+
+Also worth: if p is low, latency per success matters — 20 tok/s hard limit is per stream so retries just multiply time, not concurrency.
+
+Also consider: rather than maximize streams, note the constraint is per-stream ≥20 tok/s AND cost per task. Since cost/task = P/(N/T_task), we want to maximize N (bounded by memory capacity and 20 tok/s bandwidth budget).
+
+Let me also verify prefill cost matters marginally and include a term.
+
+One more thing: "每完成一个任务的成本最低" — cost per successfully completed task. So include p.
+
+Let me search a couple more price points: RTX 6000 Ada/L40S used, Mac Studio M3 Ultra 512GB price, and current MI300X vLLM quality. Also maybe "A100 80GB $0.9/hr"? A100 80GB: 2TB/s, 80GB, cheap ($1.2/hr). That might be a strong contender: cheap per GB. Let's check: A100 80GB SXM 2.03TB/s. FP8 not supported on A100 (no FP8) → FP16 weights 54GB, KV 0.25MB/token FP16 → capacity 80-54=26GB → shared prefix 14.4GB + 5.4K... no room. Bad. A100 80GB ×2? Then 2TB/s each. Meh.
+
+H200 141GB is the natural: buys capacity.
+
+Also 2× RTX 5090 with TP=2: 64GB, 1.79TB/s each but TP usually doesn't double bandwidth efficiency (each card reads half weights → effective 2× bandwidth for weights, but KV is split too). Actually TP=2 gives ~1.8-2× aggregate bandwidth for decode: per-step time halves. But PCIe interconnect (no NVLink) hurts. Include with 0.8 efficiency factor.
+
+Let me now gather a few remaining prices, then build the script.
+
+Prices to use (USD, Dec 2026, note dates):
+Buy:
+
+RTX 5090 32GB: $6,999 (Newegg Dec 10 2026)
+RTX PRO 6000 96GB WS: $16,000 (*** marketplace Dec 2026) — also mention $8.5k launch.
+RTX 4090 24GB: used ~$2,000? unclear. Skip or mark.
+Mac Studio M3 Ultra 512GB: ~$9,500? Need check.
+RTX 6000 Ada 48GB: ~$7,000 (launch $6,799; likely up).
+Rent:
+5090 $0.76/hr Vast median (Dec 1)
+RTX PRO 6000 $1.64–5.50, median $3.39; RunPod $2.49
+H100 $2.x, H200 $3.00 min / $4.19 median (Dec 8), MI300X $1.71 min / $2.59 median, B200 $4.21 min/$7.60 median
+L40S 48GB $0.79 (Thunder Compute)
+
+Important: with rental, $/task = rate/(throughput). With buying, capex amortization + power.
+
+Let me check Mac Studio and RTX 6000 Ada quickly. Also DGX Spark. Actually, to keep scope tight, I'll include: 1×5090, 2×5090, 1×PRO6000, 2×PRO6000, RTX 6000 Ada 48GB, H200, MI300X, B200, M3 Ultra 512GB, DGX Spark, and "2×4090 48GB". That's a solid comparison. But GPU count... fine.
+
+Let me search for Mac Studio M3 Ultra price and DGX Spark perf, and check whether MI300X/ROCm vLLM viable.
+
+Time budget: I should deliver a document + script. The user asked "帮我判断...哪一种成本最低". Deliverable: a markdown report with model, assumptions, table, recommendation, sensitivity, and the script that reproduces it. Save where? Repo is a physics repo — putting a random file there is odd. But the task is the deliverable. I'll create a folder like 99_存档/? No — better keep out of the research structure: create 30_工具_推理成本评估/? Hmm. The repo has a strict structure with README index. Adding a top-level folder for an unrelated task would pollute. Maybe .workbuddy/? That's workspace memory. I think a top-level 50_杂项_算力成本/ is odd for this repo.
+
+I'll ask? No — better to just do it and place it in a clearly non-research location, and mention it. Actually the least invasive: 99_存档/ is "已废弃的东西" — not right. I'll create top-level 20_讲解/? no, that's paper explanations.
+
+I'll create 40_杂项_算力成本评估/README.md + cost_model.py. Hmm, the repo README explicitly says 40_投稿包 was deleted. Using 40_ again might confuse. Use 50_杂项_推理成本/. And mention in the report that it's unrelated to the research line and can be moved/deleted, and that I did not touch the main index... Actually better: also add it to README index? That would be self-invited editing. I'll just note it.
+
+Hmm, but should I be wary: the user asked a hardware-economics question in a physics repo session. It's likely a genuine side question. Fine.
+
+Let me do remaining searches in parallel.
+
+Searched the web
+
+Thought for 48 seconds
+
+Let me think carefully about the actual modeling math rather than diving more into prices. This is a quantitative analysis question. I should produce a document (markdown, maybe with a Python model) in the repo... but wait — this is a physics research repo about ORF. Should I write a deliverable file? The user asked in chat for an analysis. Given *** agent mode, likely they want an answer. I'll produce a written analysis, possibly with a reproducible Python cost model file. Let me do the math carefully first.
+
+Setup:
+
+27B dense-ish model (assume *** 3 27B: 62 layers, but KV-heavy? Gemma3 27B has 52 sliding window layers → KV cache only 10 global layers → very small KV per token: 210161282 = 81,920 B/token FP16 ≈ 80 KB/token. So 64K context = 5.4 GB per stream! Great.
+But generic: many 27B use full attention, e.g., Qwen3-32B: 64 layers, 8 KV heads, 128 dim, FP16: 26481282 = 262,144 B = 256 KB/token → 64K = 16.8 GB per stream. Huge. So model choice matters enormously. Also *** Small 3.2 24B uses sliding window too.
+
+So there's a big insight: for 64K context, choosing a hybrid/sliding-window model (*** 3 27B) makes KV ~5.4GB/stream; a full-attention 27-32B gives 16-17 GB/stream. That drives the hardware decision.
+
+Task profile per task: cached prefix : new input : output = 90:9:1 of 64K = 57.6K cached, 5.76K new input, 0.64K output (~640 output tokens).
+
+Key insight #1: prefix caching only saves prefill, not decode. Decode attention still reads all 64K KV per stream per token. But wait—with sliding window layers, only 10 global layers read the full 64K; 52 layers read only 1024. So Attention memory reads during decode are dominated by the global layers.
+
+Key insight #2: the cost per task is not a single-number thing. It decomposes:
+
+Prefill: only 5.76K new tokens needs compute (cache hit avoids 57.6K). Cost ≈ 2NT flops /GPU throughput, compute bound.
+Decode: 640 output tokens × per-token cost. Per-token decode cost per stream when decode is bandwidth-bound = weight bytes read per step / BW. Sequential streams batch together, so weights are amortized across concurrency: with batch B, decode of B streams costs ~ ***(weight_bytes, B × KV bytes) / BW per token step per GPU. This is the critical formula: decode throughput doesn't scale linearly with batch; at large B, decode becomes KV-read-bound.
+Retry: throughput of tasks passes a checker at rate p; expected attempts = 1/p. But retries can reuse the same prefix cache, so the retried attempt costs prefill of 5.76K + decode again. Effectively cost multiplied by 1/p, and the decode cost multiplied by 1/p (output tokens regenerated). Actually retries billed fully except the cached prefix prefill which is nearly free.
+
+Key insight #3: The 20 tok/s per stream hard constraint means you need per-stream decode ≥ 20 tok/s, which in the KV-bound regime means: per-stream KV bytes per token must be read at ≥20 tok/s → per stream bandwidth requirement = 20 × KV_bytes_per_stream(=64K context × per-token KV bytes). Wait careful: at large batch, aggregate decode reads B × KV_per_stream bytes per step and produces B tokens per step. Time per step = total_bytes/BW. Per-stream tok/s = B/(time per step)... hmm.
+
+Let's define: per decode step, the GPU reads weights once (W bytes) + sum over streams of their KV (S × K bytes, K = KV bytes per stream at 64K) and produces S tokens. Time per step t = (W + S·K)/BW_eff. Per-stream speed = 1/t tokens/s. That's wrong: per stream speed is 1 token per step, so tok/s per stream = 1/t.
+
+So per-stream = BW/(W + S·K). For per-stream ≥ 20 tok/s: W + S·K ≤ BW/20.
+
+That's a very strong constraint! With BW = 1792 GB/s (5090), BW/20 = 89.6 GB. If K = 5.4 GB (Gemma3 hybrid, 64K), then S ≤ (89.6 - W)/5.4. With W = 15 GB (Q4) → S ≤ 13.8; with W=27GB (FP8) → S ≤ 11.6. If K = 16.8 GB (full attention FP16) → S ≤ 4.4 (Q4) or 3.7 (FP8) or 1.8 with FP16 weights (54GB).
+
+Hmm, and if KV is FP8, K halves.
+
+Now cost per task:
+tokens per task: prefill new 5.76K (compute), output 640 tokens.
+Time per task in steady state batch: decode contributes 640 steps × S streams... per-task decode time = 640 × t_step / 1 share... In steady state with S concurrent, throughput = S × 20 tok/s = 20S tok/s aggregate (at the constraint boundary). Each task needs 640 output tokens → tasks/s = 20S/640 (× p for retries needing extra).
+
+So per task GPU-seconds = 640/(20S) = 32/S seconds. Plus prefill: 5.76K tokens × 2×27e9 FLOP = 3.1e14 FLOP per attempt; amortized over the batch, GPU prefill throughput maybe ~1000-2000 tok/s per stream but batched ~ 3e4 tok/s? Actually prefill total tokens/s on 5090 for a 27B FP8 model: compute-bound, roughly 2·27e9 FLOP/token; 5090 FP8 dense ~ 660 TFLOPS (with sparsity 1350) → realistic 30-40% MFU → ~200 TFLOPS → 200e12/(5.4e10) ≈ 3700 tok/s. So 5.76K tokens ≈ 1.6 s of GPU time; batched same total.
+
+Decode 32/S seconds dominates when S < 20: e.g., S=12 → 2.7 s. Hmm both comparable. Interesting: so prefill isn't negligible even with 90% cache hit, because 5760 new tokens is a lot.
+
+Wait but there's tension: high S improves cost efficiency but the 20 tok/s constraint caps S. So the optimal hardware is exactly the one maximizing S at the 20 tok/s boundary, i.e., maximizing (BW/20 - W)/K = capacity-bandwidth product per unit cost.
+
+Effective "S_*** ≈ (BW/20 − W)/K_bytes_per_stream". Also memory capacity must hold W + S·K, which is automatically satisfied since S·K ≤ BW/20 − W ≈ 90GB... For 5090, 89.6GB < 32GB VRAM? No! Constraint: W + S·K ≤ 32 GB. So on a 5090 with W=15GB, only 17GB left → S ≤ 3 (K=5.4) — so VRAM capacity binds before bandwidth for long context. Interesting. So 64K context × many streams is capacity-hungry.
+
+Wait but prefix cache is shared: the 57.6K cached prefix KV is shared across all streams (one copy). Only the unique 5.76K new + 0.64K output differs. Hmm! That's important — with prefix caching + block sharing, the shared prefix KV stored once. But decode attention still reads it per stream (bandwidth cost per stream) unless Hydragen-style shared-prefix attention batches it.
+
+Two regimes:
+(a) No shared-prefix kernel (standard vLLM): capacity = W + shared_prefix_KV(57.6K) + S×(unique KV 6.4K). Bandwidth per decode step = W + S×K_full (each stream reads full 64K) — unless... hmm, actually vLLM with block-shared prefix: the attention kernel still gathers per-sequence KV; reads are physically the same memory but each sequence reads it separately → bandwidth cost S×full.
+
+(b) With shared-prefix batching (Hydragen / FlashInfer cascade / "shared prefix attention"), the shared prefix K/V is read once per step for all S streams → bandwidth = W + K_prefix + S×K_unique. That dramatically increases S_***.
+
+So the answer must handle this: whether the serving stack supports batched shared-prefix attention. This is one of the key "traps" in the question — 90% prefix hit is advertised as a 10x cost saving, but for decode-bound long-context workloads it saves only prefill compute, not decode bandwidth, unless you use shared-prefix attention kernels.
+
+Let me compute concrete numbers. Model: 27B dense, FP8 weights = 27GB; Q4 ≈ 15GB (AWQ/GPTQ), Q6 ~21GB. KV per token: depends. Let me param by K in KB/token:
+
+Full attention 27-32B, FP16: 256 KB/token → 64K = 16.0 GiB. Hmm 262144 B × 65536 = 17.2 GB (16 GiB). K_full = 17.2 GB.
+Gemma3-27B hybrid: 80 KB/token → 5.5 GB (5.1 GiB) at 64K.
+With FP8 KV: halve.
+
+Regime A (standard vLLM, no shared-prefix kernel), Gemma3-27B Q4 FP8 (W=27GB), 64K context, K=5.5 GB:
+VRAM 96GB (RTX PRO 6000 / H200): available ~90 → S ≤ (90−27−5.5)/0.7 GB? unique KV per stream = 6.4K×80KB = 0.55 GB → S ≤ 104 by capacity. Bandwidth constraint: S ≤ (1792/20 − 27)/5.5 = (89.6−27)/5.5 = 11.4. So bandwidth binds: S≈11, per-task decode time 32/11 = 2.9 s.
+
+But wait, "BW/20 − W": that's assuming per-stream 20 tok/s exactly. Higher S lowers per-stream speed. OK.
+
+For the RTX 5090 32GB: capacity: 32 − 27 − 5.5 = ~0 (needs W Q4 15GB) → S ≤ (32−15−5.5)/0.55 ≈ 21 by capacity; bandwidth S ≤ (89.6−15)/5.5 = 13.6. So S≈13 on a single 5090 with the hybrid model and Q4. Wow. And a 5090 costs $1.8k nominal but street $6.5-7k in Dec 2026 (!). Interesting but that's the reality of the memory crisis.
+
+Hmm, so cost per task essentially ≈ (GPU 
+𝑝
+𝑒
+𝑟
+ℎ
+𝑜
+𝑢
+𝑟
+)
+/
+(
+𝑡
+𝑎
+𝑠
+𝑘
+𝑠
+𝑝
+𝑒
+𝑟
+ℎ
+𝑜
+𝑢
+𝑟
+)
+.
+𝑇
+𝑎
+𝑠
+𝑘
+𝑠
+/
+ℎ
+𝑜
+𝑢
+𝑟
+=
+3600
+×
+𝑝
+/
+(
+32
+/
+𝑆
++
+𝑝
+𝑟
+𝑒
+𝑓
+𝑖
+𝑙
+𝑙
+𝑡
+𝑖
+𝑚
+𝑒
+)
+.
+𝐶
+𝑜
+𝑠
+𝑡
+𝑝
+𝑒
+𝑟
+𝑡
+𝑎
+𝑠
+𝑘
+𝑖
+𝑛
+𝑣
+𝑒
+𝑟
+𝑠
+𝑒
+𝑙
+𝑦
+𝑝
+𝑟
+𝑜
+𝑝
+𝑜
+𝑟
+𝑡
+𝑖
+𝑜
+𝑛
+𝑎
+𝑙
+𝑡
+𝑜
+𝑆
+/
+𝑐
+𝑜
+𝑠
+𝑡
+.
+𝑆
+𝑜
+𝑡
+ℎ
+𝑒
+𝑚
+𝑒
+𝑡
+𝑟
+𝑖
+𝑐
+=
+"
+perhour)/(tasksperhour).Tasks/hour=3600×p/(32/S+prefill
+t
+	​
+
+ime).CostpertaskinverselyproportionaltoS/cost.Sothemetric=" per GPU-hour ÷ S" roughly, i.e., cost per 20-tok/s stream-hour. That's a clean framing: per task cost ≈ (32 s/S) × ($/3600 per sec) × (1/p) ... plus prefill and retries.
+
+So the decision reduces to: cost per concurrent 20 tok/s stream = $/hr ÷ S_. And S_ is limited by min(capacity, bandwidth) constraints. That's a nice, defensible framework.
+
+Let me now build the list of candidate hardware with Dec 2026 prices:
+
+RTX 5090 32GB, 1792 GB/s, street ~$6,500–7,500 (Dec 2026), 575W.
+RTX PRO 6000 Blackwell 96GB, 1792 GB/s, $16,000-17,500, 600W.
+2× RTX 5090 (64GB, no NVLink, PCIe TP) ~$13-15k.
+H200 141GB, 4.8TB/s, $3.0-4.2/hr rent.
+B200 180GB 8TB/s, $4.2-7.6/hr.
+MI300X 192GB 5.3TB/s, $1.71-2.6/hr.
+Mac Studio M5 Ultra 512GB, 1.2TB/s, $5,499+ ... 256GB at $9,499. M5 Ultra 512GB price? "96GB or 256GB unified memory, or 512GB with the 80-core GPU", starts at $5,499. Need 512GB price — likely ~$9,000-10,000.
+DGX Spark 128GB, 273 GB/s — too slow? 273/20 = 13.6 GB budget ⇒ S ≤ (13.6−15)/... negative. Can't even meet 20 tok/s for a 15GB Q4 model single stream (15GB×20 = 300 GB/s > 273). So Spark fails hard constraint. Good — a clear elimination.
+4× RTX 4090/5090 etc.
+Strix Halo / Ryzen AI *** 395 128GB LPDDR5X 256 GB/s — fails.
+CPU-only (dual EPYC 12-channel DDR5 ~ 800 GB/s but prefill hopeless) — and 20 tok/s×15GB=300GB/s > 500... marginal, prefill of 5.76K tokens at CPU ~50 tok/s = 2 min. Fails on cost/time.
+
+Key point: 27B at FP8/Q4 with 20 tok/s per stream requires reading weights at 20×W = 300-540 GB/s for a single stream — that's the "minimum viable bandwidth" ***. Cards below ~600 GB/s can't do it at all. So: minimum entry barrier: RTX 4090 (1008) or 5090 (1792). Anything with < ~400 GB/s is out.
+
+Then within viable cards, the metric is $/hr per concurrent stream.
+
+Let me compute S_*** for each config properly, with both models (full-attention 27B and hybrid KV 27B), and both regimes (with/without shared-prefix batching).
+
+Define:
+
+W = weights GB (FP8: 27; Q4: 15)
+K_full = KV bytes/token × 64K
+P = 57.6K prefix KV (shared, stored once), U = 6.4K unique KV
+
+Regime A (standard): bandwidth per step = W + S·K_full; capacity = W + P + S·(U + margin)
+Regime B (shared-prefix kernel): bandwidth = W + P + S·U
+
+S_band = floor((BW/20 − W)/K) in A; (BW/20 − W − P)/U in B.
+S_cap = floor((VRAM·0.95 − W − P)/U)
+
+Also aggregate prefill compute might bind at high S; check later.
+
+Now numbers with Gemma3-27B hybrid FP8 (W=27, K=5.5, P=4.95, U=0.55):
+
+5090 32GB: cap: (30.4−27−4.95)/0.55 = -2.6 → fails! Interesting: 32GB with FP8 weights + 64K context of a hybrid model barely fits one stream. With Q4 W=15: cap = (30.4−15−4.95)/0.55 = 19; band A = (89.6−15)/5.5 = 13.6 → S=13. So 5090 must use Q4. Cost per stream-hour = $7000/(3yr?) Let's do per-stream cost properly later.
+PRO 6000 96GB: cap=(91−27−4.95)/0.55=107; band A = 11.4 ; band B = (89.6−27−4.95)/0.55 = 104. So A: S=11, B: S=104 (huge). Prefill compute then likely binds in B: aggregate prefill tokens/s needed = S × (5760 new tokens per task /(task duration)). Task duration at 20 tok/s = 640/20 = 32 s → prefill rate needed = 104×5760/32 = 18,720 tok/s. GPU prefill capacity ~3700 tok/s → binds! So in regime B, prefill compute binds, and the cost becomes prefill-bound: per task prefill GPU-time = 5760/3700 = 1.56 s. So per task ≈ 1.6s + decode 640 tokens... With prefill binding, actual S is set by prefill. Then cost per task = GPU seconds per task (decode time + prefill time). Decode time per task at S streams = 640/20 = 32s per stream but S streams in parallel → per-task GPU-seconds = 32/S; but with prefills interleaved, GPU-seconds per task = 32·S/(S... let me be careful.
+
+Simpler: cost per task in GPU-seconds = [decode GPU time + prefill GPU time] amortized. In continuous batching, GPU-seconds consumed per task = (time to generate 640 tokens for that task, but sharing weights read with S−1 others) + prefill seconds. Concretely GPU-seconds per task = 640 × (W + S·K)/(S·BW) + 5760·2N/(prefill_flops_rate).
+
+At S=104 with regime B: 640 × (27+104×0.55)/(104×1792) GB/(GB/s) = 640×(84.2/186368)= 0.289 s. Plus prefill 1.56 s → 1.85 s. So prefill dominates! Then it's better to lower S? No—cost per task decreases with S in the decode term, and prefill term independent of S. So total per-task GPU-s = 0.29 + 1.56 = 1.85 s. Hmm.
+
+But actually can we improve? Use FP4 weights? Prefill is compute-bound: FP8 at 3700 tok/s effective for 27B. The prefill ratio 9% of 64K = 5760 tokens per task is a lot: 5760 × 2 × 27e9 = 3.1e14 FLOP. On a 5090 FP8 (~660 TFLOPS peak) at 25% MFU = 165 TFLOPS → 1.9 s. On H200 FP8 (1979 TFLOPS dense) at 30% = 594 → 0.52 s. On B200 (4500 dense FP8? B200 ~ 4.5 PFLOPS FP8 dense) → 0.2 s.
+
+So cost per task is a blend. Let me just build a proper model in Python and compute for each hardware config. Also include retry factor 1/p and note that retries mostly re-run prefill (new input may change) + decode.
+
+Actually retries: if task failed, redo. Does the retry keep the same prefix? Yes, same task, same long prefix, but the 5.76K "new input" might be identical too (same question, just re-sampled answer) — then prefill is nearly free the second time (cache hit) and only decode re-runs (0.64K output). That's an important nuance: cost multiplier for retries = 1 byte-heavy but cheap: expected attempts for success = 1/p, expected extra attempts = (1-p)/p, and extra attempts cost mainly decode (640 tokens) not prefill (5.76K). But if retry adds corrective instructions, new input grows.
+
+Expected cost per success = [prefill_first + decode×Attempts] ... Let's define p = pass rate. Expected number of attempts = 1/p. Prefill for attempt 1 = full 5760; attempts 2+: if identical prompt, ~0 new input (fully cached). If retry modifies prompt (append error feedback), maybe +200 tokens. Decode = 640 tokens per attempt. So expected cost per solved task = prefill_once + (1/p)×decode.
+
+So per-task cost = [P_sec + (1/p)·D_sec] where D_sec is decode GPU-seconds at that hardware/config. With p=0.7, decode ×1.43.
+
+This is where the answer differs by hardware: cheap high-bandwidth cards win decode; expensive high-FLOPS cards win prefill. And it depends on p, which user says isn't 100%, unknown. So give break-even in p and in p range.
+
+Also important: the "work backward from the hard constraint" — 20 tok/s/stream is really about latency for a human or a pipeline. If it's a batch offline pipeline, 20 tok/s/stream is nearly free because you can just run many streams. Fine.
+
+Another crucial trap: 64K context per task × 90% cache hit means VRAM capacity per concurrent stream is dominated by unique 6.4K... only if sharing is on. Without block sharing, each stream holds full 64K KV → capacity kills concurrency. E.g., full-attention 32B: 17.2GB per stream → 96GB card holds 4 streams *** → S=4 → 32/4=8s per task decode. And on 5090 32GB, one stream of 17.2+27 = 44 > 32 → doesn't fit at all → must use ***-style hybrid or short... So model choice is decisive.
+
+I should also mention: strongly consider reducing 64K to what's needed; quantization of KV to FP8; and the possibility of using a smaller-but-better-on-task model — since 27B isn't a hard requirement, "the cheapest per task" may well be a 4B/8B/12B model that passes the checker at a higher rate... but they said fixed task with a 27B-class model presumably required for accuracy. Still, mention as an aside: the dominant lever is p and model choice, not GPU.
+
+Let me also verify some real numbers: 27B prefill throughput and decode on 5090. I'll trust estimates.
+
+Let me now decide deliverable: write a Markdown analysis document + a Python model that computes the table, in the repo. Where? Repo is a physics repo, no good place. I'd create a new top-level folder? The repo structure is curated with strict indices. Adding a random folder may be unwelcome; but user asked in this repo. Hmm. Maybe better to answer in chat primarily, and put the model + report in a scratch-ish place like 99_存档? No.
+
+I think the safest: create a self-contained folder like 30_硬件选型/ ? That conflicts with numbering conventions (10/20/90/99). Alternatively 20_讲解/ is for explanatory notes (N-numbered). Hmm, this isn't a physics note.
+
+Given ambiguity, I'll ask? The system says use ask_user for important ambiguities. But better: just deliver a report file at repo root? There is README_仓库总索引.md at root. A root-level file like 本地27B推理硬件选型_成本对比_2026-12-12.md seems acceptable and discoverable, plus a script. Actually I could put both in a new folder 35_运维_推理成本/. Hmm.
+
+Let me keep it minimal: one report md + one python script in a new folder 30_算力与部署/ with README? That adds structure the user didn't ask for.
+
+I'll do: 20_讲解/ is explanatory... no.
+
+Decision: put at repo root: 本地27B_成本核算_2026-12-12.md and 本地27B_成本核算.py. Simple, and mention I can move it. Hmm, but root clutter; the repo has a careful index. Maybe better one folder 99_存档/算力选型/ — no, "存档" = deprecated stuff.
+
+I'll use root files and offer to relocate. Actually — let me reconsider: maybe the user just wants the answer in chat, and the repo is incidental (they use this workspace). Producing a report file is a bonus. I'll produce the report file (presentable) and give the key answer in chat.
+
+Now let's do careful computation. Let me write the Python model and run it.
+
+Hardware candidates (Dec 2026, USD):
+
+RTX 5090 32GB, 1792 GB/s, street $6,800 (one-off), power 575W, FP8 dense ~660 TFLOPS (need care: 5090 FP8 ≈ 838 TFLOPS with sparsity? RTX 5090: 104.8 TFLOPS FP32; FP8 tensor ~ 838 TFLOPS dense per *** claims (with sparsity 1676). Let's say 700 TFLOPS FP8 dense; realistic MFU 30% → 210.
+RTX 5090 ×2 (TP2 over PCIe): 64GB, aggregate BW 3584 GB/s but TP2 doesn't fully double effective BW (each card reads half weights, so yes effective BW ~2x for weights; KV split too). Effective ~1.8x. Price $13,600.
+RTX PRO 6000 96GB 1792 GB/s, $16,500 (street), 600W. FP8 same as 5090.
+RTX PRO 6000 ×2 = 192GB, $33,000.
+H200 141GB 4.8TB/s, rent $3.4/hr (median ~$4.19; cheapest $3.00). Buy ~$25-30k (not always available). Use rental.
+B200 180GB 8TB/s, rent $4.21 min / $7.6 median.
+MI300X 192GB 5.3TB/s, rent $1.71 min / $2.59 median.
+L40S 48GB 864 GB/s, $0.79/hr.
+A6000 48GB 768 GB/s $0.35/hr.
+DGX Spark 128GB 273 GB/s $3,000-4,000.
+Mac Studio M5 Ultra 512GB 1.2TB/s ~$9,500? (256GB $9,499 per article; 512GB more). Let's estimate $12,000 and note uncertainty. Hmm risky. M3 Ultra 512GB used $9,500-11,500, 819 GB/s.
+RTX 4090 24GB 1008 GB/s, used ~$2,500-3,000 (2026 memory crunch: maybe $3,000).
+AMD Ryzen AI ***+ 395 128GB 256 GB/s — fails BW ceiling.
+CPU EPYC 9005 12-ch DDR5-6400 = 614 GB/s → single stream 20 tok/s needs 300GB/s for Q4 → possible marginally but prefill terrible. Mention exclusion.
+
+For owned hardware, cost per hour: amortize over 3 years? Better: convert capex to $/hr with a chosen utilization (e.g., 24/7 for 3 years = 26,280 h) + electricity. Or present cost per task directly with electricity and depreciation. Also should present "cost per 1M tasks" maybe.
+
+Let me just compute per-task GPU-seconds and then $/task using $/hr = capex/26280 + power.
+
+Let me write the script.
+
+Details for the model:
+
+Tokens: total 65536, cached 0.9 → 58982, new input 0.09 → 5898, output 0.01 → 655. Hmm 90:9:1 of 64K = 57.6K / 5.76K / 0.64K = 58982 / 5898 / 655. Let's use exact: cached=58982, newin=5898, out=655.
+KV per token: two model variants:
+"full attn 27B" (Qwen3-32B-ish): 64 layers × 8 kv heads × 128 × 2 × 2B = 256 KiB/token = 268,435 B → hmm that's 262144? 26481282 = 262,144 B = 256 KiB. At 64K → 17.2 GB (16 GiB).
+"hybrid 27B" (Gemma3-27B): 10 global layers × 16 × 128 × 2 × 2 = 81,920 B + 52 sliding × 1024 tokens fixed (252161282*1024 = 0.44 GB per stream constant) → per token 81,920 B → 5.37 GB at 64K + 0.44 GB window ≈ 5.8 GB.
+FP8 KV halves the per-token number; also note accuracy risk.
+Weights: FP8 = 27 GB, Q4 (AWQ/W4A16) = 15.5 GB, FP4 = 15 GB but compute quality.
+VRAM overhead: 3 GB runtime + fragmentation; use 92% usable.
+
+Decode model: per step GPU time = (W + S·K_read)/BW_eff where BW_eff = 0.75×peak (real kernels). Per-stream tok/s = 1/t_step. Constraint ≥ 20.
+Capacity: W + P + S·U + overhead ≤ VRAM.
+Where P = cached-context KV (shared once) and U = unique-part KV (new input + output, grows).
+For regime B (shared-prefix attention), also can share the whole prefix read once: BW per step = W + P + S·U.
+
+Prefill: FLOPs = 2·N·T_new·(1 + small attn term). At 64K, attention prefill flops: for new 5898 tokens attending to 64K: 2·2·L·T·C·d? attention flops ≈ 4·L·T·C·d_model? Let's approximate: 4·L·T·C·d = 4×62×5898×65536×5376 ≈ 5.2e16 — that's larger than the 2N·T = 3.2e14! Wait that's the QK and AV matmuls: per layer, 2·(T·C·n_heads·d) ×2 = for T=5898 queries, C=65536 keys, 32 heads, d=128: QK: 2·5898·65536·32·128 = 3.2e12 per layer; ×2 (AV) = 6.3e12; ×62 layers = 3.9e14. For *** hybrid, only 10 layers attend 64K, 52 attend 1K → much less: 10 layers × 6.3e12 = 6.3e13 + 52×(T·1024 part) ≈ 0.6e13. So full-attention prefill attention is comparable to MLP flops (3.1e14). Good, include it.
+
+So full-attention 27-32B at 64K: prefill ≈ 7e14 FLOP → on 5090 at 200 TFLOPS = 3.5 s! That's significant. Hybrid model: 3.7e14 → 1.85s.
+
+Prefill can be chunked but total GPU-seconds is what matters.
+
+Let me compute per-task GPU-seconds:
+T_task = f_prefill·[2N·T_new + attn_flops]/Eff_flops + (1/p)·out_tokens·(W + S·K_read)/(S·BW_eff)
+
+where the decode term uses effective S. And S is limited by constraints; also S can't exceed what prefill throughput can feed: S_***_prefill such that decode token production per second = S×20 must be ≤ ... actually prefill work per task and decode per task means per task prefill seconds and decode seconds; they interleave, and GPU-seconds per task is additive; throughput = S/task_seconds_share? Hmm.
+
+Proper: In steady state, define per-task GPU seconds C = c_pre + c_dec(S). Throughput (tasks/s) with S concurrent streams each at 20 tok/s, task needs 655 output tokens → per-stream task latency 32.8 s → throughput = S/32.8 tasks/s. Also throughput must equal GPU capacity: 1/C tasks per GPU-second... These must be consistent: S/32.8 = 1/C → that's not a constraint, it defines required S given C. Rather: given S feasible (by memory/BW), throughput = S/32.8; and GPU-seconds needed per task C must be ≤ 32.8/S, otherwise you can't sustain it (GPU saturated, latency degrades below 20 tok/s).
+
+So the binding condition: c_pre + c_dec(S) ≤ 32.8/S, with per-stream 20 tok/s. Rearranged: S·(c_pre + c_dec(S)) ≤ 32.8.
+
+Note c_dec(S) = 655×(W+S·K)/(S·BW) = 655·W/(S·BW) + 655·K/BW. So S·c_dec = 655·W/BW + S·655·K/BW.
+
+So condition: S·c_pre + 655·W/BW + S·655·K/BW ≤ 32.8 (times 1/p for retries... careful with retries: extra attempts add decode).
+
+Let a = 655·W/BW (weight-read seconds per 655 decode tokens, independent of S — the floor), b = 655·K/BW (per stream KV seconds per task), c = c_pre (prefill sec per task).
+
+Then S·(c + b) + a ≤ 32.8 → S_*** = (32.8 − a)/(c + b).
+
+Note: S_*** here already respects the 20 tok/s constraint AND that the GPU must have capacity to do the prefill work. Nice, that's the true limit. Also need VRAM capacity constraint on S.
+
+Also note: if a ≥ 32.8 → impossible (weights alone can't be read fast enough) → this is the "bandwidth floor" ***: W×20 ≤ BW → e.g., W=15.5GB needs 310 GB/s; W=27 needs 540 GB/s. And per-task output 655 tokens requires reading weights 655 times.
+
+Multiply for retries: chance p, expected attempts 1/p, each attempt 655 decode tokens. So a and b scale by 1/p; c stays (prefill once). Then S_*** = (32.8 − a/p)/(c + b/p).
+
+Wait: but if p<1 and the successful attempt needs the 20 tok/s too, fine.
+
+Hmm also: the "20 tok/s" per stream — with batching, is it 20 tok/s we guarantee? Yes by construction in this formula.
+
+This is a beautiful clean model. Let me compute:
+
+For RTX 5090, BW_eff = 0.8×1792 = 1434 GB/s, W=15.5 (Q4), hybrid K=5.8GB... wait K is the full context KV per stream = 64K×80KB = 5.37+0.44 = 5.8 GB. a = 655×15.5/1434 = 7.08 s. b = 655×5.8/1434 = 2.65 s. c: prefill 3.7e14 FLOP at 5090 FP8... but Q4 weights → W4A16 compute at FP16 rate ~ 210 TFLOPS? A 5090 BF16 dense ~ 210 TFLOPS. Effective 40% = 84 TFLOPS → c = 3.7e14/8.4e13 = 4.4 s. Hmm that's a lot. So S_*** = (32.8−7.08)/(4.4+2.65) = 3.65. Ouch, small. And per task GPU-s = 32.8/3.65 = 8.98 s. On 5090 at $6800/3yr = $0.26/hr + power 0.575kW×$0.15 = $0.086 → ~$0.35/hr → $0.00087/task ≈ $0.87 per 1000 tasks.
+
+Hmm prefill dominates. Interesting. And that suggests cheaper-but-high-FLOP options matter... but the right lever: prefill of 5898 new tokens is 9% of 64K; that's inherent.
+
+Wait, is my attention prefill FLOP estimate too high? For Qwen3-32B with 64 layers, 64K context, prefill of 5898 tokens. Flash attention costs 2× T×C×H×d × 2 (K and V) per layer... Let me recompute: QK^T: T×C×d per head → flops 2·T·C·d; for H=8 KV heads but 64 query heads (Qwen3-32B has 64 Q heads, 8 KV heads). QK^T requires T×C×d per query head → 2·T·C·d·H_q = 2×5898×65536×128×64 = 6.3e12 per layer. AV: same 6.3e12. Total 1.27e13/layer ×64 = 8.1e14. That's 2.6x the MLP flops (3.1e14). Yeah, at 64K, prefill is attention-dominated. For Gemma3-27B hybrid: only 10 layers global → 10× (2·5898·65536·128·32 ×2) = 10×1.27e13=1.27e14; plus 52 sliding layers × ~1e11 each ≈ 5e12. Plus MLP 3.1e14. Total ≈ 4.4e14.
+
+So the hybrid model also wins on prefill by ~2.4x. Big.
+
+But careful: with prefix cache, prefill only computes the 5898 new tokens attending over cached KV — yes, that's what I computed (queries = new tokens, keys = full 64K). Good. That's exactly why prefill is expensive.
+
+Alternative: does "90% cached" mean each task's prefill is only 5898 tokens? Yes.
+
+Note there's another lever: prefill is compute-bound with big matmuls, so FP8 compute with high MFU matters → data-center GPUs (H200/B200) have way more FP8 throughput; also prefill of long context benefits from... okay.
+
+Let me compute for each candidate. I'll write the Python script to avoid arithmetic errors and produce tables for two KV profiles, and also sweep p.
+
+Let me also handle multi-GPU TP: BW_eff scales ~min(n, 1.6) for 2-card PCIe? For TP=2, each token step reads half weights per card; effective aggregate bandwidth ≈ 2× but all-reduce overhead. Use efficiency factor 0.85 for TP2, 0.7 for TP4. Also must fit; TP over PCIe for a 27B FP8 (27GB) 2×5090 is fine.
+
+Also for capacity: S ≤ (VRAM_eff − W − P)/U where U = unique KV = 6.4K tokens × per-token. Let me include that as the other constraint, and take min.
+
+Let me estimate P (prefix KV) for hybrid: 57.6K × 80KB = 4.6 GB + windows 0.44×S. Hmm windows are per stream. Fine, include in U.
+
+Actually careful: the sliding-window layers' KV per stream is capped at 1024 tokens → 0.44GB per stream, part of per-stream KV (both capacity and read). Already included in K (5.37 + 0.44 = 5.81). And unique portion U = 6.4K×80KB + 0.44 = 0.51+0.44 = 0.95 GB.
+
+For full-attention: K = 17.2 GB, P = 15.5 GB, U = 1.72 GB.
+
+Capacity: 96GB card with full-attention 27B FP8 (27) + P 15.5 → 42.5, then 0.95×... wait U=1.72 → S ≤ (88−42.5)/1.72 = 26. And bandwidth-limited S from formula.
+
+Now, does the 20 tok/s constraint with S streams even make sense when the KV read per stream is huge? b = 655×17.2/BW. On H200 (4800×0.8=3840): b = 655×17.2/3840 = 2.93s; a = 655×27/3840 = 4.6s; c = prefill flops: full attn 27B FP8 on H200 at 30% of 1979 = 594 TFLOPS → 8.4e14(?) hmm need consistent model. Let me just implement.
+
+Let me write code now.
+
+Also worth computing "tasks/hour/GPU" and "$/1000 tasks" and a sensitivity on p (0.5/0.7/0.9) and on KV profile.
+
+Also important qualitative points:
+
+Prefix caching saves prefill only; decode still reads whole KV. With 90:9:1, decode dominates time but prefill is not negligible at 64K.
+64K per stream is a capacity monster → the number of concurrent streams is small → the "throughput per GPU" is small; that's the real cost driver. Concurrency per GPU is 3-20, not 100.
+Therefore $/GPU-hour is a bad metric; use $/1k tasks.
+Cheapest is likely: rent MI300X (huge VRAM, cheap, 5.3TB/s) or H200, or buy used 5090s. Let's see numbers.
+The pass-rate p is a direct multiplier: cost ∝ 1/p on the decode part. Going from 0.7→0.9 gains 22% on decode; but going to a model twice as big halves p and doubles cost. The checker is the real economics.
+Avoid: DGX Spark, Strix Halo, CPU-only, Mac (bandwidth 819-1200 GB/s but prefill weak, and MLX prefix caching exists but batching/sharing weaker) — Mac is decent for capacity, poor for prefill throughput and has no vLLM-grade prefix cache sharing across streams (MLX/vllm-metal improvements). Also no NVLink multi.
+Recommendation tiers.
+
+Another critical point: with S small (3-10), the mandatory 20 tok/s is exactly at the edge, and any prefill in the same batch stalls decode (chunked prefill helps but reduces decode speed). Include as a caveat: reserve headroom, target 25-30 tok/s design point.
+
+Let me write the script.
+
+I also want to double check FLOPs-effective numbers per GPU:
+
+RTX 5090: FP8 tensor dense? *** specs: 5090 AI TOPS 3352 (FP4 with sparsity). FP8 dense ≈ 419 TFLOPS? Let's derive: 5090 has 680 TMU... Known: 5090 FP16 tensor dense = 419.6 TFLOPS (with sparsity 839). BF16 same. FP8 ≈ 2x = 839 dense. FP4 ≈ 1676 dense. OK. Use FP16/BF16 420 (W4A16 dequant → compute BF16) at 35% MFU = 147.
+RTX PRO 6000: similar per-SM, 24064 vs 21760 cores → BF16 dense ~464, FP8 ~928. Say BF16 464.
+H200 SXM: BF16 dense 989, FP8 1979. MFU 35% → 693 FP8.
+B200: BF16 2250, FP8 4500. Use 0.3 → 1350.
+MI300X: BF16 1307, FP8 2615 (OCP MXFP8). At 30% → 785. ROCm attention at 64K less mature → use 0.25.
+L40S: BF16 362, FP8 733. MFU 0.3 → 220 FP8.
+A6000: BF16 155 (FP8 not supported - Ampere). 0.35 → 54.
+Mac M5 Ultra: GPU ~ FP16 maybe 60-90 TFLOPS? *** M5 Ultra 80-core GPU: M5 *** 40-core ~ ... hard. Estimate ~50 TFLOPS BF16 effective via MLX (no tensor cores for FP8 well). Use 40.
+M3 Ultra: ~27 TFLOPS FP16 peak, MFU 0.3 → 8. Very slow prefill: 4.4e14/8e12 = 55 s per task! That kills it.
+DGX Spark: 1 PFLOPS FP4 sparse → BF16 ~ 60 TFLOPS? GB10 BF16 dense ~ 31 TFLOPS? but bandwidth 273 fails anyway.
+
+OK. Let's code it up.
+
+Regarding prices for owned GPUs, use Dec 2026 street: 5090 $6,800; PRO 6000 $17,000; 4090 used $3,000 (bandwidth 1008). Power: $0.15/kWh (Japan ~¥23/kWh ≈ $0.15). Amortize 3 years 24/7 but also show 8h/day? For "cost per task" with 24/7 *** utilization is optimistic; but relative ranking mostly unaffected as long as consistent. I'll use 24/7 3-year (26,280 h) and note the sensitivity.
+
+Now code.
+
+Also: for rental, $/hr directly (MI300X $1.71 min / $2.59 median; H200 $3.00/$4.19; B200 $4.21/$7.60; 5090 $0.76/$1.39; PRO6000 $1.69-2.49).
+
+Let me write it and print a table. Then write the markdown report with the methodology, the table, the winner, break-even analysis on p, and the practical checklist (vLLM config, KV FP8, chunked prefill, prefix caching + block sharing, ***-num-seqs, etc.).
+
+One more consideration: the "20 tok/s per stream" hard constraint might be about a single user-facing stream, and they may want to run e.g. 8 concurrent. Cost per task is the metric. Fine.
+
+Let me write the Python.
+
+Also I should double-check: with retries, p affects a and b (decode repeated). But retry might also re-prefill if prompt is regenerated with new instruction. I'll model both: retry_full (new prefill each attempt) vs retry_decode_only (prefix cache hit on identical prompt). Show the difference; the latter is much cheaper. Also note: retries benefit from the prefix cache — retry cost ≈ 1 extra decode pass.
+
+Hmm, but if p is 0.6, expected attempts 1.67, decode cost ×1.67. If retry also re-prefills, prefill ×1.67 too. Big difference → recommendation: make retries token-identical (don't mutate the prompt) so the KV cache hits, or better, use best-of-n with same prompt.
+
+Let me write and run.
+
+Also maybe compute a "reserve" scenario at 25 tok/s design point for headroom. Add a parameter target_tps.
+
+Let me code it.
+
+Ran commands
+1
+
+Thought for 34 seconds
+
+Let me now build a quantitative model with a Python script, and write a report. Let me think carefully about the physics/economics.
+
+Model: 27B dense (assume **-3-27B-like: 62 layers, 16 KV heads, head_dim 128, hybrid sliding window; but I'll use a generic dense 27B with GQA 8 KV heads, 64 layers, head_dim 128 → per-token KV = 2648128*2 bytes = 262144 bytes = 256 KiB/token at FP16. Hmm that's a lot. *** 3 27B is special: only 10 global layers grow. Let me handle both cases: "generic dense 27B" and "Gemma3-27B hybrid" as sensitivity.
+
+Actually to be useful I should parameterize. Key insight:
+
+Task profile: 64K context total, per task: 90% cache-hit prefix (57.6K), 9% new input (5.76K), 1% output (~0.64K = 640 tokens).
+
+Wait: "单次上下文总长 64K token", ratio 90:9:1. So 57.6K cached prefix, 5.76K new prefill, 0.64K output (~640 output tokens).
+
+Per-task costs:
+
+Prefill of 5.76K new tokens (prefix cached, nearly free — one-time cost amortized).
+Decode of 640 output tokens: each step reads all 27B weights + the full 64K KV cache (unless shared-prefix attention reduces this). This is the dominant cost.
+KV cache memory: 64K tokens per session. Prefix KV is shared across concurrent streams, but the unique tails are not.
+
+Critical: decode is memory-bandwidth bound. Per output token, bytes read ≈ weights (W) + KV bytes of the context that this stream must read (K = 64K × kv_per_token) — need to check whether attention KV reads dominate. And that read is per-stream per-token, so bandwidth per stream limits tok/s.
+
+Constraint: each concurrency stream ≥ 20 tok/s decode.
+
+Let's compute. For a generic dense 27B with GQA (8 KV heads, 128 head_dim, 64 layers? Let's use 46 layers like Qwen3-32B, or use **-3 27B: 62 layers, 16 KV heads, head_dim 128 — full attention on all layers would be 26216128*2 = 507904 B/token = 496 KiB/token, i.e. 64K → 32 GB. That's huge. But ***-3 hybrid: only 10 global layers → 81,920 B/token → 64K = 5.36 GB, plus per-layer sliding window fixed cost ~0.45GB. Good, that's important: model architecture choice hugely changes KV cost.
+
+Let's enumerate hardware candidates (Dec 2026 prices):
+
+RTX 5090 32GB (~$7,000 street; 1.79 TB/s) — 27B needs Q4 ~15GB + KV. For 64K context × concurrency, 32GB is very tight: KV 5.4GB per stream (Gemma3) → only ~2-3 concurrent. Not great. Rent $0.76/hr.
+RTX PRO 6000 96GB ($16,000 street / ~$3.4/hr median, maybe $1.6-2.5 low; let's use $2.5/hr) 1.79 TB/s (server 1.6).
+Mac Studio M5 Ultra 96-512GB (1.2 TB/s, ~$5,499+; 512GB ~$9,499+ maybe) — decode bandwidth 1.2TB/s shared across all streams; batch decode shares weights so aggregate token rate ≈ BW / (W + N·KV). Mac's batch scaling is OK-ish with MLX but prefill weak.
+2× RTX 5090 (64GB) — but no NVLink, TP over PCIe hurts at long context; layering split fine.
+H200 141GB ($3.1-3.7/hr) 4.8 TB/s — dramatically better: high bandwidth plus huge capacity, so high batch.
+MI300X 192GB ($1.71-2.59/hr) 5.3 TB/s.
+B200 180GB ($4.2-7.6/hr) 8 TB/s.
+CPU/DRAM (EPYC + 768GB DDR5, ~$10-15k) — bandwidth ~300-600 GB/s (12 channel DDR5-6000 = 576 GB/s). Too slow for 20 tok/s per stream with 64K KV? Let's compute.
+DGX Spark / small boxes — 273GB/s, no.
+
+The key economics: cost per completed task = (cost per hour) / (tasks per hour per dollar) × (1/pass rate attempts), where attempts ~ Geometric(1/p): expected attempts = 1/p. Retry also incurs the same cost (cached prefix still warm, so prefill cheap). Also retries need re-decoding.
+
+So cost/task = C_hourly × hours_per_attempt / p, with p = pass rate.
+
+Effective per-attempt time = prefill new 5.76K (compute cost, small) + 640 tokens decode / 20 tok/s = 32 s minimum. Actually decode at exactly 20 tok/s → 32s per attempt minimum. Plus prefill and queueing.
+
+Interesting: The throughput limit: with batch size N at 20 tok/s each, aggregate = 20N tok/s. Goodput per GPU-hour = 20N × 3600 / 640 × p tasks.
+
+So cost per task ≈ C_hourly × (640/(20N×3600)) / p = C_hourly/(112.5 N × p) dollars... let me verify: 640 output tokens per attempt; aggregate throughput 20N tok/s; seconds per attempt of aggregate = 640/(20N); hours = /3600. Cost = C×640/(20N·3600)/(p). For C=$3.4, N=8, p=0.9: 3.4×640/(72000×0.9)... 640/72000 = 0.00889 h → ×3.4 = $0.0302 /0.9 = $0.034 per task. Plus prefill.
+
+But N is limited by: (a) KV memory, (b) the 20 tok/s/stream bandwidth constraint. Bandwidth: per-stream per-token bytes = W + KV_ctx (if full attention read). Aggregate BW limited to ~70-80% of peak.
+
+Let's do the math: bandwidth per token per stream b = W_bytes + KV_bytes_ctx. For 27B at FP8 = 27GB; at Q4 ≈ 15GB; BF16 = 54GB.
+
+tok/s per stream ≈ eff_BW / (W + N_fraction...). Actually when batching N streams, weights are read once per step and shared; per step, bytes = W + N × KV_ctx. Aggregate tokens/s = effBW × N/(W + N·KV_ctx). Per-stream = effBW/(W + N·KV_ctx). So the per-stream 20 tok/s constraint caps N: N ≤ (effBW/20 − W)/KV_ctx.
+
+That's the key! With W = 27GB (FP8), KV per stream at 64K:
+
+Gemma3-like hybrid: ~5.4GB (+0.45 fixed) → say 5.8GB
+generic 27B dense full attention (8 KV heads, 46 layers, 128): 24681282 = 188,416 B/tok = 184KiB → 64K = 11.8 GB. That's massive.
+With FP8 KV → halve.
+
+Let's take a "generic dense 27B GQA 8×128×64 layers" = 26481282 = 262144B = 256KiB/tok → 16GB at 64K. Ouch.
+
+Hmm, this is a huge determinant. Which model? The user says "27B 规模". Common: *** 3 27B (hybrid, cheap KV), Qwen3-32B is 32B, *** Small 24B (very cheap KV? 24081282...), Devstral 24B. I'll present both "KV 便宜架构(滑窗/hybrid)" and "全注意力 GQA" and note architecture choice beats hardware choice. That's a valuable insight.
+
+Let me compute the N caps:
+
+Case A: W=27GB (FP8), KV_ctx=5.8GB (Gemma3 hybrid, FP16 KV):
+
+RTX PRO 6000: eff BW ≈ 0.7×1.79 = 1.25 TB/s → effBW/20 = 62.6 GB/s per stream budget... wait units: effBW/20 tok/s = bytes per token budget = 1250/20 = 62.5 GB per step?! No: effBW (GB/s) / 20 (tok/s per stream) = 62.5 GB per token read. Hmm that seems generous.
+
+Let's redo: per-stream tok/s = effBW / (W + N·KV). Constraint per-stream ≥ 20 → W + N·KV ≤ effBW/20 GB.
+For 5090: effBW ≈ 0.6×1.79 = 1.07 TB/s → budget = 53.5 GB. W=27 → N·KV ≤ 26.5 → N ≤ 4.5 with KV=5.8. And memory: 27 + 5×5.8 = 56GB > 32GB. Memory binds first: 32GB card: (32−27−1)/5.8 = 0.7 → N=0 barely fits 1 stream! So 32GB 5090 cannot do 27B FP8 at 64K with concurrency. At Q4 (15GB): (32−15−1)/5.8 = 2.7 → N=2. And bandwidth: budget 53.5 → N·KV ≤ 38 → fine. So 5090 does N≈2, 2×20=40 tok/s aggregate. Cost/task = 7000/(112×2×p)... let me just compute in script.
+
+OK, this is a real quantitative exercise. Let me write a Python model computing:
+
+For each hardware config: price (capex, amortization 3y, electricity, or rental $/hr), eff bandwidth, memory, and resulting *** N subject to memory and per-stream 20 tok/s, resulting cost per completed task at given pass rate p.
+Include prefill cost for the new 5.76K tokens per attempt (compute-bound) — probably minor; and the one-time prefix prefill.
+Sensitivity on pass rate p (0.5-0.95), on KV dtype, on model architecture.
+
+Also important: retry means the KV of the prefix stays; but the failed attempt's tail KV is discarded. So retries cost ≈ same as first attempt.
+
+Also, an important subtlety: with 90% cached prefix shared across streams, if using Hydragen-style shared-prefix attention, the effective KV read per stream could be much lower. But standard vLLM reads full KV per stream. However the cached prefix contributes to capacity sharing (one copy), which is big for memory. So capacity: KV_total = prefix(57.6K shared, 1 copy) + N × tail(6.4K). That's a big deal! tail KV = 6.4K tokens ≈ 0.6GB for Gemma3-hybrid. So memory: W + 5.2GB(prefix) + N×0.6GB. Much better than N×5.8!
+
+But bandwidth: each decode step still reads the full 64K KV per stream unless Hydragen. So we have a nice tension: capacity is shared, bandwidth is not. Two scenarios:
+
+S1 "朴素 vLLM": capacity shared, bandwidth per stream full 64K read.
+S2 "Hydragen / shared-prefix kernel": prefix KV read once per step across batch → per-stream bandwidth cost ≈ W/N + tail KV. Then per-stream tok/s ≈ effBW/(W/N + KV_tail).
+
+I should present S1 as base case (realistic, available today in vLLM? vLLM has cascade attention for shared prefix! Yes — vLLM's cascade attention (V1) handles shared prefixes: computes attention over shared prefix once for all requests in batch. It's enabled via VLLM_ATTENTION_BACKEND... Actually cascade attention exists in vLLM for FlashAttention backend, controlled by disable_cascade_attn flag. It's default enabled in some versions. I should mention it as the single highest-leverage software switch. It's a good honest point.
+
+I'll compute both and mention that with cascade attention on, the economics shift heavily toward "fewer, bigger cards" — because bandwidth stops being dominated by KV re-reads.
+
+Let me also handle "20 tok/s per stream" under S1 for large-memory cards: H200 effBW 0.7×4.8 = 3.36TB/s → budget 168GB per step. W 27 + N×5.8 ≤ 168 → N ≤ 24 by bandwidth; memory: 141 − 27 − 5.2 = 108.8 → /0.6 (tail) = 181 by capacity. So bandwidth binds: N=24 → aggregate 480 tok/s. Cost: $3.4/hr → cost/task with p.
+
+vs 5090: N=2 → 40 tok/s at $0.76/hr rental → per task.
+
+Let's compute cost per 1M output tokens and per task.
+
+5090: $0.76/hr, 40 tok/s → 144,000 tok/hr → $5.3 per 1M output tokens. Per task (640 out tok) = $0.0034 /0.9 = $0.0038. Hmm that's cheap. But need a whole machine; and 2 streams of 20 tok/s. Also need 5090 at $7000 capex; amortized 3yr 24/7 = $0.27/hr + power $0.10 → $0.37/hr. Even cheaper.
+
+H200: $3.4/hr, 480 tok/s → 1.728M tok/h → $1.97/M → per task $0.00126/0.9 = $0.0014.
+
+PRO 6000: 1.79TB/s, 96GB, rental $2.5/hr (median $3.39... let's use $2.0-3.4). effBW 1.25TB/s. W=27. bandwidth budget 62.5GB → N ≤ (62.5−27)/5.8 = 6.1. Memory: 96−27−5.2 = 63.8/0.6 = way more. So N=6, aggregate 120 tok/s. $2.5/hr → 432k tok/h → $5.8/M. Hmm worse than H200 in this model because H200 has 2.7× bandwidth per dollar? H200 $3.4/4.8TB/s vs Pro6000 $2.5/1.79 = 1.4 $/TB/s vs 0.71. Yes H200 better per bandwidth-dollar. But capex: Pro6000 $16k for 1.79TB/s; H200 ~$30k for 4.8.
+
+MI300X: $2.59/hr median ($1.71 min), 5.3TB/s, 192GB. effBW 3.7TB/s → budget 185 → N ≤ 27 by bandwidth; memory: 192−27−5.2=159/0.6=265. So N=27, 540 tok/s at $2.59 → $1.33/M. Cheapest. But ROCm/vLLM maturity; note risk.
+
+Mac Studio M5 Ultra: 1.2TB/s, 96GB base $5,499; capex amortized 3y 24/7 = $0.21/h + power (270W → $0.035) ≈ $0.25/hr, but realistically you only run 8h/day → higher per-hour effective. MLX batching scales; bandwidth budget = 0.6×1.2/20 = 36GB → 27+... N=(36−27)/5.8 = 1.5 → N=1! Because machine bandwidth is shared and only 1.2TB/s, batch doesn't help: with N streams each 20 tok/s, aggregate 20N tok/s needs 20N×(27+N·5.8)/N... aggregate bytes/s = 20N×(W/N + KV) ... careful.
+
+Let me be rigorous. Batch step: reads W once + N×KV per step. Time per step = (W + N·KV)/effBW. Each stream gets 1 token per step → tok/s per stream = effBW/(W + N·KV). Yes as I had. Aggregate = N×that.
+
+Mac: effBW = 0.6×1.2=0.72TB/s → per-stream 20 tok/s requires W+N·KV ≤ 36GB → N ≤ 1.5, and memory 96GB → N ≤ (96−27−5.2)/0.6 = 106. So N=1: 20 tok/s at ~$0.25/h → 72k tok/h → $3.5/M. Worse than 5090 rental? 5090 N=2 at $0.37/h self-hosted → 144k tok/h → $2.6/M. Hmm, note the Mac's low eff bandwidth and no batching headroom. If KV were cheaper (FP8 KV, or Hydragen), Mac and 5090 improve a lot because then bandwidth per stream = W only → 1 stream = 0.72TB/27GB = 26 tok/s on Mac; N=2 on Mac: 0.72/(27+2*2.9)=22 tok/s each → 44 aggregate. Nice, so with cheap KV (sliding window models like Gemma3, or FP8 KV), ***/unified-memory works.
+
+So a big lever: KV bytes. With cascade/shared-prefix attention, everyone's numbers change: per-stream bytes ≈ W/N + KV_tail → then 20 tok/s constraint: effBW/(W/N + kv_tail) ≥ 20 → N ≤ effBW/(20·kv_tail + ... ) hmm: W/N + kv_tail ≤ effBW/20 → N ≥ W/(effBW/20 − kv_tail). Wait it's a lower bound on N?? Because sharing weights amortizes. Actually per-stream speed increases with N in that regime (weights amortized), until memory. So the floor constraint becomes: with N large enough, streams easily exceed 20 tok/s; the real limit is memory capacity: N ≤ (M − W − prefixKV)/tailKV. Then aggregate = effBW/(W/N + kv_tail) × N ≈ effBW/kv_tail (saturates!). Interesting: aggregate tok/s saturates at effBW/kv_tail, e.g. H200: 3360GB/s / 0.6GB per 6.4K tokens... kv_tail per token (Gemma3 hybrid) = 81,920B/tok → 6.4K tail = 0.52GB; but during decode the tail grows; average output 640 tokens. Hmm, the tail is only 6.4K tokens of input (5.76K new input + 640 output), so KV read per step includes the shared prefix (57.6K) via cascade → read once per step (0.9·5.2GB? = 4.7GB once per step for whole batch).
+
+So with cascade: step bytes = W + prefixKV + N×tailKV. Per-stream = effBW·N/(W+prefixKV+N·tailKV) → as N→∞ saturates to effBW/tailKV; aggregate saturates at effBW/tailKV... let me just compute numerically in the script. Aggregate = effBW×N/(W+P+N·t). With effBW=3360, W=27, P=4.7, t=0.52: N=32 → 3360×32/(31.7+16.6)=2222 tok/s. vs N=∞ → 3360/0.52=6460. So big gains from bigger batch, limited by memory. Memory: 141−27−4.7 = 109GB /(0.52+small) → N≈200 → aggregate 3360×200/(31.7+104)=4944 tok/s. So cascade attention makes H200 ~10× better on throughput than naive. Hmm, but at that point prefill compute and 64K context per stream (KV capacity per stream is the full 5.7GB if not shared... wait, with prefix sharing, each stream's KV = prefix (shared) + tail; but the 64K context includes prefix 57.6K + 5.76K new + 0.64K out = 64K. So tail = 6.4K. Yes.
+
+But careful: is prefix identical across concurrent streams? Yes per problem statement ("长期不变的前缀，可以被缓存"). So block-level dedup works.
+
+Now note the naive case: per stream KV read = full 64K = 5.8GB... and capacity shared is only relevant if vLLM dedups. Standard vLLM APC does dedup memory (refcount shared blocks) — yes. So capacity: W + prefix + N×tail regardless. Bandwidth naive: full KV read per stream (but the physical blocks shared, still read per stream). Naive aggregate = effBW × N/(W + N·5.8).
+
+So the answer:
+
+Base case (naive, current vLLM): memory-bandwidth bound; best $/task among rentals = MI300X or H200-class; local cards: 2×5090 or Pro 6000.
+With cascade/shared-prefix attention: the prefix read is amortized and cost per task drops several-fold, and the ranking favors big-bandwidth, big-memory cards (H200/MI300X/B200). Also big lever: reduce KV per token (sliding window architecture, FP8 KV, or MQA/GQA with fewer KV heads).
+
+Then the retry factor: 1/p multiplier, and retries in the naive case also re-decode from 64K. Key insight: p matters multiplicatively but uniformly, so it doesn't change ranking; BUT it changes the value of things like speculative decoding and "batch-2 samples / best-of-n". Also note: retries let you reuse prefix cache so retry cost ≈ attempt cost.
+
+Also capital vs rental: local running 24/7 vs 8h/day. Let me compute both: rental $/hr and owned amortized (3 yr) + power.
+
+Let me also add: because per-stream ≥20 tok/s is a hard floor, aggregate capacity is what matters, and single 32GB card can only hold 1-2 streams → it is the most expensive per task if you must also pay for a whole machine.
+
+Let me write the script with clear assumptions, produce a table, and a markdown report. Also mention electricity price Japan (~¥31/kWh ≈ $0.20/kWh) — user in Tokyo! Good touch: use $0.20/kWh for owned hardware.
+
+Let me now do careful numbers via a script. Define scenarios:
+
+Hardware table (Dec 2026):
+| id | name | mem GB | eff BW GB/s (peak × 0.65) | peak BW | rental $/hr (≈) | capex $ | idle power W |
+
+5090 32GB: peak 1792, rental 0.76 (vast median), capex 7000, power 700W
+2×5090 64GB: peak 1792 each (layer split → effective ~1792 for weights? For TP/layer split, each token reads weights split across cards, so aggregate bandwidth = 2×1792 but communication overhead; with layer split (pipeline) per-stream speed ~= single card if only one card active at a time... For pipeline parallel with 1 stream, throughput = 1 card's bandwidth per token (each card does half the layers sequentially) → per-stream tok/s = BW/W_total same as one card. But batching N streams, aggregate = 2×BW/(W + N·KV)? Roughly with layer-split and microbatches both cards work concurrently → aggregate bandwidth 2×1792 = 3584. Memory 64GB. I'll model aggregate BW = n_gpu × peak × 0.65.
+PRO 6000 96GB: peak 1792, rental 1.6-3.4 (use 2.49 runpod), capex 16000, power 600W
+Mac Studio M5 Ultra 256GB: peak 1228, capex 9499?, power 270W. *** list M5 Ultra 256GB $9,499 per search. Bandwidth 1.2TB/s. MLX efficiency lower ~0.5.
+H200 141GB: peak 4800, rental 3.10-3.70 (use 3.4), capex ~30000, power 700W
+MI300X 192GB: peak 5300, rental 1.71-2.59 (use 2.3), capex ~20000, power 750W
+B200 180GB: peak 8000, rental 4.89-7.6 (use 5.5), capex ~40000, power 1000W
+dual EPYC DDR5 CPU 768GB: peak ~600GB/s (12ch×2 socket... EPYC 9005 12ch DDR5-6400 = 614GB/s per socket; dual = 1.2TB/s but NUMA), capex ~$12,000, power 500W. Use 1.0TB/s eff 0.5→ 500GB/s. Decode weight read 27GB → slow.
+
+Hmm CPU: 27GB weights at 500GB/s = 18 tok/s. Below 20. Worth showing as "doesn't meet constraint" — good.
+
+Model: 27B dense.
+
+W FP8 = 27.5GB; Q4 = 15.5GB; BF16 = 55GB. Use FP8 as base (quality preserved), sensitivity Q4.
+KV: two architectures:
+(a) "全注意力 GQA 8 heads×128×64层" → 256 KiB/token FP16 → 16 GiB per 64K stream. Very heavy. Note: at 64K with 8 streams = 128GB. Only H200/MI300X/B200 can hold 1-2 streams... Actually 141GB: 27.5 + prefix 14.4 + N×1.6 → N=61. Hmm capacity fine, bandwidth: naive per-stream = effBW/(27.5+N×16) = 3120/(27.5+N*16); N=1 → 71 tok/s. OK so still feasible, N small: N=9 → 3120/(27.5+144)=18 tok/s < 20. So N≤8.
+(b) Gemma3-27B hybrid (10 global layers): 80 KiB/token → 5.0 GiB/64K stream.
+
+I'll run both and report a matrix. Then a headline recommendation.
+
+Also compute cost per task = (cost/hr) × (1/(tasks per hour)) / p where tasks/hr = 3600/attempt_time, attempt_time = output_tokens/(20 tok/s) if bandwidth-bound at exactly 20... Careful: if N is chosen so per-stream = exactly 20 (bandwidth-limited), then attempt = 640/20 = 32 s and N streams concurrently → tasks/hr = (3600/32) × N = 112.5·N. If memory-limited (per-stream > 20), tasks/hr = 112.5·N would overstate... no: if per-stream speed is higher than 20, attempt takes less time. Let's define per-stream speed s = effBW/(W+N·kv) (naive). Then tasks/hr = N·s·3600/640. Cost/task = C/(N·s·3600/640)/p = C·640/(3600·N·s·p).
+
+Also prefill: 5.76K new tokens per attempt, prefill compute. Time per attempt adds prefill. Prefill throughput per stream on H200 for a 27B FP8 ≈ 5-10k tok/s → 5.76K ≈ 0.6-1.2s, negligible vs 32s. Also amortized prefix prefill one-time (57.6K).
+
+Also add queue/latency slack and the "20 tok/s floor means you should size N so that s≈20-25, not *** out memory" — important operational point.
+
+Let me now write the script and produce a table. Then a markdown report with:
+
+结论 (headline):
+模型 (cost formula)
+结果表
+为什么 (three levers: bandwidth per stream, KV capacity, cascade attention, retry factor)
+建议配置 & 采购/租赁 decision with 8h/day
+不改变结论的东西 & 敏感性
+风险/未验证项 (assumptions, need to measure)
+measurement plan (ablation to validate: run vLLM bench with your actual prefix at 64K, N sweep, cascade on/off)
+
+Let me write the calc script now.
+
+Numbers: use eff = 0.65 peak for datacenter, 0.6 for consumer, 0.5 for Mac/CPU.
+
+Let me code it.
+
+Also: should I ask clarifying questions? The user gave decent detail. Ambiguities: which 27B model (affects KV), local purchase vs rental, budget/scale, electricity price, pass rate p. I could ask, but a good answer can parameterize. The task says ask only if it impedes. I think I can deliver a parameterized answer with sensitivity, no need to block. But p values matter. I'll sweep p ∈ {0.5, 0.7, 0.9} and note ranking is p-invariant (multiplicative)... except that p also changes preferred batch (throughput per dollar scales as p). Actually cost/task ∝ 1/p uniformly → ranking invariant. Good, that's a clean result worth stating: "通过率只线性地放大成本，不改变硬件排序 —— 除非你做 best-of-n / 重采样(那时共享前缀让重采样的边际成本极低)".
+
+Good insight: retries are cheap in prefill (prefix cached, and failed tail discarded) — the retry cost ≈ full decode cost again.
+
+Let me write the script.
+
+Numbers to double check per-stream formula for multi-GPU layer split with naive attention: aggregate effBW = 0.6×n×peak. For 2×5090: 2150 GB/s.
+
+I'll compute N by scanning N=1..*** until constraint violated, taking *** N satisfying memory and s≥20.
+
+Memory model: M_avail = M_total − W − prefix_KV − overhead(1.5GB) and N ≤ floor((M_avail)/tail?? No — earlier I decided capacity shares prefix but each stream needs its own tail. But careful: for the per-stream speed in naive mode, we read full 64K. Memory: only tail unique. But is that realistic in vLLM? Yes ARC dedups identical blocks. However, if pass rate failures produce different tails, still sharing prefix. Fine. But there's a subtlety: memory also holds cached-but-finished tails. I'll add a factor 1.2 slack.
+
+Hmm, but should I be conservative and assume no sharing (each stream holds full 64K)? That's the pessimistic case that a naive person would assume. I'll model both capacity modes but sharing is the point of "前缀可缓存". I'll use shared prefix + note.
+
+Actually to keep it honest and simple: capacity per stream = tail KV (6.4K) with sharing; prefix 1 copy. And note that if you can't get block sharing (e.g., non-identical prefix), N shrinks a lot → so verify prefix is byte-identical.
+
+Let me write it.
+
+For B200/MI300X etc, kv per token for the two architectures.
+
+kv_per_token(full GQA 8×128×64layers, fp16) = 26481282 = 262,144 B = 256 KiB
+Gemma3 hybrid fp16: 81,920 B/token global + fixed 52×1024×8192 B = 0.44GB fixed. I'll include fixed 0.45GB per stream (it's per-stream, small).
+
+prefix 57.6K, tail 6.4K.
+
+Compute. Let's write python.
+
+I also want per-task cost in the "owned, 24/7" and "owned, 8h/day" modes: cost/hr_owned = capex/(3yr36524) + power_kW × 0.20. For 8h/day: capex/(33658) + power.
+
+Note: for 8h/day use, cost per task doubles-ish on capex portion.
+
+Let me write and run.
+
+仓库是物理研究仓，与这个问题无关。我把它当成一个独立的容量/成本量化题来做，并且用 2026 年 12 月的实时价格。先建立成本模型。
+
+Wrote
+30_算力与部署/cost_model_27b.py
++127
+Ran commands
+1
+
+Thought for 11 seconds
+
+Bugs: hybrid arch runs failed entirely ("放不下") — because pfx_gb includes kv_fixed and tail includes kv_fixed0.3; need = w+1.5+pfx+ ntail... For hybrid pfx = 8192057600/1GiB + 0.42 = 4.4+0.42. That's small. Why 放不下? Let me check: kv_ctx for hybrid = 4.98GB, so naive with 32GB: 27.5+1.5+4.98 = 34 > 32 ok fails. MI300X: 27.5+1.5+n4.98 <=192 => n=32; speed = 53000.65/(27.5+324.98)=3445/187=18.4 <20 → N=0. So the "shared" mode should have worked though. shared for hybrid: pfx=4.83GB, tail= 819206400/1GiB+0.126=0.49+0.13=0.61. need=29+n0.61 <= 192 → n=265, speed=effbwn/(29+4.8+n0.61) → large n: →effbw/0.61 = 5648 tps... that's absurd, exceeding compute limits.
+
+Ah — the "shared" model is too optimistic: it ignores compute. Decode compute isn't zero. Real per-stream 20 tok/s constraint is memory-bandwidth based, but with prefix sharing the per-step reads become tiny, so compute becomes the limit. My model must cap by compute: prefill+decode FLOPs. Also my "shared" mode is unrealistic: attention still reads all KV unless Hydragen-like kernel groups prefix queries — that is a research trick, not default in vLLM. So realistically prefix caching saves prefill, not decode bandwidth. I should model that correctly: decode reads full 64K KV per stream per step (that is the honest default). But wait: does that mean decode speed depends on context length strongly? Yes — long-context decode is bandwidth heavy: reading 16GB of KV per step per stream at 256KiB/token. That's the crux of the answer: at 64K context, KV reads dominate and 27B dense weights are almost irrelevant. That's a great insight.
+
+Let me fix the model:
+
+decode bytes/step/stream = W + KV_ctx (full) — except hybrid sliding window where 52 layers only read 1024 tokens each.
+shared/grouped-prefix attention (Hydragen) is an option but note it needs special kernels and only helps when many streams share prefix; include as an "optimistic" upper bound but also cap by compute (FLOPs) and note feasibility.
+
+Also I need to cap by compute: decode FLOPs per token ≈ 2N_params_active ≈ 55 GFLOP for dense 27B. At 20 tok/s * N streams, total FLOPs = 55e920*N = 1.1 TFLOP/s per stream. For B200 FP8 dense ~4.5 PFLOPS → n huge, not binding. For M5 Ultra ~ maybe 100+ TFLOPS FP16? not binding. For DDR5 dual EPYC CPU, FP16/BF16 GEMM ~ maybe 1-3 TFLOPS effective (AVX512) → that IS binding: ~1.1 TFLOP/s per stream means only 1-2 streams. Let's include a compute cap with per-hardware effective decode TFLOPS.
+
+Also memory: for naive full attention at 64K, KV per stream 16GB → 96GB card fits ~4 streams of KV... wait 27.5+164=91.5. And speed at n=4: 17920.63/(27.5+64)=12.4 tok/s <20. So PRO6000 gets N=2? 27.5+32+1.5=61, speed=1792*.63/(27.5+32)=19.0 <20 → n=1, speed 28. Hmm my earlier run said n=1 26 tok/s. Yes.
+
+So with full-attention 27B and naive decode, cost per task is ~2.5m$? Wait units: c_rent in dollars per task = rent/hr / tasks/hr. 2.51m means 0.00251 $? No, f(x) prints x1000 in m... "2.51m" = 2.51 * 1000 milli? Let me recompute: label f(x)=f"{x1000:7.2f}m" — that means x1000 in units of "m"?? Ambiguous. Actually cost per task should be tiny: MI300X $2.30/hr, tasks/hr = 1813600/640*0.9 = 916 tasks/h → $0.00251/task = 0.25 cents. Let me print cents properly: $/task in cents with 3 decimals. 0.251 cents. And display as ¢.
+
+Also KV cache per stream at 64K for full attention = 16GB, meaning the 32GB 5090 can't even hold weights+1 stream: 27.5+1.5+16=45>32. Right.
+
+But honestly: what about 4-bit weights? 27B at Q4 ~ 16GB, KV still fp16 16GB/stream. Still doesn't fit 32GB with 1 stream (16+16+1.5=33.5). Marginal. With FP8 KV cache (8GB/stream) fits 1? 16+8+1.5=25.5, n=2? 16+16+1.5=33.5>32 → n=1, speed=1792*0.6/(16+8)=44 tok/s. So 5090 can do 1 stream at 4-bit weights+FP8 KV.
+
+Key insight: KV cache quant (FP8 KV) halves KV bytes and reads → big win; also reducing context is a lever.
+
+Let me also add options: KV in FP8, and context-adaptive.
+
+Also need to be careful: "解码速度不低于 20 token/s" per stream in aggregate with N streams — the classic tradeoff.
+
+Let me rewrite the model more carefully with:
+
+weights: 27.5 GB FP8, 15.5 GB Q4
+KV dtype fp16 / fp8
+compute cap (dense decode TFLOPS eff): B200 FP8 3500, H200 1400 (fp8 1979 dense?), MI300X 1300, PRO6000 850 (fp8 ~ 800), 5090 500, M5 Ultra 200 (bf16), CPU 2.5
+Actually decode with batched GEMM is efficient; use eff 25% of peak for decode matvec? Hmm, memory bound anyway. Include compute cap as rough: flops_available = peak_tflops * 0.3.
+
+Compute per decode token ≈ 2 * 27.4e9 = 54.8 GFLOP (dense). So per stream at 20 tps = 1.1 TFLOPS. B200 at FP8 dense 4.5 PFLOPS *0.3 = 1.35 PFLOPS → n=1200, nonbinding. M5 Ultra ~ maybe 100 TFLOPS fp16 0.3=30 → n=27, binding at high concurrency. CPU 2.5 TFLOPS0.3=0.75 → <1 stream. OK.
+
+Prefill matters too! Prefix cached → only 5.76K new tokens prefilled per task, but prefill compute = 227.4e95760 = 315 TFLOP per task. On B200 at 3500 TFLOPS eff *0.4 = 1400 TFLOP/s → 0.22 s. Fine. On CPU: 315/1 = 315 s → that's why CPU is unusable, both decode and prefill. Good to include prefill time in per-task latency and throughput accounting: total task time per stream = prefill + out/s.
+
+Time per task per stream = prefill_time_tokens / prefill_rate_provider + 640/s. With batching, prefill competes. Simplify: model throughput as limited by ***(decode bandwidth limit, prefill compute limit) globally.
+
+Let me simplify to a defensible model:
+Aggregate throughput T (tasks/h) = min over three limits:
+
+decode bandwidth: N_**_bw determined by per-stream 20 tok/s; aggregate decode tokens/s = N20; decode bytes/s = N20(W+KVbytes) ≤ effBW.
+memory capacity: N streams fit.
+prefill compute: tasks/h * (2PNEW_TOK) ≤ effFLOPS. Also decode compute.
+Then tasks/h = N203600/OUT_TOK... Actually if streams run at exactly ≥20, aggregate output tokens = N20, tasks = N20*3600/640.
+
+Also the "shared-prefix attention" upper bound mode: decode bytes = W + KV_prefix + N*KV_tail (Hydragen); then compute cap binds. I'll include as "优化上限" row with caveat.
+
+Let me rewrite the script cleanly, and produce a comparison table in cents/task, plus report per-hardware N and speed, plus sensitivity to p.
+
+Also: purchase-price sensitivity: 2026 GPU prices are inflated by memory shortage (5090 $6500-7500!). Include rent vs buy payback. Also for "本地跑" the user wants local hardware — cloud rental is a useful reference but the question is "在常见的候选硬件里，哪一种每完成一个任务的成本最低". Local purchase amortized is the main answer, with rental as sanity check.
+
+Another important point: since KV reads dominate, M5 Ultra with 1228 GB/s will be similar to PRO 6000 at 1792. And MI300X (5.3TB/s, 192GB, $1.71-2.59/h) is clearly best for bandwidth-per-dollar.
+
+Let's also compute "cost per task" for owning: capex/(3y3658h) etc.
+
+Let me rewrite.
+
+模型有 bug（compute 上限缺失、混合注意力算错），重写一版更严谨的。
+
+Wrote
+30_算力与部署/cost_model_27b.py
++131
+
+Thought for 5 seconds
+
+Wait — there's a conceptual issue: prefix cache with N concurrent streams that all share the same 57.6K prefix. With vLLM's prefix caching, the KV blocks ARE shared across sequences (ref-counted). So memory is W + kv_pfx + Nkv_tail, not Nkv_ctx. But bandwidth-wise, each stream's decode attention still reads the shared KV blocks — but the reads are of the same physical memory, and if streams attend to same prefix, HBM reads still happen per stream unless using Hydragen-style batching. Actually with batched decode in vLLM, the paged attention kernel for batch N processes all streams; each stream reads its own full KV. So bandwidth = N*(kv_ctx) + W. That's the "naive"/typical case. My model with shared_kernel=False uses cap = N*kv_ctx which is over-conservative on memory (vLLM will share blocks). Let me fix: memory always uses shared prefix sharing (prefix caching gives block sharing for identical prefixes), but bandwidth: naive = per-stream full read; shared kernel = prefix read once.
+
+Actually careful: does vLLM's prefix caching actually share blocks between concurrent requests? Yes — blocks are ref-counted and shared. So memory = W + kv_pfx + N*kv_tail.
+
+So my model should separate memory (always shared prefix) from bandwidth (naive per-stream vs Hydragen). Let me fix that. That's an important correction and is realistic.
+
+Also the s_cmp formula is messy/wrong. Let me clean: decode FLOPs per token = 2P. Total aggregate: Ns2P ≤ fl_total. So s_cmp = fl/(2PN). That's what I have. Fine.
+
+Also the "s_bw" for non-shared: bw/read where read = W + Nkv_ctx... that's total bytes per step for whole batch, produces aggregate tokens/s = bw/read... no. Careful: per step, each of N streams generates 1 token, total N tokens. Bytes read per step ≈ W (shared weights, read once per step thanks to batching) + Nkv_ctx. So aggregate tok/s = N * bw / (W + Nkv_ctx), per-stream = bw/(W+Nkv_ctx). Good — that's what I had for non-shared (s_bw = bw/read). For shared kernel: read = W + kv_pfx + Nkv_tail, aggregate = Nbw/read, per-stream = bw/read. My code multiplies by n incorrectly. Let me fix: in shared case per-stream = bw/(W+kv_pfx+Nkv_tail), and read = Nkv_tail for bandwidth scaling... Actually aggregate = N*bw/read, per-stream = bw/read. So per-stream formula is same form in both cases; the difference is just read content. So s_bw = bw/read always. My code's *(n if shared_kernel else 1) is wrong. Fix.
+
+Hmm but with shared prefix and Hydragen, prefix attention is batched over queries of all N streams — read prefix KV once per step, that's exactly read = W + kv_pfx + N*kv_tail. Yes.
+
+Let me rewrite those parts.
+
+Also note: attention FLOPs for 64K context is significant: per token 2P for FFN+proj but attention adds ~22Ldctx ≈ for 64 layers, d=5376... attention flops per token = 22n_layersctxd_model? Let's compute: attention score+output per layer ≈ 4 * ctx * d_model(for QK^T and AV with KV heads... GQA reduces). Roughly 22Lctxhidden = 464655365376 ≈ 9.0e10 = 90 GFLOP per token. That's comparable to 2P = 55 GFLOP. So attention isn't negligible! Need to include. Let me add attn flops = 4Lctx*d_model per token (approx GQA — using d_model for query side).
+
+That changes compute bound a lot. Good to include. Let me also include prefill cost per task: prefill compute = 2PNEW_TOK + attention prefill ≈ ... fine approximate.
+
+Let me restructure into a cleaner model.
+
+Also with 64K ctx and huge attention flops, RTX 5090 fp8 ~ 500 TFLOPS dense *0.3 = 150 TFLOPS; per token flops = 55+90 = 145 GFLOP → 1000 tok/s aggregate ***. Fine.
+
+Let me rewrite cleanly.
+
+Wrote
+30_算力与部署/cost_model_27b.py
++127
+Ran commands
+1
+
+Thought for 2 seconds
+
+Check: kv_gb uses a["fixed"]GIB then kdt/2 /GIB -> fixed in GB. For A1 fixed=0. n=1: w27.5+1.5+16=45 <= 96? Mem 96 ok. So why "放不下"? Let me debug kv_gb(A1, PFX) — per_tok 26481282 = 262144 bytes. 57600 = 1.51e10 bytes /1e9... I divide by GIB (1.07e9) => 14.06 GiB. ok. Then 27.5 + 1.5 + 14.06 + ntail. tail = 262144*6400/GIB = 1.56. n=1: 44.6 < 96. So shouldn't break. But "放不下" printed only when N==0... and out initial bind is "放不下" — if loop breaks with bind "带宽" out would retain the last good n... unless N stays 0 because s<TARGET at n=1.
+
+s_bw = bw/read = 1792*0.62/1000 GB/s = 1.111 GB/s; read=44.6 → 0.025 tok/s. Ah units! bw in GB/s: 1792 GB/s not 1792e-3. I wrote /1e3 wrongly. Should be bw = h["bw"] * BW_EFF (GB/s). Fix.
+
+Ran commands
+1
+
+Thought for 17 seconds
+
+The results are now sensible. Let me sanity-check magnitudes against known benchmarks: 27B model at 64K context, decode 20 tok/s per stream, MI300X at 5.3TB/s → per-stream bytes at N=8: 27.5+816 = 155GB → 53000.62/155 = 21 tok/s ✓. Plausible.
+
+Concerns to address:
+
+The dual-EPYC CPU option shows "放不下" — because 720GB and KV... wait, at N=1: 27.5+16=43.5GB < 720. Why 放不下? Because s = bw/read = 11500.62/43.5 = 16 tok/s < 20 → bind "带宽" break at n=1, best N=0. That's correct: CPU/DDR5 can't hit 20 tok/s at 64K even single stream. Actually 1150 GB/s DDR5 (12-channel) → 16 tok/s. Right — CPU is out. Good finding. But note: DDR5 at that bandwidth is expensive. Let me verify: 12-channel DDR5-6400 = 1251.2 = 614 GB/s. Octal-channel = 410. So 1150 GB/s requires 16-24 channels. So even more out. Let me use more realistic 400-600 GB/s for a normal server and note that it's hopeless.
+
+Mac Studio M5 Ultra: 1228 GB/s, 240GB usable. At fp16 KV full-attn: N=1 → 27.5+16=43.5 → 1228*0.62/43.5 = 17.5 tok/s < 20 → 放不下. With fp8 KV, N=1: 1 stream at 21 tok/s. So Mac is basically non-viable for hard 20 tok/s constraint. Good insight.
+
+Big question: is the "每流 ≥20 tok/s" evaluated with the full batch? My model assumes yes (per-stream speed when all N streams run), which is right.
+
+RTX 5090 ×2: memory 62GB usable. That's an important option since 5090 street price is insane right now ($6,500-7,500) so it's not cheap. Also PRO 6000 at $16,000 is bad value.
+
+MI300X wins consistently in the naive case; B200 wins in shared-kernel case. That's a nice two-regime conclusion. But for "本地跑" (local), the user says "在本地跑" — that could mean self-hosted/local purchase, not cloud. Ambiguous. I should present both: 自购最便宜 and 租用最便宜. Owned cheapest is MI300X too — but MI300X isn't really purchasable as a "local" card; it's a server OAM module. Realistically local purchase candidates: RTX PRO 6000 96GB, RTX 5090×2/×4, Mac Studio, dual EPYC, DGX Spark. MI300X/H200/B200 are cloud-only in practice. I should be explicit about that distinction: "本地自购的现实候选" vs "云上租用".
+
+Let me restructure the answer:
+
+Regime A: 常规 paged-attn decode (主流框架现状) → decode 被 64K KV 读取主导 → 需要带宽大 + 容量大。
+Regime B: 共享前缀注意力 (Hydragen-style) → 但注意，这在实践中很少被 default 开启。
+
+Actually important correction: is it true that with prefix caching the decode still reads the prefix KV per-stream? Yes — as the search result confirms. This is the crux. Good.
+
+Also: the output token count is only 640, which is tiny relative to 6400 new input tokens. So cost per task dominated by prefill of 5.76K new tokens? No — with regular decode, decode time for 640 tokens at 20 tok/s = 32 s/task per stream. Prefill of 5.76K new tokens at, say, MI300X 1300 TFLOPS0.3 = 390 TFLOPS / (227.4e9*5760) = 12.3 ms... trivial. So decode dominates. Good, and correct that prefill is nearly free given cached prefix. This is a key point: 90% cached prefix + only 5760 new tokens → prefill is cheap; the recurring cost is decode.
+
+So the cost per task ≈ (640 tokens of decode at ≥20 tok/s → ≥32 s per stream) × streams.
+
+Key insight: since output is only 640 tokens and the constraint is 20 tok/s, a single stream takes 32 s. So tasks/hour per stream ≈ 112.5 * p. Throughput scales with concurrency N. And N is limited by (bandwidth / read-bytes) and memory. So the real question: how many 64K streams can a given machine serve at ≥20 tok/s.
+
+For naive: N_*** ≈ (BWeff/20 - W) / KV_64K.
+MI300X: 53000.62/20 = 164 GB, minus 27.5 = 136.7 / 16 = 8.5 → 8 streams. ✓
+H200: 48000.62/20=148.8-27.5=121.3/16=7.6→7 ✓
+B200: 80000.62/20=248-27.5=220.5/16=13.8→13 ✓
+5090×2: 35840.62/20=111-27.5=83.6/16=5.2→5 ✓
+PRO6000 96G: 17920.62/20=55.5-27.5=28/16=1.75→1 ✓ (and memory: 27.5+1.5+16=45 < 96, so bandwidth bound, hence only 1 stream — the 96GB is wasted!)
+
+That's a killer insight: RTX PRO 6000 96GB has lots of memory but only 1.8TB/s, so at 64K/full-attn it can only serve ~1-2 streams at 20tok/s. Memory capacity is useless because bandwidth binds. So the $16,000 card is poor.
+
+But if you quantize KV to fp8 (halve KV), N doubles. And with ***-style hybrid attention (KV 5x smaller), N is 5x higher — and memory becomes the binding constraint. So model architecture matters enormously → I should recommend choosing a hybrid/sliding-window-attention 27B (like *** 3 27B) rather than a full-attention dense 27B. That's a huge actionable insight.
+
+Wait, careful on *** 3: sliding window 1024, so only 10 global layers keep full 64K. But decode attention still processes 64K tokens for global layers... attention FLOPs reduced but KV reads cut 3x. My numbers: per_tok 81920 vs 262144 → 3.2x less. N for MI300X at fp16: 5300*.62/20 = 164.3 - 27.5 = 136.8 GB → /(81920*65536/1e9 GB=5.37GB) = 25.5 → 25 ✓.
+
+So the ranking depends heavily. Let me also add: for the 20 tok/s floor with a very long 64K context, another lever is speculative decoding / smaller effective batch? No.
+
+Another important lever I should mention: this workload does NOT need the full 64K in KV if the task can use a shorter context... but they said fixed 64K.
+
+Another lever: "做不对重做" — pass rate p multiplies cost by 1/p. And importantly, retries can be cheaper if you do them as "resample with same cached prefix" (cheap prefill) or with a better strategy. Also: if you can catch failure cheaply (verifier), the expected cost is 1/p. Also worth noting: 提高 p (better prompt/verifier/self-consistency) 比换硬件更划算 —— 1/p 放大所有硬件成本. Also quantization lowers p — so 4-bit may be a false economy. Good point: cheaper quantization reduces hardware cost by 1.7x but if pass rate drops from 0.9 to 0.75 you lose.
+
+Let me quantify: 4-bit vs FP8 → throughput gain ~1.7x (weights share), but cost per task ∝ 1/p, so 4-bit is worth it only if p_4bit > p_fp8/1.7... wait cost ∝ W-ish. With KV dominating, 4-bit gives much less than 1.7x. Let me compute numbers from the table: fp16 KV full-attn fp8 vs q4: MI300X 856 vs 936 tasks/h → only 9% faster. So 4-bit buys 9% throughput but risks pass rate → clear: don't quantize below FP8; better to quantize KV to fp8 (2x throughput at same weights).
+
+That's a great, non-obvious conclusion: KV cache 量化 比权重量化更值钱, because KV dominates.
+
+Let me double check the KV fp8 effect: MI300X 856 → 1730 tasks/h, 2.0x. Yes.
+
+Now, is fp8 KV quality-safe? Usually fine with per-channel/scale. Mention calibration and eval on your own verification set.
+
+Now let me also address the "20 tok/s 硬约束" nuance: is per-stream 20 tok/s needed at all times, including while other streams prefill? Prefill of 5.76K tokens can stall decode. On a single GPU, chunked prefill resolves. Mention: 需要开 chunked prefill + 前缀缓存 pinning（否则前缀被 evict，prefill 成本回来）。
+
+Also: pinned prefix — must pin the shared prefix blocks (vLLM doesn't pin by default; LRU eviction). With 57.6K tokens shared, keeping it hot matters. Capacity needed: prefix KV = 57.6K * per_tok.
+
+Now hardware reality check for "本地":
+
+RTX PRO 6000 96GB: bandwidth-limited at long context → bad for this workload (memory is wasted). Unless using hybrid attention + fp8 KV: N=? 17920.62/20 = 55.5-27.5=28 / (8192065536/1e90.5=2.68GB) = 10.4 → 10 streams; memory: 27.5+1.5+57.6K819200.5/1e9=2.36 + 10... fine. So with the right model it becomes decent. Good nuance.
+2×5090: PCIe, no NVLink, layer-split works.
+Mac Studio M5U 256GB: 1228 GB/s → can't hold 20 tok/s at 64K unless hybrid+fp8 KV: 1228*0.62/20=38-27.5=10.5/(2.68)=3.9 → ~3 streams. So Mac is ~marginal. Mention it: Mac 靠容量不靠带宽，64K 长上下文是它的弱项。
+CPU/DDR5: 双路 EPYC 12通道 ~600-800GB/s → single stream 64K full-attn: 600*0.5/43.5 = 6.9 tok/s. 出局。
+
+So my main answer for "本地自购、每任务成本最低": 在常规 decode 路径上，单机里性价比排序大致是 2×5090 (64GB) ≈ MI300X... but MI300X isn't a local purchase. Let me create an honest split:
+
+结论 A（云上租用，按量付费）: MI300X 最便宜 (0.13¢/task naive)，B200 在有共享前缀 kernel 时最便宜。
+结论 B（本地自购）: 如果一定要买，2×或3×RTX 5090（64-96GB，3.5TB/s，约$15k）性价比最高；PRO 6000 96G 单卡带宽/价格比最差。但注意 2026-12 的 5090 街价 ~$6.5-7.5k 是历史高位（显存短缺）。
+
+Hmm but 3×5090 = 96GB, and TP over PCIe works for layer-split in vLLM/**.cpp. bw 5376. At naive: 5376.62/20=166.7-27.5=139/16=8.7 → 8 streams.
+
+Let me also compute the "每任务 GPU 秒" to give a clean intuition: task = 640 output tokens/stream at 20 tok/s = 32 s stream-time, and N streams share. Cost per task = GPU 
+/
+ℎ
+∗
+(
+640
+/
+(
+20
+)
+/
+3600
+)
+∗
+(
+𝑟
+𝑒
+𝑎
+𝑑
+𝑡
+𝑜
+𝑡
+𝑎
+𝑙
+/
+(
+𝐵
+𝑊
+.
+.
+.
+)
+)
+.
+.
+.
+𝑠
+𝑖
+𝑚
+𝑝
+𝑙
+𝑒
+𝑟
+:
+𝑐
+𝑜
+𝑠
+𝑡
+𝑝
+𝑒
+𝑟
+𝑡
+𝑎
+𝑠
+𝑘
+=
+(
+/h∗(640/(20)/3600)∗(read
+t
+	​
+
+otal/(BW...))...simpler:costpertask=(/h / 3600) * (N_required_time). Eh, table is enough.
+
+Also should I mention: since output is only 1% (640 tokens), 并发 N 是唯一杠杆, and the constraint is a floor per stream, so the ideal is to run exactly at 20 tok/s per stream with *** N — i.e., saturate bandwidth. Anyone running fewer streams wastes money, and anyone adding streams drops below 20 tok/s. So the "sweet spot" is precisely bang-bang at the constraint. Good.
+
+Also mention an alternative that changes the economics fundamentally: prefix caching across tasks within a batch doesn't help decode; but you can move the 90% prefix into a "shared prefix attention" kernel (Hydragen / cascade attention), which is what B200 case shows → 2-5x more throughput. In vLLM there's no default; SGLang has cascade attention? Let me verify what's available in 2026. I should search for cascade attention support in vLLM/SGLang to give actionable advice.
+
+Let me do one search to check: "vLLM cascade attention shared prefix" and "SGLang tree cache / cascade attention 2026".
+
+Also I should double-check the claim about 20 tok/s with N=1 on PRO 6000 — plausible: 27.5+16=43.5GB → 1792*0.62/43.5 = 25.5 tok/s. Yes matches table (26).
+
+One more: I should sanity check that my "attn_fl" compute cap isn't wrong. attn QK^T: 2N_heads... per token per layer: 2dL_kvH_q for QK plus 2*... For GQA 8 kv heads, 32 q heads: QK = 23212865536 = 537 MFLOP; AV same → ~1.07 GFLOP per layer. 64 layers = 69 GFLOP. Plus linear 227.4e9 = 55 GFLOP total (including attention projections). I used 4N_LAYERSCTXd/2 = 464655365376/2 = 45 GFLOP — underestimates by ~1.5x because it uses d_model=5376 instead of n_headsd. Whatever, it's within 2x and mostly bandwidth-bound anyway. Let me improve slightly: use N_Q_HEADS=32, head_dim=128. attn fl = 4 * N_LAYERS * CTX * (32128). Let me fix to be more accurate: 46465536*4096 = 68.7 GFLOP.
+
+For Gemma3 hybrid, attention FLOPs are much lower (52 layers ×1024 window). I'll just use a per-arch attn multiplier.
+
+Let me refine the script a bit, add CPU bandwidth realism, and add a sensitivity on the prefix-sharing kernel and KV quantization. Then write the report doc.
+
+Also, should the deliverable be a markdown report? Yes — a concise report + the script. And answer in Chinese.
+
+Let me also quickly search for cascade/shared-prefix attention availability in 2026 serving stacks to make the recommendation actionable.
+
+Searched the web
+
+Thought for 8 seconds
+
+Good. FlashInfer cascade attention exists (up to 31x speedup for shared prefix decode). That's a claim from 2024 benchmark. I'll treat "shared prefix kernel" as achievable but with caveat: works well when unique suffix is short (here tail is 6400 tokens, which reduces benefit; cascade's benefit "decreases as unique suffix length grows"). Our tail is 6.4K vs prefix 57.6K, so still 9:1 — benefit should mostly remain.
+
+Now let me finalize the model and write a deliverable. Key correct facts:
+
+Prefill FLOPs per task ≈ 2P5760 = 315 TFLOP. On a single B200 at 25% MFU = 875 TFLOPS effective → 0.36 s/task. With 640 output tokens decode, per-stream 20 tok/s → 32 s per task cycle. So prefill is not binding unless concurrency high. Fine.
+
+Retry cost: 1/p factor, direct.
+
+The important insight: cost per task is dominated by wall-clock per task / concurrency, and the 20 tok/s floor caps concurrency per unit bandwidth, so the metric is essentially $/h / (throughput). Since decode is bandwidth-bound and all cards run ~20-25 tok/s per stream in naive mode, cost per task ≈ 
+/
+ℎ
+𝑝
+𝑒
+𝑟
+𝑠
+𝑡
+𝑟
+𝑒
+𝑎
+𝑚
+∗
+(
+32
+𝑠
+/
+3600
+)
+/
+𝑝
+.
+𝑆
+𝑜
+𝑟
+𝑎
+𝑛
+𝑘
+𝑏
+𝑦
+"
+/hperstream∗(32s/3600)/p.Sorankby"/h per concurrent stream at 20 tok/s" = rent / N_***. That's a clean way to present: $/stream-hour.
+
+Let me also model the tail-latency constraint properly: the constraint is per-stream ≥20 tok/s. If a card runs 25 tok/s at N streams, that's fine.
+
+Key numbers to sanity check: MI300X 192GB $1.71-2.59/h with 5.3TB/s. It wins on rent-based. On purchase-based, MI300X capex ~$20k. B200 wins with cascade. But is that realistic to buy? B200 list ~$40k, not realistic for "local". Realistically "本地跑" candidates: RTX 5090, RTX PRO 6000, Mac Studio, maybe 2-4 card workstation. So I should structure answer by scenario: (A) 自购本地工作站, (B) 租用.
+
+Also I should highlight the hidden truth: 27B + 64K with 90% shared prefix — the deciding factor is KV bytes per token and whether you use cascade attention, plus how many streams fit in memory.
+
+Also worth flagging: with such workloads, quality pass rate p matters — must be measured; and cost of retry. Also should compute: does it ever make sense to increase p via better approach? And the "重做" implies you should measure p in your own task.
+
+Let me improve the model: instead of my ad hoc numbers, present as a closed-form + a table. Also add "cost per 1000 tasks" and "monthly throughput".
+
+Let me also compute a crossover: for each hardware, *** tasks/day if fully loaded.
+
+Let me refine the model:
+
+compute N_*** from memory, and N at the 20 tok/s cliff, N = min(N_mem, N_bw).
+Actually N_bw is derived as the biggest N with per-stream ≥ 20.
+If N_mem > N_bw, you're bandwidth-bound and left with spare memory (could raise the batch only by using cascade/shared kernel or fp8 KV).
+tasks/h = N * s * 3600 / 640 * p.
+
+One more consideration: prefill of the 57.6K prefix once (cold) plus 5.7K per task. With prefix caching the 57.6K is amortized to near zero. Good.
+
+Also add a 4090/3090 option? 24GB can't fit FP8 27B + KV. Q4 16GB + KV 64K fp8 8GB = 24 — too tight, and Mac. Let's include "RTX 4090 24G (Q4)" as a "can't do 64K comfortably" note. Also add "3x RTX 5090 (96G)" as a value option: 5376 GB/s for ~$22k. Actually 2x5090 at $15k with 3.5TB/s vs 1x PRO6000 96G 
+16.5
+𝑘
+𝑤
+𝑖
+𝑡
+ℎ
+1.8
+𝑇
+𝐵
+/
+𝑠
+—
+2
+𝑥
+5090
+𝑚
+𝑢
+𝑐
+ℎ
+𝑏
+𝑒
+𝑡
+𝑡
+𝑒
+𝑟
+𝑏
+𝑎
+𝑛
+𝑑
+𝑤
+𝑖
+𝑑
+𝑡
+ℎ
+/
+16.5kwith1.8TB/s—2x5090muchbetterbandwidth/ but no NVLink so TP needs PCIe; fine for decode.
+
+Also note M5 Ultra 256GB 
+10
+,
+499
+𝑎
+𝑡
+1228
+𝐺
+𝐵
+/
+𝑠
+:
+𝑏
+𝑎
+𝑛
+𝑑
+𝑤
+𝑖
+𝑑
+𝑡
+ℎ
+/
+10,499at1228GB/s:bandwidth/ poor but capacity huge. At 20 tok/s it can barely do 1 stream in naive. Value: only if model doesn't fit elsewhere.
+
+Let me also handle that for the "local purchase" comparison I should amortize over 3 years and include electricity, plus include a "utilization" assumption (24/7 vs 8h/day).
+
+I'll rewrite the model cleanly, add a scenario switcher, output a markdown report generated by the script, then write a Chinese answer doc.
+
+Let me also double-check the assumption on effective bandwidth 0.62. For decode with GQA and paged attention, real achieved bandwidth ~70-80% of peak on H100 for large batches; at small batch, lower. 0.6 is reasonable.
+
+Also check attention FLOPs: per token decode, attention QK^T: 2 * layers * ctx * kv_heads * head_dim = 264655368128 = 8.6 TFLOP? Let's compute: 264655368128 = 264655361024 = 8.59e9 = 8.6 GFLOP for QK, and another 8.6 for PV → 17.2 GFLOP per token. Weight GEMM = 227.4e9 = 54.8 GFLOP. So attention is ~24% of FLOPs. With GQA 8 heads and full context. In my code I wrote attn_fl = 4N_LAYERSCTX_TOKD_MODEL/2 = 464655365376/2 which is way too big — that's using d_model (5376 = 32 heads128) so it's 464655362688 = 4.5e10 = 45 GFLOP, which double counts. Correct: 4 * L * ctx * (kv_headshead_dim) = 464655361024 = 17.2 GFLOP. Let me fix. That gives attention 17 GFLOP vs 55 GFLOP weights.
+
+Decode compute limit: per stream needs 2P + attn = 72 GFLOP/token. At 20 tok/s, per stream = 1.44 TFLOPS. B200 has 3500 TFLOPS dense FP8 * 0.3 = 1050 TFLOPS → 10000/1.44... no: 1050e12/1.44e12 = 729 streams compute-wise. Memory limits it far earlier (40). So compute not binding, except in cascade mode. Good — the earlier run mistook compute. Let me fix and re-run.
+
+Also for CPU (双EPYC), decode is hopeless (~2 tok/s), so it's excluded - right.
+
+Let me fix attn_fl and re-run, then also add cascade with realistic efficiency discount (cascade gives prefix read once per step, shared across streams; suffix reads still per stream). My shared model does exactly that.
+
+Let me now write final version with markdown output.
+
+Wrote
+30_算力与部署/cost_model_27b.py
++126
+Ran commands
+1
+
+Thought for 10 seconds
+
+The results are now coherent. Let me sanity-check a couple of numbers.
+
+Key insight: MI300X wins rental throughout because it's cheapest per hour with 192GB and 5.3TB/s — effectively best bytes-per-dollar of bandwidth. But MI300X is being deprecated-ish in 2026? Still available. B200 wins in cascade mode due to cheap per-task once compute-limited.
+
+Wait — one thing: in cascade mode the binding constraint becomes "prefill 算力为上限" which I computed as tasks/h cap = flops/(2PNEW_TOK)*3600. Note prefill of new tokens 5760 per attempt. But actually a retry re-prefills... hmm, with prefix caching the shared prefix isn't recomputed, so prefill = 5760 tokens. Fine.
+
+But a subtlety: in cascade mode I should also account that the "decode read" being W + prefix + Ntail means per-stream tps = bwn/(...). For B200: 80000.62=4960 GB/s; W=27.5, kp = 9.0 (fp8 KV: 57.6K128KiB/2 = 3.6? let's compute: per_tok 262144 bytes fp16 per token = 0.25MB. 57600 tokens = 14.4GB fp16, 7.2GB fp8). N=181, tail 6400 tok0.125MB=0.8GB... total read = 27.5+7.2+1810.8=180 GB; s = 4960181/180 = 4987?? No—s = bwn/read = 4960*181/180 = 4987 tok/s per stream. That's wrong. Let me recheck the formula.
+
+s_cascade = bw * n / read where read = W + kp + nkt. At n=181, read = 27.5+7.2+1810.8=179.5. s = 4960*181/179.5 = 5002 tok/s. That's absurd — no, wait, that's the per-stream rate which shouldn't be ~5000.
+
+Hmm, the issue: with cascade, aggregate throughput = bw/read * n... no. Think again: each decode step, total bytes read = W + kp + nkt (shared prefix read once, weights read once). Each step produces 1 token for each of n streams. So aggregate tok/s = bw / (W + kp + nkt), and per-stream = that / n.
+
+So per-stream s = bw/(read) / n. That's what I had in an earlier version. My current formula multiplies by n, which is wrong. Let me check the numbers: for B200 cascade, per stream should be 4960/179.5/181 = 0.15 tok/s — way below 20. So the real cascade limit is much lower. Hmm.
+
+Let's redo: aggregate tok/s = bw/read. At n streams, per-stream = bw/(read*n).
+
+Constraint per-stream ≥ 20 requires bw/(readn) ≥ 20 → n ≤ bw/(20read). With read ≈ W + kp + n*kt, solve: 20n(W+kp) + 20n²kt = bw → quadratic.
+
+For B200: W+kp=34.7, kt=0.8GB, bw=4960. 20n34.7+20n²0.8=4960 → 16n²+694n-4960=0 → n = (-694+sqrt(481636+317440))/32 = (-694+894)/32 = 6.25. So only 6 streams, ~ 120 tok/s aggregate... per-stream 20. Tasks/h = 6203600/640 = 675 tasks/h.
+
+Hmm. And the compute: per-token FLOPs with full attention 64K: attention flops = 4Lctxkv_dim... My gf = 2P + 4N_LAYERSCTX_TOKKV_DIM: N_LAYERS=64, CTX=65536, KV_DIM=1024 → 464655361024 = 1.72e10 = 17.2 GFLOP. Plus 2P = 54.8 GFLOP. Total 72 GFLOP/token. At n streams, compute flops needed = n2072e9 = 1440 n GFLOP/s. B200 FP8 peak dense... I used fl=3500 TFLOPS0.28 = 980 TFLOPS. So compute limit n ≤ 980e12/1440e9 = 680. So bandwidth binds much earlier. Good, so with correct formula the memory bandwidth is the binding constraint regardless, and that's the key message: the 90% cached prefix still costs decode bandwidth, so cost ≈ bandwidth per token.
+
+Let me fix the cascade formula. Also I should double check naive formula: each stream reads W + nkc? No. In naive paged attention decode with n streams, total bytes per step = W + nkc (weights read once, each stream's KV read once). Wait — weights are read once per step for the batch (fused GEMM over the batch). Yes, with batching weights are amortized. So aggregate tok/s = bw/(W + nkc), per stream = bw/((W+nkc)*n).
+
+Hmm, my naive formula used read = W + n*kc and s = bw/read, i.e. treating per-stream as if only one stream... Actually s_bw = bw/read = aggregate tok/s, not per stream. And then I compared against 20 tok/s. That's wrong too: it's over-optimistic by factor n? No wait. Let's look at results: RTX 5090×2, FP8, n=5, s=21. If aggregate were 21 tok/s for 5 streams that'd be 4 tok/s per stream. Let me compute properly.
+
+bw(2x5090)=3584*0.62=2222 GB/s. W=27.5, kc(fp16 64K)=16GB. n streams. aggregate = 2222/(27.5+16n). per stream = 2222/((27.5+16n)n).
+n=1: 2222/43.5=51
+n=2: 2222/59.5/2=18.7
+So only 2 streams at 20 tok/s on 2×5090 with fp16 KV full attention. My table said 5 streams at 21 tok/s. So I was computing aggregate and comparing to 20 — off by factor n. Need to fix: per-stream = bw/(readn) always; read includes weights once + KV.
+
+Actually careful: the memory-bound decode step: all streams' QK^T and PV. Bytes = W + Σ KV_i. Time = bytes/bw. Tokens produced = n. So throughput per stream = n/(time) = nbw/bytes. Yes per stream = nbw/(W + nkc). For n=2: 22222/59.5 = 74.7? Hold on, that's per stream 74.7 tok/s?? That contradicts.
+
+Let's be careful. Time per step = bytes/bw = 59.5 GB / 2222 GB/s = 0.0268 s. In that time each of the 2 streams produces 1 token. So per-stream rate = 1/0.0268 = 37 tok/s. Aggregate = 2/0.0268 = 74.7 tok/s. Right: per-stream = bw/(W+n*kc) = 2222/59.5 = 37. I forgot the KV reads happen in parallel across the batch — the step produces n tokens in that one read pass.
+
+So per stream = bw/read where read = W + nkc. Aggregate = nbw/read. That's the correct formula, and that's what my naive branch did: s = bw/read (per-stream) — correct! And compare with 20. Good.
+
+Now for cascade: read = W + kp + nkt, per stream = bw/read (one step, n tokens). So s = bw/read, not multiplied by n. My multiplication by n was wrong. Let's recompute B200 cascade: read = 27.5+7.2+0.8n. n=1: 4960/35.5=140. n=10: 4960/43.5=114. n=100: 4960/115=43. n=200: 4960/195=25. n=250: 4960/235=21. So ~250 streams, per stream 21 tok/s, aggregate 5250 tok/s. Tasks/h = 25021*3600/640 = 29500. That's plausible-ish (high, but that's what the formula says; real kernels have overheads).
+
+Hmm but is per-stream=20 with batch 250 realistic for compute? Compute: 250 streams*21 tok/s = 5250 tok/s * 72 GFLOP = 378 TFLOPS. B200 FP8 ~3500 peak → 11% MFU. Plausible at large batch.
+
+But note: my compute constraint used fl/(n*gf) which equals per-stream compute rate — consistent.
+
+So fix: in cascade, s = bw/read (per-stream), and read = W + kp + n*kt. Let me fix and also cap by compute. Then re-run.
+
+Also the prefill cap: tasks/h cap = fl/(2PNEW_TOK) per second 3600. For B200: 980e12/(54.8e95760)=3.1 tasks/s → 11,200 tasks/h. Fine.
+
+Let me fix.
+
+Also should I model "attempts" separately: each task may need multiple attempts, each attempt prefills the new 5760 tokens (prefix cached). p already divides. Fine.
+
+One more consideration: with cascade the memory capacity constraint uses W+OVH+kp+n*kt ≤ mem. Good.
+
+Let me also add a "KV fp16 naive" vs "KV fp8" and note KV quantization risk. And maybe add attempt-level: failed attempt generates 640 tokens of output too (probably detected after full output). That's already in cost via 1/p divide.
+
+Let me fix the code.
+
+一个公式错误：cascade 分支里把「每流速度」多乘了 n。修正后重跑。
+
+Ran commands
+1
+
+Thought for 14 seconds
+
+Now results look sensible. Key observations:
+
+Hmm, but wait. There's a subtlety in the non-cascade case: read = W + n*KV_ctx, one pass per step. Each step issues n tokens but the same pass over weights is amortized. So s_bw = bw/read is tokens/step for ALL streams collectively, so per-stream tok/s = s_bw... no. If a step processes n streams and each produces 1 token, total tokens per step = n. Time per step = read/bw. So total tokens/s = n * bw/read, per-stream = bw/read. Yes that's what I have. Good.
+
+Energy/rent sanity: MI300X $2.30 with 190GB and 5.3TB/s vs H200 $3.40. Fair.
+
+Important caveats & reality checks I should include:
+
+20 tok/s constraint at 64K: for a 27B dense FP8 with 16GB KV per stream, single-stream speed on 1.8TB/s card ≈ 1792/(27.5+16) ≈ 42 tok/s single stream. With batching it drops. So the 20 tok/s floor binds at N ≈ small. This is the crux: the barrier is that batching does NOT increase aggregate throughput much when KV dominates, because each additional stream adds 16GB of reads. So long-context decode is essentially "scale-out by memory capacity", throughput ≈ BW/KV_per_stream = 1792/16.4 = 109 tok/s aggregate regardless of N. That's the fundamental insight: at 64K context with full attention, aggregate throughput is capped at BW/(KV per stream) ≈ 109 tok/s on a 1.8TB/s card, no matter how many streams. Cost per task ≈ 640 tokens / 109 tok/s = 5.9 s of full-GPU time => at $1/h that's $0.0016. Matches output.
+
+Under cascade (shared prefix read once), aggregate throughput rises a lot because the prefix is read once per step rather than N times; then it's compute-bound (prefill of 5.76K tokens per task dominates) → the metric becomes prefill FLOPs, and cost per task ∝ 1/(FLOPs). And the ranking changes: B200 wins because it has the most FP8 FLOPS.
+
+So the real answer has structure:
+
+First, the biggest lever is NOT which GPU. It's the KV/attention shape (full-attention 64L 27B vs ***-3-style hybrid) and whether you can use cascade attention. Between those two choices cost differs by 3–8×.
+Given a "generic 27B full-attention, FP8, no cascade": MI300X/H200/B200 tier wins on $/task; consumer RTX 5090×2–3 is competitive-to-worse on rental but best if you already own it. And ROI: buying 2×5090 (32G) at $15k is not that different from 3×5090... Actually MI300X rent $2.30 beats everything; but owning MI300X is unrealistic (can't buy at $20k realistically — actually used MI300X ~$15-20k is plausible but power/host). Hmm, maybe I should be careful: renting MI300X at $2.30/hr is realistic (TensorWave). Owning at $20k capex is optimistic; a used MI300X node needs a UBB server. I'll flag that self-purchase numbers for datacenter cards are indicative only.
+Given Q4 quantization: 1×RTX 5090 at 32GB can hold 16GB weights + 13GB KV (fp8) with 5 streams. That makes a $7.5k box the cheapest self-owned option, though at Dec-2026 street prices $7.5k for a 5090 makes it much less attractive; 2×5090 at $15k.
+
+Actually, let me reconsider one very important practical point: 90% prefix is 57.6K tokens. To serve many concurrent streams with prefix cache, capacity is fine (one shared copy). But with fp16 KV, prefix = 14.4GB for full-attention 64L (57.6K*256KiB = 14.4GB) — actually 256KiB/token × 57600 = 14.4 GB. Plus weights 27.5 + overhead → 43.5GB, leaving ~50GB on a 96GB card for 9 streams of 6.4K tail (1.6GB each). Right.
+
+Also I should double-check realistic single-stream speed: is 20 tok/s met at all for 27B FP8 at 64K on a 5090? 17920.62=1111 GB/s effective; read = 27.5+16.4=43.9GB → 25 tok/s. Yes barely. So a single 5090 (if it had 52GB) would be right at the constraint. This means "20 tok/s per stream" is exactly the binding constraint that forces you to big-bandwidth cards — and it's an important conclusion: the 20 tok/s per-stream floor makes low-bandwidth devices (Mac, DDR5 EPYC) structurally unable to serve 64K contexts unless KV is tiny. On Mac M5U 1228 GB/s: 12280.6/43.9 = 16.8 tok/s → fails for full-attention; passes only with fp8 KV / hybrid KV. On DDR5 dual EPYC (1228 GB/s peak, ~800 realistic): fails.
+
+Also worth noting: 3×5090 vs 2×5090 — with tensor parallel across PCIe for a 27B, TP=2/3 over PCIe *** lacks NVLink; but 27B TP2 at 64K works okay-ish. Actually 2×5090 64GB each holds separate KV... TP spreads KV across cards so per-card read is halved → throughput up. In my model I used bw=3584 & mem=62 treating it as one pooled device, which is the ideal case; PCIe TP efficiency loss (~10-20%) is a caveat. I'll note that.
+
+Also there's the retry logic: 1/p multiplier 1.11 at p=0.9, 1.67 at p=0.6. Also retries with same prefix → cache warm, so retry is cheaper on prefill but decode cost is same. Also worth saying: improving pass rate from 0.9→0.95 is equivalent to a 5.5% cost cut, cheaper than any hardware change. And speculative decoding helps the output tokens (1%) — it matters not at all, output is only 1% of context... wait, output is only 640 tokens but that's 640 decode steps, each reading the whole KV. Cost is dominated by decode steps × KV. So the whole cost is 640 steps × per-step reads. Yes.
+
+Important: output = 1% counts as 640 tokens. Total cost per task = 640 decode steps × (bytes read per step). So per task bytes ≈ 640 × (W + N·KV)/(token per step)... anyway.
+
+One more important lever I should mention: the 64K context with 90% prefix — if you can make the model attend only to the prefix via cascade, but ALSO note a "cheaper trick": reduce KV bytes via fp8 KV (2× capacity/bandwidth), KV quantization, or choose a model whose 64K KV is small (hybrid/sliding window, MLA). Also chunked/prefix-truncation isn't possible.
+
+Another approach worth mentioning: split the work — prefill/cache side vs decode side. Actually a legit big lever: cross-request prefix is 90% — you could put the prefix KV in a "prefill node" but no.
+
+Also, should mention the "20 tok/s per stream" plus 640 output tokens → per-task latency floor: 640/20 = 32s. That's the latency bound, so concurrency needed if you have deadlines.
+
+Let me also compute a full-utilization "$/1000 tasks" to give intuition — done.
+
+Now also compute the crossover for owning vs renting: e.g. 2×5090 $15k capex at 8h/day = $1.71/h amortized + elec... Let's check: capex/(33658)=15000/8760=$1.71/h +0.28 elec = $1.99/h vs renting 2×5090 at $1.80/h. So renting is roughly at parity — good to mention: at Dec-2026 consumer GPU street prices, renting is cheaper than buying unless you run >8h/day. That's a genuinely useful 2026-specific finding (5090 at $7000+ vs $0.90/hr rent).
+
+Let me also do a sensitivity: electricity price in Japan 0.20 $/kWh ≈ ¥31/kWh — plausible for commercial.
+
+Let me improve the script to also output a "per-task seconds of GPU time" and a sensitivity table on p and on KV dtype. And then write the report MD.
+
+Also I should double check the RTX 5090 single-card case with Q4 + fp8 KV: mem 32: 15.5+1.5+6.4(pfx fp8=7.2)+N*0.8 → works, 5 streams. Good.
+
+One more: I should sanity check that B200 at $5.5/h rented wins only under cascade. And note that if cascade kernel isn't available, the answer is "AMD MI300X / H200 / B200 互有胜负，量级相同(0.13–0.22¢)，关键看谁能给到最低 
+/
+ℎ
+与最大带宽
+;
+选最低价的那台
+"
+.
+𝐺
+𝑖
+𝑣
+𝑒
+𝑛
+𝑝
+𝑟
+𝑖
+𝑐
+𝑒
+𝑣
+𝑎
+𝑟
+𝑖
+𝑎
+𝑛
+𝑐
+𝑒
+,
+𝑏
+𝑒
+𝑡
+𝑡
+𝑒
+𝑟
+𝑡
+𝑜
+𝑒
+𝑥
+𝑝
+𝑟
+𝑒
+𝑠
+𝑠
+𝑎
+𝑠
+"
+/h与最大带宽;选最低价的那台".Givenpricevariance,bettertoexpressas"/task ≈ (每小时租金)/(8 任务×...)"; give formula and rule of thumb: 每任务成本 ≈ 64K上下文下 640 步 × (W+N·KV)/BW → 差不多是「每 1000 任务 ≈ 该卡 1.5 小时的租金」... let me compute: per task GPU-seconds = 640/(sN)... With aggregate throughput 109 tok/s (full attn FP8 fp16 KV, 1.8TB/s), 640 tokens = 5.87 GPU-seconds per task. So 1000 tasks = 5870 s = 1.63 GPU-hours. So $/1000 tasks ≈ 1.63 × $/h. For MI300X at 5.3TB/s: aggregate = 53000.62/16.4=200 tok/s → 640/200=3.2s → 1000 tasks=0.89h → $2.05... but table says $1.33. Because with KV fp8 the KV is halved → 8.2GB → aggregate 401 tok/s → 1.6s/task → 0.44h/1000 → $1.02... with fp8 KV. Hmm table said 1.33. Let me not hand-derive; the table's consistent-ish. Fine.
+
+I'll write a clean memo. Let me restructure the script output to save a results markdown too. Keep it reasonable.
+
+Let me also add a "每 1000 任务成本" and a sensitivity section, then write the report.
+
+Also add caveat: prefill of 5.76K new tokens per task — even without cascade, prefill is amortized well.
+
+One more consideration to include: retry economics — with p=0.9, expected attempts 1.11; but a smarter approach: retries cost the same decode; the pass-rate lever is bigger than any hw choice (0.9→0.95 = -5.3%). And "做对了没有" judging means you need a verifier, which might itself cost. Also note speculative decoding / smaller output length.
+
+Let me also flag: 20 tok/s floor per stream — with 640 output tokens the per-task wall clock is 32s at exactly 20 tok/s. If the pipeline has a deadline, need N≈ tasks/sec × 32.
+
+I'll finalize script with sensitivity, then write 报告.md.
+
+Let me add to the script: a section computing GPU-seconds per task and "每小时租金折算", plus best-config summary. Also self-purchase breakeven hours/day vs rental.
+
+Let me write final version additions concisely.
+
+结果合理了。补两条关键敏感性（通过率、KV 精度、自购 vs 租用盈亏平衡），再写报告。
+
+Ran commands
+1
+
+Thought for 15 seconds
+
+Good. Now write the final report markdown. Also note important caveat: cascade attention only helps if you actually have many concurrent streams; with a low task arrival rate, you can't fill 30 streams, so cost per task rises. Actually cost per task = GPU-seconds/throughput — if you can't saturate concurrency, per-stream 20 tok/s constraint means single stream latency = 640/20 = 32s per task; with only 1 stream you get 112 tasks/h ***... wait, 3600/32 = 112 tasks/h. So at low load you can't hit the aggregate throughput — GPU is idle. Cost per task then bottoms out at (32s × $/h)/3600 regardless. Important: the 20 tok/s hard constraint sets a floor on latency: 640/20 = 32 s per task attempt minimum. So per-task GPU-seconds ≥ 32 × (number of GPUs) regardless of bandwidth, if you run one stream. That means for low-volume, cost per task = 32s × $/hr/3600.
+
+Let me add that "latency floor" analysis: minimum wall time per attempt is 32 s (640 output tokens at 20 tok/s), plus prefill. So *** per-stream throughput = 112 tasks/h. If there's only one task at a time, cost = 32s of GPU time.
+
+That's an important insight for the answer: the 20 tok/s floor means minimum 32 s per task; small cheap GPU can't be beaten below that. Actually a cheap single RTX 5090 at $0.90/h: 32s = $0.008 per attempt. A B200 at $5.5/h = $0.049. So for low-volume/serial workloads, cheap GPU wins; for high-volume, throughput per dollar wins and B200/MI300X is cheapest. But B200 at 20 tok/s per stream cannot go slower...
+
+Actually key: with N streams you amortize; per-task cost = N*32s / N = 32s if bandwidth permits. So per-task GPU-second floor is 32 s (bounded by the 20 tok/s constraint), and the question is how many streams you can pack per GPU. If a GPU can sustain k streams at ≥20 tok/s, per-task cost = 32s × price/k.
+
+That's a cleaner formulation than "GPU-seconds". Let me verify: each stream takes ≥32 s wall clock; k streams in parallel fill k×32 s of GPU... per task cost = price/hour × (32s/k)/3600. Yes. And k is limited by mem and bandwidth.
+
+This is the better presentation. Compute k for each config: k_*** from my model. Let me recompute k directly: k such that per-stream tps ≥20 (bandwidth) and memory fits. Earlier model gave N (concurrency) values — that IS k. Good.
+
+So per-task cost = price_per_hour × 32s/(k×3600) = price × 0.00889/k (in $). Wait 32/3600 h = 0.008889 h. So cost = price_per_hour*0.008889/k.
+
+Check MI300X fp8 KV full attn: k=17, $2.30/h → 2.3*0.008889/17 = $0.0012 = 0.12¢. Matches table (0.13¢).
+
+RTX 5090 ×2: k=10, $1.80 → 1.8*0.008889/10=0.16¢. matches.
+
+Great — so key metric is k/price. Nice clean summary: cost per task = 0.00889 h × ($/h) / k, where k = how many streams the box can hold at ≥20 tok/s.
+
+Now note: with cascade attention, k is huge (~180) but per-stream tps drops... wait in cascade we computed s per stream = bw/read which is aggregate; but in cascade the aggregate is bw/(W + KV_pfx + nKV_tail). At n=181 for B200: read = 27.5+2.5+1810.6... per-stream tok/s = aggregate ~ that's the shared throughput, each stream gets same rate? In cascade, one pass yields n tokens, so each stream gets aggregate/n... no wait. In cascade attention, the attention over shared prefix is batch-computed (amortized), but the weight matmul (27.5GB read) is also shared across n streams in one GEMM pass. So per step, all n streams each produce 1 token, cost = one read of W + prefix + ntail. So per stream speed = 1 step per (read/bw) seconds → each stream produces 1 token per step. So per-stream tok/s = bw/read. Yes! Aggregate = n × that. So each stream 37 tok/s at n=33 (5090×2). Hmm, per-stream speed equal for all n? At n→∞, read→ntail so per-stream = bw/(tail) is the asymptotic ***. But the prefill constraint limits.
+
+Hmm but that's wrong: as n grows, read grows, so per-stream speed decreases: at n=33, read = 27.5+2.5+33*... For 5090×2, per stream 37 tok/s means read = 35840.62/37 = 60 GB. So each stream effectively getting 37 tok/s is very generous — the aggregate = 3337 = 1221 tok/s, which is > aggregation bandwidth/read check. That's consistent because one step reads 60GB and produces 33 tokens in the same time = aggregate 1221 tok/s, i.e. each stream 37 tok/s. OK correct.
+
+But is one decode step per batch reading 60GB plausible at 33 streams? Yes batch-1 step is ~ms. Fine.
+
+Now cost per attempt = 640/37 = 17.3 s per stream, but with 33 streams concurrently. Per-task cost = price640/(aggregate3600) which equals price640/(ns3600). For 5090×2 cascade: 640/(12213600)=... = price/(0.0001455*... let me: tasks/h = 2414, price 1.8 → 0.07¢. Yes.
+
+OK. So the report table is right. But note per-stream tps in cascade branch was reported as s (37), and it's ≥20 constraint held. Fine.
+
+One issue: in the cascade branch, the s I report equals bw/read, and the aggregate = n*s. Right.
+
+Now also the "latency floor" framing: careful — with cascade, tasks/h=2414, per stream 37 tok/s → 17s. Fine.
+
+I'll write the report with:
+
+Conclusion up front (three tiers).
+Why: the physics of the workload (cache hit doesn't reduce decode bandwidth).
+Table.
+Break-even / self-purchase vs rent.
+Pass rate lever, and the retry subtlety (failed attempts consume partial output; also don't retry with same seed).
+What to do concretely (config recommendations, quantization, KV fp8, cascade kernel, SGLang lpm scheduler).
+Caveats/uncertainties.
+
+Let me also compute a "recommended" set of numbers for a canonical scenario to state clearly. I should pick the most likely: 27B dense full attention? What 27B models exist in Dec 2026? *** 3 27B (hybrid), Qwen3-32B, etc. I'll present both.
+
+Let me write the report now, in Chinese. Include actual cost numbers.
+
+Also important practical points:
+
+Since 64K and long stable prefix, enabling prefix caching reuses KV blocks; memory savings means more streams fit.
+fp8 KV cache: halves KV, doubles k → nearly halves cost. *** quality.
+Cascade/shared-prefix kernel: big win but requires vLLM/SGLang support and high concurrency; at batch ≥128. Note FlashInfer cascade 31x claim.
+Note: cascading needs identical prefix token-exact; one dynamic token at top kills it.
+Also chunked prefill, 5.76K new tokens per task cheap.
+
+Also: don't forget prefill of the 57.6K prefix on first miss — if prefix cache gets evicted, cost spikes.
+
+Also worth noting: task-level batching — group tasks sharing prefix.
+
+Also budget: cost per 1000 tasks.
+
+Let me now write the markdown file. Also should I present the file? Yes, present.
+
+Numbers for the summary table (choose the recommended default scenario: 27B dense, FP8 weights, fp8 KV, full attention, regular decoding, p=0.9):
+
+RTX 5090×2: 0.17¢/task → $1.72/1000
+RTX 5090×3: 0.15¢ → $1.54
+PRO6000×1: 0.76¢ → $7.63
+PRO6000×2: 0.48¢
+MI300X: 0.13¢ → $1.33
+H200: 0.22¢ → $2.22
+B200: 0.20¢ → $1.98
+M5U: 0.51¢
+
+Hmm, MI300X cheapest, B200 close. But note B200 per-stream 20 tok/s and k=27. MI300X has 192GB and cheap rental $2.3/h.
+
+If cascade: B200 0.05¢, MI300X 0.06¢, 5090×2 0.07¢ — all similar; then it becomes about price and ops. B200 wins but barely.
+
+For RTX 5090 single 32GB: cannot fit 27B FP8 + 64K KV fp8 (27.5+8+1.5=37>32). With Q4 weights (15.5) + fp8 KV 8 = 25 fits, k=5. Good to mention: single 5090 works only at 4-bit weights + fp8 KV.
+
+Also good: the "per-stream 20 tok/s" is barely met by 5090 at k=5 (20 tok/s). Real-world 5090 with MTP etc.
+
+I should be careful about claims re: rental prices in Japan. Note that these are US market medians; Japan adds 10-20% and electricity ¥30/kWh ($0.20).
+
+Also mention: if the "27B" model is a MoE with few active params, the numbers improve — but KV dominates anyway.
+
+Let me write it. Also add a "如果只有一条流/低负载" note: then cost per task = price × 32s/3600 (latency floor), so the cheapest card wins — 5090 at $0.90/h → $0.008/attempt = 0.8¢. Hmm that's more than the saturated cost. So low-utilization → cost per task dominated by latency floor. That's an important point: if you're latency-constrained and idle most of the time, buy the cheapest card that meets 20 tok/s, not the fastest.
+
+Let me compute: idle single stream: 640/20 = 32 s. RTX 5090 at $0.90/h → $0.008 = 0.8¢. PRO6000 $2.5/h → 2.2¢. B200 $5.5/h → 4.9¢. So for low volume, 5090/5090×2 wins by 5x.
+
+So answer: depends on utilization. Two regimes. Good, that's the real answer: 成本 = ***(吞吐限制, 延迟下限) …
+
+Precisely: per-task GPU-time = ***(640/20 s per stream, 640/(aggregate per stream)) ... hmm no. If you run fewer streams than k, each stream still runs at ≥20 tok/s, possibly faster. If a single stream on B200 gets 200 tok/s, latency = 3.2s. So with one stream cost = 3.2s × $5.5/3600 = 0.5¢. Hmm, better than 4.9¢. Right — low volume, per-task cost = actual latency × price.
+
+Single stream on a 5090: bandwidth 1111 GB/s / (27.5+8) GB = 31 tok/s → 20.5s → $0.0051 = 0.5¢. On B200: 8000*0.62/35.5 = 140 tok/s → 4.6s → $0.007 = 0.7¢. So single-stream: 5090 slightly better. And if the model can't reach 20 tok/s single-stream, it's disqualified.
+
+So: for a single stream, cost ≈ (640/s)×price, and s ∝ bandwidth, cost ∝ price/bandwidth. 5090: 0.90/1792 = 5.0e-4; PRO6000: 2.5/1792=1.4e-3; MI300X: 2.3/5300=4.3e-4 → MI300X best even single stream! H200: 3.4/4800=7.1e-4; B200: 5.5/8000=6.9e-4; M5U: 0.55/1228=4.5e-4 (but eff lower). So MI300X wins both regimes. Interesting and consistent: MI300X $/TB/s is cheapest (0.49 $/TB/s from the search vs H200 0.87, B200 0.95).
+
+That's a clean conclusion: 谁的 $ per (GB/s) 最低，谁就赢 —— MI300X ($2.3/h, 5.3TB/s), 次选 B200 (在 cascade 高并发下因 caild 算力也强).
+
+Great, the whole thing collapses to $/bandwidth because decode is bandwidth-bound. And per-stream 20 tok/s constraint just requires bandwidth/stream ≥ 20×35.5GB... i.e. ≥ 710 GB/s of "effective per-stream bandwidth" — meaning a single stream needs ~710GB/s sustained, which only datacenter cards + 5090 have.
+
+Wait that's a key hard constraint: 20 tok/s × (27.5 + KV) GB per token... per stream at batch=1 reads 27.5GB + KV each step. For fp8 KV 8GB → 35.5GB per token per stream → need 710 GB/s per stream. So a 1.2TB/s Mac gets ~34 tok/s single stream → OK. Dual EPYC 1150 GB/s → fine too but latency kills.
+
+Now finalize the report with the $/bandwidth insight as the headline. And note: efficiency per architecture matters — AMD's vLLM support, MI300X got better. Note MI300X bandwidth 5.3TB/s spec but real decode ~ 0.6.
+
+Let me write the report.
+
+模型跑通了，结论很清晰。现在写成报告。
+
+Wrote
+30_算力与部署/27B本地推理每任务成本分析.md
++196
+Ran commands
+2
+
+已经写好了，放在 30_算力与部署/（这个仓库是物理研究仓，跟这个问题无关，我按独立专题建的目录）。结论和一个可重跑的脚本都在里面。
+
+直接回答
+
+你这道题的答案不是"哪张卡算力强"，而是"哪张卡的 $/TB/s 最低"。 因为 64K 上下文、90% 命中共享前缀的 decode，瓶颈完全是显存带宽，前缀缓存只省 prefill 和显存，不省 decode 时每步重读 KV 的带宽。
+
+按 2026-12 的价格：
+
+场景	最便宜	每任务	每 1000 任务
+有队列、并发拉满	MI300X 192G（$2.3/h, 5.3TB/s）	0.13 ¢	$1.33
+同上 + cascade 共享前缀 kernel	B200	0.05 ¢	$0.55
+低负载、一次一两条流	RTX 5090×2 或 MI300X	~0.5 ¢	~$5
+自购、每天 8h+	RTX 5090×2	0.17 ¢	$1.72
+不建议	单卡 5090（装不下）、Mac、双 EPYC		
+三个会让结论算反的点
+KV 和权重一样大。 27B FP8 权重 27.5GB，64K 全注意力的 fp16 KV 是 16GB，一条流就占 30~60%。"27B"不是成本主导项，上下文长度和 KV 精度才是。把 KV 换成 fp8，成本直接减半，比换卡更值钱。
+20 tok/s 是一条"单流带宽"约束。 一条流要过 20 tok/s 就得独占约 710 GB/s，这一条直接筛掉了大半候选。单卡 5090（32G）连 FP8 权重+KV 都装不下（需 37GB）。
+加并发几乎不提吞吐。 全注意力长上下文下，聚合吞吐 ≈ 带宽 / 单流 KV，与并发数无关。所以成本几乎只由 $/带宽 决定，排序非常稳。
+两个容易踩的坑
+通过率 p 是线性杠杆（按 1/p 放大），不改变硬件排序。真正的坑是：重试时若温度=0 会得到同一个错误答案，成本翻倍而通过率不变 —— 重试要加温度或换采样。
+前缀必须 token 级完全一致。 系统提示里放一个时间戳或任务 ID，90% 的命中率会直接归零。
+建议的第一步
+
+租 1× MI300X（$2.3/h），FP8 权重 + fp8 KV cache + vLLM prefix caching，预热 57.6K 前缀常驻。目标并发 17 流、每流 20 tok/s、约 1700 任务/小时。10 万任务约 $130。 验证通过率不掉之后，再上 cascade attention（SGLang + FlashInfer）拿那 2.5 倍的改善。
+
+报告里还附了自购回本时间表（每天要跑 6.4~9.1 小时才划算）和不确定度说明。模型参数都在 cost_model_27b.py 的 HW / KV 表里，改价格或模型架构直接重跑即可。
+
+6m 9s | 1 minute ago
+3:27
