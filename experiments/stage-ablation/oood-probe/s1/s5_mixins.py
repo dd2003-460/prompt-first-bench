@@ -681,8 +681,8 @@ class GateSplitMixin:
       g-reason: 机械前置(reasoning 缺失) + 单节点 LLM 判断+补推理链 (D 12-12 纠正:
                 触发不能用机械数字正则——"有数字"≠"需要推理链"; 该不该有推理链
                 由 LLM 判: claim 断言了需要依据的名词/量才算, 纯定义/定性不算)
-      g-mech  : 父级 LLM 检查(父+子, 域轴从域包文件注入, 通用层零域词汇),
-                缺轴 → 直接建子节点(不重拆父)
+      g-mech  : 父级 LLM 同层正交完备检查(父+子, LLM 主动枚举缺失正交分量;
+                 域轴文件为可选 hint, 通用层零域词汇), 缺项 → 直接建子节点
     幂等: rework_events 计数 (gate_split_quant/reason/mech), 每节点 ≤1 次, 失败也计数。
     默认关 = 既有臂行为字节级不变。
     """
@@ -788,31 +788,46 @@ class GateSplitMixin:
                 print(f"  [gs-gate] g-reason {n.id}: 推理链补齐 ({r[:40]})", flush=True)
             else:
                 self._gs_gate_record("gate_split_reason", n.id, False)
-        # ── g-mech: 域机制轴检查 (父级, 单 LLM 无全树上下文) ──
+        # ── g-mech: 同层正交完备检查 (父级, 单 LLM 无全树上下文) ──
+        # 2026-12-13 D 指令升级: 从"对照手写域轴清单"改为"LLM 主动枚举同层
+        # 正交缺失项" (general 零域词汇; 域轴文件降级为可选参考 hint, 不再是
+        # 唯一来源)。与例外条款的关系: 本 gate = 主动枚举 (抓模型未声明的
+        # 盲区), 例外条款 = 被动收账 (抓声明了没收账的), 合起来 = 分解的
+        # 正交完备闭合。
+        # 触发: 所有有子节点的父节点 (不再限标称值); 成本控制 = 每轮上限
+        # GS_MECH_PER_ROUND, 选取优先级 = 子节点少者优先 (更可能有缺口) +
+        # 深层优先。幂等: gate_split_mech 每父节点 ≤1 次 (既有 counter)。
         axes = self._gs_mech_axes()
-        if not axes:
-            return
         from harness_backend import call_llm as _cll
         m_att = self._gs_gate_attempts("gate_split_mech")
-        nominal_re = re.compile(r"峰值|理论|额定|rated|peak|theoretical|标称|规格表")
-        for p in self.nodes:
-            if p.source == "synthesis" or p.status == "degraded":
-                continue
-            if int(str(p.level).lstrip("L")) < 2 or m_att.get(p.id, 0) >= 1:
-                continue
-            if not nominal_re.search(p.claim):
-                continue
+        GS_MECH_PER_ROUND = 10
+
+        def _child_count(pid):
+            return sum(1 for c in self.nodes if pid in (c.parent_ids or []))
+
+        cand = [p for p in self.nodes
+                if p.source != "synthesis" and p.status != "degraded"
+                and int(str(p.level).lstrip("L")) >= 2
+                and m_att.get(p.id, 0) < 1
+                and _child_count(p.id) > 0]
+        cand.sort(key=lambda p: (_child_count(p.id),
+                                 -int(str(p.level).lstrip("L"))))
+        for p in cand[:GS_MECH_PER_ROUND]:
             children = [c for c in self.nodes if p.id in (c.parent_ids or [])]
             if not children:
                 continue
             child_block = "\n".join(f"- {c.claim}" for c in children)
+            hint = (f"\n【参考轴清单（域提示，仅供参考，不必穷尽，可枚举清单外的项）】\n{axes}\n"
+                    if axes else "")
             pr = (
-                "你是严谨的研究员。下面父节点给出标称/规格值类结论, 子节点是它的分解。"
-                "对照【机制轴清单】, 判断哪些轴没有被任何子节点实质覆盖"
-                "(子节点 claim 里出现该轴的量化系数/达成率/驻留判定/竞争影响才算覆盖;"
-                " 仅定性提及不算)。只输出 JSON: {\"missing\": [\"轴名\", ...], \"reason\": \"一句话\"}。\n\n"
-                f"【父节点】{p.claim}\n\n【子节点】\n{child_block}\n\n"
-                f"【机制轴清单】\n{axes}\n\n【输出】"
+                "你是严谨的研究员。下面父节点给出定量结论，子节点是它的分解。"
+                "任务：枚举该分解中应当存在、但没有被子节点实质覆盖的"
+                "**同层正交分量**（与已有子节点并列、共同构成父节点结论的组成部分）。"
+                "覆盖判据：子节点 claim 含该分量的量化系数/公式/数值判定才算覆盖；"
+                "仅定性提及不算。不要臆造与父节点量无关的分量；不确定宁缺毋滥。"
+                "只输出 JSON: {\"missing\": [\"分量名（带一句量化定义）\", ...], "
+                "\"reason\": \"一句话\"}。\n\n"
+                f"【父节点】{p.claim}\n\n【子节点】\n{child_block}\n{hint}\n【输出】"
             )
             try:
                 out, _ = _cll(pr, max_tokens=400, temperature=0.0, retries=2)
@@ -843,14 +858,15 @@ class GateSplitMixin:
                 if len(self.nodes) >= getattr(self, "_budget_override", self.cfg.max_nodes):
                     break
                 self._nid += 1
+                _ax_short = str(ax).strip()[:40]  # 带量化定义的项截断, 防 claim 过长
                 cn = NodeRecord(
                     id=f"N{self._nid}",
-                    claim=f"{_core} — {ax} {_GS_STUB_MARK}",
+                    claim=f"{_core} — {_ax_short} {_GS_STUB_MARK}",
                     level=f"L{plv + 1}",
                     source="search",
                     parent_ids=[p.id],
                     edge_type=p.edge_type,
-                    search_query=f"{_core} {ax}",
+                    search_query=f"{_core} {_ax_short}",
                 )
                 self.nodes.append(cn)
                 made += 1
