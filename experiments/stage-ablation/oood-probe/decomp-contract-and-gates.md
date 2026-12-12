@@ -6,6 +6,8 @@
 # 纯文档，零行为影响；代码/ prompt 改动后须同步更新本文档。
 # 2026-12-12 更新：§1b 运行时字段（含 parent_ids 树连接）；§4 拆机械/LLM 两表 +
 # gate-split 层（g-quant/g-reason/g-mech）；§5 开关矩阵加 gate-split 臂。
+# 2026-12-12 二次更新：§1c 存储格式（文件夹树 checkpoint / 扁平 JSON / 轻量 .ckpt
+# 三套落盘；此前格式只存在于 _save_checkpoint docstring，文档缺口补齐）。
 
 ## 1. 节点字段契约（生成端 JSON，LLM 输出）
 
@@ -41,6 +43,37 @@
 **gate 的上下文需求**：单节点 gate（T26/T36/g-quant/g-reason/P3_VERIFY）只看节点自身字段，
 无父/子上下文；父子 gate（T37-B/T31/T37-C/g-mech）靠 `parent_ids` 取父+子集合，
 仍不喂全树。这是 gate 层解耦的结构基础。
+
+### 1c. 存储格式（三套落盘并存，别混）
+
+**① 文件夹树 checkpoint**（`_save_checkpoint`，每轮结束必写，resume + 人肉检查用）：
+
+```
+checkpoints/sm-{qid}-r{rnd}/          # 注意在 stage-ablation/ 一级，不在 oood-probe/
+  meta.json                          # 全局状态（qid/round/state/n_nodes/rework_events...）
+  1/                                 # 根节点（层级编号目录名，非语义名）
+    node.md                          # 可读：claim/evidence/reasoning（~1KB）
+    node.json                        # 机器解析：vars(NodeRecord) 全 18 字段
+    1.1/                             # 子节点（编号=父编号.序号，数字排序）
+      node.md
+      node.json
+      1.1.1/                         # 孙节点，每层只嵌一层
+  2/
+  ...
+```
+
+- 目录名用层级编号（`1.1.3`）不用 claim 语义名：rework 改 claim 时路径不变。
+- 父子连接双份：目录位置隐含 + node.json 显式 `parent_ids`（gate 用后者，不依赖目录）。
+- 原子写：tmp + os.replace；环检测防 parent_ids 成环死递归。
+
+**② 扁平大 JSON**（run 结束最终输出，judge/打分器读这个）：
+`sm-{arm}-r{rep}.json` → `{"nodes": [扁平 list，每节点带 parent_ids], ...}`。
+
+**③ 轻量 .ckpt**（30s 一刷的崩溃恢复快照，仅 6 字段：id/claim/level/status/edge_type/parent_ids）：
+`sm-{arm}-r{rep}.json.ckpt`。
+
+**gate 检查读的是内存 NodeRecord 对象**，不读这三套文件——单节点独立性靠对象字段齐全，
+不靠"打开小文件"。文件夹树是给 resume 和人看的，不是 gate 的输入。
 
 ## 2. 三层语义（错误归位，防混淆）
 
