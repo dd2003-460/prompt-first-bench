@@ -369,7 +369,8 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         有 evidence 的查表叶子 (硬件规格/实测) 允许终止。纯正则, 0 LLM。
         r15 校准: 15 个定量无公式叶子 = 8 查表(有evidence, 合法) + 7 g-mech 模板 stub(无evidence, 真缺口)。
         """
-        from s5_core import T26_NUMBER_RE, T26_FORMULA_MARKER_RE
+        from s5_core import (T26_NUMBER_RE, T26_FORMULA_MARKER_RE,
+                             EXCLUSION_DECL_RE, EXCEPTION_BOUND_RE)
         child_parents = {p for n in self.nodes for p in (n.parent_ids or [])}
         out = []
         for n in self.nodes:
@@ -381,6 +382,21 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 continue
             if T26_FORMULA_MARKER_RE.search(n.claim) or (
                     getattr(n, "formula", "") and T26_FORMULA_MARKER_RE.search(n.formula)):
+                # 例外条款 (2026-12-13): 叶子自标排除 (未计入/忽略/...) 但无
+                # 数值界 → 没收账 = 分解未完成。收账后 (建子节点变非叶子, 或
+                # claim 带 "<5%" 类界) 自动脱离。纯正则, 0 LLM。
+                # r15 标定 (2026-12-13): 声明查 claim+formula+reasoning 全文,
+                # 数值界只查声明 ±40 字邻域 (claim 远处的无关百分比不算收账);
+                # "排除" 不入声明表 (N251 "T4 被显式排除"=剪枝结论, 误伤)。
+                # 标定结果: 320 节点额外命中 1 (N266 真排除, 0 误伤)。
+                _stmt = ((n.claim or "") + " " + (getattr(n, "formula", "") or "")
+                         + " " + (getattr(n, "reasoning", "") or ""))
+                for _m in EXCLUSION_DECL_RE.finditer(_stmt):
+                    _lo = max(0, _m.start() - 40)
+                    _hi = min(len(_stmt), _m.end() + 40)
+                    if not EXCEPTION_BOUND_RE.search(_stmt[_lo:_hi]):
+                        out.append(n)
+                        break
                 continue
             if (getattr(n, "evidence", "") or "").strip():
                 continue
