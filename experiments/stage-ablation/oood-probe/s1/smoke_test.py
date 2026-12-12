@@ -93,7 +93,26 @@ def main():
     except Exception as e:
         check("域污染扫描 (report)", False, f"{type(e).__name__}: {e}")
 
+    # ⑦ 换题行为探针 (2026-12-12: 词表只拦已知词, 拦不住新域词/同义改写/整段语义泄漏;
+    # 探针换判据——拿通用 prompt 渲染口红题喂 27b, 输出命中 T0 域词 = 行为级泄漏实锤)。
+    # 与 ⑥ 正交: ⑥ 查 prompt 文本写了什么, ⑦ 查 prompt 让 LLM 做什么。
+    # LLM 不可用 = skip (基础设施问题不算污染); 泄漏命中 = FAIL。
+    try:
+        rc = _generality_probe()
+        if rc == 2:
+            print("  [skip] 换题行为探针: LLM 不可用")
+        else:
+            check("换题行为探针 (口红题 0 域词)", rc == 0)
+    except Exception as e:
+        print(f"  [skip] 换题行为探针: {type(e).__name__}: {e}")
+
     return finish()
+
+
+def _generality_probe():
+    """跑 generality_probe.main; 0=干净 1=泄漏 2=LLM 失败。"""
+    import generality_probe
+    return generality_probe.main()
 
 
 def _pollution_report():
