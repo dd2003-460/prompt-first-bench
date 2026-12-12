@@ -23,6 +23,11 @@ from synthesis import (
 )
 from harness_backend import call_llm  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
 
+# g-mech 缺轴 stub 标记 (2026-12-13): stub claim 带此标记, 防 stub 套 stub 级联;
+# 定义闸门 _incomplete_leaves 会把无 evidence 的 stub 当未完备叶子 → 定向修复模式
+# 强制进 frontier 重拆, 拆出真 claim 后 stub 变父节点不再是叶子。
+_GS_STUB_MARK = "〔待量化〕"
+
 class DecomposeMixin:
     """分解层: L1 骨架/候选侦察/INDEX 分解。
     """
@@ -821,6 +826,17 @@ class GateSplitMixin:
                 self._gs_gate_record("gate_split_mech", p.id, True, "complete")
                 continue
             # 缺轴 → 直接建子节点(定向补, 不重拆父)
+            # 2026-12-13 修: 轴名不能当 query (r15 实测 9 个 stub 查了空手——
+            # "轴4 竞争条件" 检索不到任何东西)。query = 父节点核心内容 + 轴名。
+            # 父节点本身是 stub (claim 含 STUB_MARK 或旧格式模板短语) 时跳过——
+            # 防 stub 套 stub 级联垃圾 (r15 N206-N212 的父 N87 就是旧格式 stub,
+            # 子 stub 的 claim 里 "轴2 执行路径 dispatch" 是父的占位前缀不是内容)。
+            if _GS_STUB_MARK in p.claim or "沿该轴的量化修正" in p.claim:
+                self._gs_gate_record("gate_split_mech", p.id, False, "parent-is-stub")
+                continue
+            import re as _re
+            _core = _re.sub(r"^轴\d+[^：:]*[：:]\s*", "", p.claim)
+            _core = _core.strip()[:60]
             plv = int(str(p.level).lstrip("L"))
             made = 0
             for ax in missing[:4]:
@@ -829,12 +845,12 @@ class GateSplitMixin:
                 self._nid += 1
                 cn = NodeRecord(
                     id=f"N{self._nid}",
-                    claim=f"{ax}：{p.claim[:40]} 沿该轴的量化修正（实际/标称系数或无退化论证）",
+                    claim=f"{_core} — {ax} {_GS_STUB_MARK}",
                     level=f"L{plv + 1}",
                     source="search",
                     parent_ids=[p.id],
                     edge_type=p.edge_type,
-                    search_query=ax,
+                    search_query=f"{_core} {ax}",
                 )
                 self.nodes.append(cn)
                 made += 1
