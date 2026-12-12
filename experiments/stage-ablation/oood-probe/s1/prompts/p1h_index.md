@@ -40,7 +40,7 @@
 只有七条都不满足的父节点才允许停。宁可多产 1-2 个窄子节点，也不要在门禁命中时收树。
 【节点来源标记 source（必填）】given=题面直接给出 / knowledge=常识级稳定事实（claim 里写具体数值或公式，evidence 注明「模型先验知识」，有时效风险加 [时效待核]）/ search=必须联网查证的事实。能用 given/knowledge 覆盖的不要标 search。
 
-【格式】每个节点：编号 N{start} 起连续、claim（一句话，具体到可检索）、level（比父节点深 1 层）、source、supports（支撑哪个子问）、search_query（英文检索词；given/knowledge 可为空）、formula（定量结论的公式形式 `量 = 表达式` 或 `量 ∈ 区间`，与 T26 一致；纯定性节点留空字符串）、description（该节点的一句话文字描述，不含公式，供语义核验）、reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）。只输出 JSON：{{"nodes": [{{"id": "N{start}", "claim": "...", "level": "L2", "source": "knowledge", "supports": "b", "search_query": "", "formula": "", "description": "...", "reasoning": "..."}}, ...]}}
+【格式】每个节点：编号 N{start} 起连续、claim（一句话，具体到可检索）、level（比父节点深 1 层）、source、supports（支撑哪个子问）、search_query（英文检索词；given/knowledge 可为空）、description（该节点的一句话文字定义，不含公式，是语义锚——定义是规定，本身不会错）、formula（定量结论的公式形式 `量 = 表达式` 或 `量 ∈ 区间`，与 T26 一致；**必须从 description 的定义机械投影出来**：先写清定义，再按定义写等价公式，公式是定义的可计算投影，不是独立书写；纯定性节点留空字符串）、reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）。只输出 JSON：{{"nodes": [{{"id": "N{start}", "claim": "...", "level": "L2", "source": "knowledge", "supports": "b", "search_query": "", "description": "...", "formula": "", "reasoning": "..."}}, ...]}}
 
 【问题】
 {question}
