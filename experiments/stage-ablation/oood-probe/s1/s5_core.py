@@ -224,6 +224,13 @@ class ObjectiveConfig:
     #            缺轴 → 直接建子节点(不重拆父)
     # 幂等: rework_events 计数, 每节点 ≤1 次, 失败也计数。默认关 = 既有臂行为字节级不变。
     use_gate_split: bool = False
+    # ── 符号纯度 gate g-sym (2026-12-13 D 指令: "每一步分解不许出现具体数值,
+    # 只允许变量和公式结构分解") ──
+    # 结构臂: 树节点只允许符号公式+变量; 具体数值只允许两种归属——
+    #   (a) 题面给定值 (self.question 可溯)  (b) source=param 参数表节点
+    # 其余 (检索来的硬件规格/价格/基准) → 单节点 LLM 改写为符号变量+参数表引用。
+    # 机械前置(便宜正则抓具体数值) + LLM 判归属 + 幂等计数; 默认关 = 行为不变。
+    use_symbolic_purity: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:

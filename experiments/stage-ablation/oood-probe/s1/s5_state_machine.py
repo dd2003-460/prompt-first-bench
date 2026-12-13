@@ -992,6 +992,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 兜住: 逐节点/逐父, 单 LLM 无全树上下文, 幂等 (rework_events 计数)。
             # 紧跟公式/闭合门禁之后 (g-quant 复用 T26 谓词, 与 use_formula_gate 正交可叠加)。
             self._maybe_gate_split()
+            # 2026-12-13: 符号纯度 gate g-sym (cfg.use_symbolic_purity 开时, 默认关)。
+            # 结构臂: 树节点只允许符号公式+变量, 非题面/非参数表的具体数值 →
+            # 单节点 LLM 符号化改写。紧跟 gate 层之后, 幂等 (gate_sym 计数)。
+            self._maybe_gate_sym()
 
             # ── D33: 全局矛盾扫描（每轮一次，批处理省 LLM 调用）──
             # 旧流程"内部/外部校验有没有逻辑矛盾"的恢复：单节点 P3_VERIFY 只查自己 vs 来源，

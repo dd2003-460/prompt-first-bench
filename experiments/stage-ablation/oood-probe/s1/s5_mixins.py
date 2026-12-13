@@ -874,6 +874,70 @@ class GateSplitMixin:
                                  f"missing={','.join(missing)[:60]}")
             print(f"  [gs-gate] g-mech {p.id}: 缺轴 {missing} → 建 {made} 子节点", flush=True)
 
+    # ── g-sym: 符号纯度 gate (2026-12-13 D 指令) ──
+    # 结构臂约束: 树节点只允许符号公式+变量。具体数值只允许两种归属:
+    #   (a) 题面给定值 (self.question 可溯)  (b) source=param 参数表节点。
+    # 机械前置 = 便宜正则抓"具体数值形态"(货币/百分比/带单位/区间), 只决定
+    # 要不要问 LLM; 归属判断 = LLM (机械正则分不清"题面给的 27B"和"检索来的
+    # 80GB"); 改写 = 单节点 LLM, 无树上下文。幂等: gate_sym 每节点 ≤1 次。
+    GS_SYM_VALUE_RE = re.compile(
+        r"[$€¥]\s?\d|\d+(?:\.\d+)?\s?(?:%|USD|美元|万元|万|TB/s|GB|MB|KB|W|kW|"
+        r"TFLOPS|TOPS|token/s|tokens/s|tok/s|FLOPS|MHz|GHz|nm|ms|小时|元)")
+
+    def _gs_sym_rework(self, node, max_attempts: int = 2) -> "str | None":
+        """g-sym: 单节点符号化改写——只喂该节点 claim, 无树上下文。
+        题面给定值保留; 非题面值 → 符号变量 + 参数表引用。返回新 claim 或 None。"""
+        from harness_backend import call_llm as _cll
+        q_head = self.question[:400]
+        p = (
+            "你是严谨的研究员。结构优先分解模式: 树节点只允许符号公式和变量, "
+            "具体数值只允许两种归属: (a) 题面给定的值 (下方【题面】里出现的, 原样保留); "
+            "(b) 参数表节点 (source=param) 里的待查值。其他来源的具体数值 "
+            "(硬件规格/价格/功耗/基准/经验估算) 必须替换为符号变量, 并在 claim 末尾"
+            "追加参数表引用: [param:<变量名>=<物理含义+单位>, to-retrieve]。"
+            "符号变量命名: 小写字母+下划线, 语义化 (如 mem_cap, price_per_card, bw_gbps)。"
+            "不改结论方向和公式结构, 只把数值换成符号。"
+            "输出 JSON: {\"needs\": true/false, \"claim\": \"<改写后的完整 claim, 不需要时空串>\"}。\n\n"
+            f"【题面】{q_head}\n\n【节点】{node.claim}\n\n【输出】"
+        )
+        for _ in range(1, max_attempts + 1):
+            try:
+                out, _ = _cll(p, max_tokens=700, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                if not d.get("needs"):
+                    return None
+                c = str(d.get("claim") or "").strip()
+                if len(c) >= 10:
+                    return c
+            except Exception as e:
+                print(f"  [gs-gate] g-sym rework {node.id} error: {e}", flush=True)
+        return None
+
+    def _maybe_gate_sym(self):
+        """g-sym 主入口 (cfg.use_symbolic_purity 开时)。每轮 gate 层调一次。
+        顺序: 机械前置(具体数值形态) → 排除 param/合成/已核验 → LLM 判归属+改写。"""
+        if not getattr(self.cfg, "use_symbolic_purity", False):
+            return
+        att = self._gs_gate_attempts("gate_sym")
+        flag = [n for n in self.nodes
+                if n.source not in ("param", "synthesis")
+                and n.status != "verified"
+                and int(str(n.level).lstrip("L")) >= 2
+                and att.get(n.id, 0) < 1
+                and self.GS_SYM_VALUE_RE.search(n.claim or "")]
+        for n in flag:
+            new_claim = self._gs_sym_rework(n)
+            if new_claim:
+                old = n.claim
+                n.claim = new_claim
+                n.rework_count += 1
+                n.evidence = (f"[gs-g-sym r{n.rework_count}] {old[:40]} → "
+                              f"{new_claim[:40]}")
+                self._gs_gate_record("gate_sym", n.id, True, "symbolize")
+                print(f"  [gs-gate] g-sym {n.id}: 符号化改写 OK", flush=True)
+            else:
+                self._gs_gate_record("gate_sym", n.id, False)
+
 
 class GatesSynthMixin:
     """门禁+合成层: 公式门禁/端到端合成/变量闭环/弹性合成。
