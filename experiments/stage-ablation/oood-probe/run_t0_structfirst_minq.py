@@ -103,7 +103,26 @@ for REP in REPS:
                 print(f"[CKPT-WARN] {e}", flush=True)
     _t = threading.Thread(target=_ckpt_loop, daemon=True)
     _t.start()
-    res = sm.run()
+    # L1 重试 (2026-12-13): 435a3b 偶发 L1 骨架 JSON 解析失败 (max_tokens=2048
+    # 截断/prose 包裹 → _extract_json 拿不到 dimensions → "L1 skeleton empty")。
+    # 复现实测同 prompt 重试可出干净 JSON。runner 层重试, 不碰共享状态机。
+    res = None
+    for _attempt in range(3):
+        try:
+            res = sm.run()
+            break
+        except RuntimeError as _e:
+            if "L1 skeleton empty" not in str(_e) or _attempt == 2:
+                raise
+            print(f"[retry] L1 skeleton empty (attempt {_attempt+1}/3), 重建状态机重跑", flush=True)
+            _stop_ckpt.set(); _t.join(timeout=2)
+            sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=MAX_NODES, max_depth=6,
+                                                                    use_general_stages=True,
+                                                                    use_gate_split=True,
+                                                                    use_symbolic_purity=True))
+            _stop_ckpt.clear()
+            _t = threading.Thread(target=_ckpt_loop, daemon=True)
+            _t.start()
     _stop_ckpt.set(); _t.join(timeout=2)
     out = {"qid": qid, "arm": "t0_structfirst_minq", "audit_source": None,
            "cfg": {"max_nodes": MAX_NODES, "max_depth": 6, "use_general_stages": True,
