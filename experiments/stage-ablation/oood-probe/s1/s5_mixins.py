@@ -282,6 +282,38 @@ class DecomposeMixin:
         for rn in raw_nodes:
             self._check_output_leak(rn["claim"], "decompose")
 
+        # 2026-12-13 (r8 实证): 题面复读机械拦截。leak_check 只拦 ≥8 字连续中文
+        # 实体, 题面被拆成多条短 claim 后每条都躲过阈值 (r8: N24/N26 claim 是
+        # 题面原文, 挂到不存在的父上)。Jaccard 被附加内容稀释 (N24=0.31/N26=0.11
+        # 都低于 0.45) → 改用最长公共子串: claim 含题面任意 ≥20 字连续片段 = 复读
+        # (r8 校准: 复读节点 LCS=105/56, 正常节点全 <15)。机械丢弃 (0 LLM)。
+        _q = self.question
+        if _q:
+            kept = []
+            for rn in raw_nodes:
+                c = rn["claim"]
+                # 滚动 DP 求 LCS 长度 (题面 ≤几百字, 平方级可接受)
+                _la, _lb = len(c), len(_q)
+                _row = [0] * (_lb + 1)
+                _best = 0
+                for i in range(1, _la + 1):
+                    _prev = 0
+                    ci = c[i - 1]
+                    for j in range(1, _lb + 1):
+                        _cur = _row[j]
+                        if ci == _q[j - 1]:
+                            _row[j] = _prev + 1
+                            _best = max(_best, _row[j])
+                        else:
+                            _row[j] = 0
+                        _prev = _cur
+                if _best >= 20:
+                    print(f"  [decompose] question-echo dropped: "
+                          f"LCS={_best} ({c[:50]!r})", flush=True)
+                    continue
+                kept.append(rn)
+            raw_nodes = kept
+
         # 编号 + 层级 + edge_type
         parent_levels = {int(str(p.level).lstrip("L")) for p in parents}
         next_lv = max(parent_levels) + 1 if parent_levels else 1
@@ -294,10 +326,18 @@ class DecomposeMixin:
             if not valid_et:
                 # 继承：取第一个父节点的 edge_type
                 valid_et = parents[0].edge_type if parents else "cartesian"
-            # parent_ids: 优先用模型指定的 parent 字段，没指定才 fallback 到第一个父节点
+            # parent_ids: 优先用模型指定的 parent 字段, 没指定才 fallback 到第一个父节点
+            # 2026-12-13 (r8 实证): 模型指定的 parent 必须 ∈ 当前节点空间 (self.nodes)。
+            # 门禁反馈块 (_pending_returns) 会引用已回退/已删除的旧节点 ID (L1 重拆清空
+            # self.nodes 后 ID 空间重排), 模型复读这些 ID → 挂到不存在的父 → 孤儿
+            # (r8: N22-N26 挂 N7/N11/N12, 终态树里不存在)。非法 ID → 回落本批第一个父。
             specified_parent = rn.get("parent", "")
             if specified_parent in parent_id_set:
                 pids = [specified_parent]
+            elif specified_parent and specified_parent not in {n.id for n in self.nodes}:
+                print(f"  [decompose] stale parent {specified_parent!r} "
+                      f"→ fallback {parents[0].id} ({rn['claim'][:40]!r})", flush=True)
+                pids = [parents[0].id]
             else:
                 pids = [p.id for p in parents]  # fallback: 挂整批父节点
             self._nid += 1
