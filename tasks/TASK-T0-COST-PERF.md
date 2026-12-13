@@ -9,7 +9,7 @@
 6. 交叉验证通道降级（Lead 确认 12-14）：arena 会话内无 Gemini/battle 直连 → 需交叉验证的 claim 列表落盘 `tasks/T0-COST-PERF-result/xcheck-requests.md`（每条：claim 原文 + 为什么关键 + 期望核验什么），Lead 代跑 Gemini+battle 后把回执写回 xcheck-receipts/
 
 ## 基线（先读，不重做）
-`tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
+`tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行 [② report-v0-27b-hw-cost.md]，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
 **本任务在其上补缺口，不重做已有部分**：缺 gold 56 节点 provenance / L 公式组装 / 敏感性表 / 热迁移→故障→TCO / 架构级 FLOPs / 硬件预测+迁移成本。
 
 ## 参考基线（对照用，不是答案 · 12-14 新增）
@@ -24,14 +24,14 @@
 
 ## 目标函数（对齐既有 gold 树根 c_pass=c_hour/(u·λ_raw·G_pass)）
 L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
-- λ_raw（性能）：缓存命中收益（90% 免 prefill）+ prefill 相（compute-bound，attention QKV+softmax / FFN GEMM / MoE / linear-attn / SSM 各自的 FLOPs/bytes 公式）+ decode 相（bandwidth-bound，continuous batching，20tok/s/流钳制 batch，64K 上下文 KV cache 钳制 B_max）
+- λ_raw（性能）：缓存命中收益（90% 免 prefill [③ 任务画像假设，D 分歧 #6：须换真实 trace 后重算]）+ prefill 相（compute-bound，attention QKV+softmax / FFN GEMM / MoE / linear-attn / SSM 各自的 FLOPs/bytes 公式）+ decode 相（bandwidth-bound，continuous batching，20tok/s/流钳制 batch，64K 上下文 KV cache 钳制 B_max）
 - c_hour（成本）：(CapEx−Residual(T))/T + P_draw(ρ)·$/kWh + (1/MTBF)·(c_repair+c_downtime)
 - 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好。**存量方法论：`bench/gold/tco-curve-expansion-20261209.md`（WorkBuddy 研究，物理层方法论与参数无关可复用；数值 12-10 判 INVALID 不可用，须用正典 T0 参数重标定；引用时注明来源=WorkBuddy，不是本项目自发发现）**
 
 ## 交付（落 tasks/T0-COST-PERF-result/）
 1. gold 全结构：56 节点树每节点 provenance（来源分级①文献/②本地/③量级[待核验]+推导链+确定/剩余部分）
 2. 完整 L 全展开 + 18 基础变量表（可推导/需外查+来源）
-3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分）
+3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分） <!-- gate:exempt: 方法规格（告诉 agent 做什么），非数值断言；注意 S49：价格类变量禁用局部弹性，须有限扰动区间扫描 -->
 4. 前沿深入：架构级 FLOPs/bytes 公式+27B 代入；热迁移→故障→TCO 链路；硬件族枚举(≥5族含老卡)+优化极限+性价比排序+迁移成本
 5. 交叉验证回执 xcheck-receipts/*.json（kind=ralph_web_llm_cross_check, successful_provider_ids≥2, 族标注）
 6. **树结构结果视图 `RESULT-TREE.md`（D 12-14 核心要求）**：最终研究结果组织成一棵结果树——根=性价比结论（每通过任务成本最低的候选+适用域），每个分支=一个正交子问题（性能/成本/可靠性/架构/硬件选型/迁移），叶子=具体结论+数值+来源+置信度。要求：一眼能读完主干（≤1 屏）；每个节点标 [已验证/待核验/前沿边界]；过程推导不进这棵树（那是 REPORT 的事）。**D 为结果负责，这棵树就是结果。**
