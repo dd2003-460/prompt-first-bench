@@ -72,18 +72,21 @@ while _i < len(REPS):
     _clean.append(_v); _i += 1
 REPS = _clean
 MTAG = MODEL
+USE_LAYER_GATE = os.environ.get("PFB_USE_LAYER_GATE", "0") == "1"
+GLTAG = "-glayer" if USE_LAYER_GATE else ""
 for REP in REPS:
-    out_fp = f"{AB}/oood-probe/sm-t0-structfirst-minq-slim-{MTAG}-r{REP}.json"
+    out_fp = f"{AB}/oood-probe/sm-t0-structfirst-minq-slim-{MTAG}{GLTAG}-r{REP}.json"
     if os.path.exists(out_fp):
         print(f"[skip] rep {REP} exists", flush=True)
         continue
-    qid = f"oood-s4-t0-structfirst-minq-slim-{MTAG}-r{REP}"
-    print(f"[start] rep {REP} {time.strftime('%H:%M:%S')} (slim prompt + g-enum, model={MTAG})", flush=True)
+    qid = f"oood-s4-t0-structfirst-minq-slim-{MTAG}{GLTAG}-r{REP}"
+    print(f"[start] rep {REP} {time.strftime('%H:%M:%S')} (slim prompt + g-enum, model={MTAG}, layer_gate={USE_LAYER_GATE})", flush=True)
     sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=MAX_NODES, max_depth=6,
                                                              use_general_stages=True,
                                                              use_gate_split=True,
                                                              use_symbolic_purity=True,
-                                                             use_anti_enumeration=True))
+                                                             use_anti_enumeration=True,
+                                                             use_layer_gate=USE_LAYER_GATE))
     assert getattr(sm.cfg, "use_anti_enumeration", False) is True, "cfg NOT carrying use_anti_enumeration"
     t0 = time.time()
     ckpt_fp = f"{out_fp}.ckpt"
@@ -119,7 +122,8 @@ for REP in REPS:
                                                                     use_general_stages=True,
                                                                     use_gate_split=True,
                                                                     use_symbolic_purity=True,
-                                                                    use_anti_enumeration=True))
+                                                                    use_anti_enumeration=True,
+                                                                    use_layer_gate=USE_LAYER_GATE))
             _stop_ckpt.clear()
             _t = threading.Thread(target=_ckpt_loop, daemon=True)
             _t.start()
