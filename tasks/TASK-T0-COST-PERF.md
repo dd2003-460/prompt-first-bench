@@ -8,6 +8,13 @@
 5. 本任务需要联网搜索：优先 Gemini 4 系列+带搜索的模型，禁止凭记忆给文献编号，每个编号给可核验来源 URL（2026-12-08 D 指令）
 6. 交叉验证通道降级（Lead 确认 12-14）：arena 会话内无 Gemini/battle 直连 → 需交叉验证的 claim 列表落盘 `tasks/T0-COST-PERF-result/xcheck-requests.md`（每条：claim 原文 + 为什么关键 + 期望核验什么），Lead 代跑 Gemini+battle 后把回执写回 xcheck-receipts/
 
+## 落盘门禁（claim-gate · 12-14 新增，commit 前必过）
+本仓库 pre-commit 已接 `scripts/claim-gate.py`（S50 rework）：`tasks/**/*.md` 中每个数值断言（带单位/比值/货币/百分比的数字）必须在 ±120 字符内有来源标签，否则 commit 被拒。
+- 标签格式：`[① 路径/工具]`（本轮跑出/刚读）/ `[② 文件名]`（工作区历史）/ `[③ 待核验]`（推导或假设，必须显式标）
+- 豁免：代码块、变量定义、D 题面参数、行尾 `<!-- gate:exempt: 理由 -->`
+- REPORT 和 RESULT-TREE 落盘前先跑 `python3 scripts/claim-gate.py --list <file>` 自查；agent 本地 clone 需 `git config core.hooksPath .githooks` 启用 hook
+- **③ 类标签不是免责**：标了 [③] 的数在 RESULT-TREE 里必须落在 [待核验] 节点，不得进结论主干
+
 ## 基线（先读，不重做）
 `tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行 [② report-v0-27b-hw-cost.md]，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
 **本任务在其上补缺口，不重做已有部分**：缺 gold 56 节点 provenance / L 公式组装 / 敏感性表 / 热迁移→故障→TCO / 架构级 FLOPs / 硬件预测+迁移成本。
