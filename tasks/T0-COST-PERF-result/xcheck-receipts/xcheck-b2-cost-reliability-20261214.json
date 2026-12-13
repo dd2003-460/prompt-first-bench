@@ -1,0 +1,48 @@
+{
+  "kind": "ralph_web_llm_cross_check",
+  "batch": "b2-cost-reliability",
+  "covers_claims": [
+    "X4",
+    "X5",
+    "X6"
+  ],
+  "observed_at": "2026-12-14T10:05:00+08:00",
+  "successful_provider_ids": [
+    "gemini-ai-studio",
+    "perplexity-sonar"
+  ],
+  "provider_families": {
+    "gemini-ai-studio": "Google Gemini (aistudio.google.com, Grounding with Google Search ON)",
+    "perplexity-sonar": "Perplexity AI (perplexity.ai, ~15 sources incl. arxiv/NASA/RAMP)"
+  },
+  "raw_responses_saved": [
+    "/tmp/xcheck-b2-gemini-raw.txt",
+    "/tmp/xcheck-b2-perplexity-raw.txt"
+  ],
+  "prompt_file": "/tmp/xcheck-batch2.txt",
+  "verdicts": {
+    "X4_shared_kv_bandwidth": {
+      "consensus": "CONFIRMED (both families: correct)",
+      "detail": "两族一致：共享 prefix KV 省容量真实，但 decode 每步省 HBM 读带宽取决于 kernel 是否跨请求复用。Perplexity 给四技术正交表：PagedAttention=分页减碎片+块级共享(copy-on-write)，不一定省跨请求带宽(kernel 仍按请求读)；Cascade Inference=prefix 放 SMEM 一次服务多 query，是显式省带宽(官方 vs vLLM 最高 31×)；FlashAttention=单次 attention IO tiling 减 HBM 读写，不管跨请求去重；RadixAttention=radix tree 索引+LRU 生命周期，不保证 kernel 只读一次。定量：无复用 M_no≈B·M_prefix，理想复用 M_ideal≈M_prefix+B·M_suffix，理论上界省 B 倍但受 SMEM 容量/同 prefix 合批/L2 命中限制。",
+      "implication_for_v2": "v2 若假设'共享一份=带宽省一份'=高估 decode 带宽节省。REPORT 必须声明目标框架 decode kernel 是否支持 Grouped-Prefix(如 FlashInfer Cascade)，否则按 B·L_p 计读带宽、只按 L_p 计容量(Gemini 明确)。"
+    },
+    "X5_1overG_retry_scaling": {
+      "consensus": "CONDITIONAL (both families: 1/G only under stationary iid retry; deterministic error breaks it)",
+      "detail": "两族一致：1/G 缩放=更新奖励定理 E[C]/E[S]，只在尝试周期平稳、成本分布稳定、成功定义一致、重试策略固定、失败不被静默丢弃时成立。Perplexity 给完整边界：iid 几何重试 E[N]=1/p，Cost/pass=c/p；截断 K 次 P_success=1-(1-p)^K 但成功任务摊到的尝试成本仍 c/p(截断降低成功数量非单次成本)；相关重试 E[N]=1+Σ∏(1-q_j)，q_j→0(同一 bug 反复触发)时 E[N]→∞ 成本发散；确定性相同错误(temp=0 同模型同量化，失败来自能力/INT4 数值/格式)=absorbing failure p=0，1/G 无意义必须换模型/量化/fallback；任务异质性 G=1/E[1/p_i]≠E[p_i](E[1/p_i]≥1/E[p_i])，拿一次性 benchmark 的 E[p_i] 当 G 会低估重试成本。INT4 同时改 E[C] 和 p_i 分布→硬件排名不保证保持。Gemini 给正确更新奖励：Cost^pass=W̄_m+(1-Ȳ_m)·C_fail/Ȳ_m，主张放弃单次 G 外推、直接在目标配置(模型×量化×重试上限 K×温度)实测任务级更新周期样本均值。",
+      "implication_for_v2": "v2 用 G_pass=0.8 固定外推=假设平稳 iid，未声明重试策略/截断/确定性错误占比。REPORT 必须：(i) 声明 G 的来源(实测 vs 假设) (ii) 声明重试策略与上限 (iii) 敏感性：G 从 0.8 降到 0.5 时 L 翻倍的结论方向 (iv) 标注确定性错误占比未知=③类。这是 D 12-14 'agent 工作效率'纠正的落点——profile 90:9:1 与 G 都是假设非实测。"
+    },
+    "X6_coffin_manson_black_additivity": {
+      "consensus": "CONFIRMED (both families: cannot directly add; correct framework = competing risks hazard sum)",
+      "detail": "两族一致：Coffin-Manson 输出 per-cycle 疲劳损伤(D=Σn_i/N_f,i, Miner 规则)，Black 方程输出 per-time MTTF=A·j^-n·exp(Ea/kBT)，量纲不同(cycles vs hours)不能直接相加。Perplexity 强调符号：MTTF 里 exp(+Ea/kBT)(寿命随温度降)，Arrhenius 速率里 exp(-Ea/kBT)(速率随温度升)，写反是常见错误。正确合并=竞争风险：各机制独立时 h_total(t)=Σh_i(t)，R_total=∏R_i=exp(-Σ∫h_i)。Gemini 更狠：用 1/MTTF 当恒定小时故障率(SOFR 近似)=强行假设 GPU 退化是无记忆指数分布，会在 3-5 年折旧期内高估 10+ 年后的 EM 磨损故障(RAMP 2.0 对 RAMP 1.0 SOFR 的修正)；浴盆曲线三段(早期 β<1 递减/有效期 β=1 常数/磨损 β>1 递增)，Coffin-Manson 与 Black 全是磨损失效机制，恒定 λ 只适用有效期；7×24 恒载下微幅 Coffin-Manson 无意义应删去，或统一 Weibull/Lognormal 竞争风险在 [0,T_horizon] 积分得期望换卡次数与可用度 A，A 仅作有效吞吐分母折扣因子杜绝分子端重复计费。",
+      "implication_for_v2": "v2 的 TCO 故障项 (1/MTBF)·(c_repair+c_downtime) 若把循环+热损伤直接相加=量纲错。REPORT 必须：(i) 用 Weibull/Lognormal 竞争风险框架 (ii) 区分偶发故障(有效期)与磨损(折旧期内主导) (iii) 可用度 A 只进分母不进分子 (iv) 防 uptime+downtime 双计。"
+    }
+  },
+  "overall": "成本/可靠性分支方向站得住(两族一致)，但有明确边界：X4 需声明 decode kernel 是否支持 Grouped-Prefix；X5 的 1/G 只在平稳 iid 下成立，确定性错误/相关重试/任务异质性都破坏它——这正是 D 12-14 'agent 工作效率'纠正的落点；X6 必须用竞争风险 hazard 相加而非直接相加。三条都是'方向对、边界需声明'，不是推翻。",
+  "gate_check": {
+    "successful_provider_ids_ge_2": true,
+    "independent_families": true,
+    "conflict_recorded": false
+  },
+  "evidence_refs": [],
+  "evidence_note": "会话 URL 当时未抓取（raw 响应仅存正文，无引用标记/域名），不可回溯——Lead 2026-12-14 核验时确认。raw 响应存 /tmp/xcheck-b2-{gemini,perplexity}-raw.txt。gate 四项判据（kind/providers>=2/族标注/observed_at）不受影响。"
+}

@@ -1,0 +1,54 @@
+{
+  "kind": "ralph_web_llm_cross_check",
+  "batch": "b1-formula-skeleton",
+  "covers_claims": [
+    "X1",
+    "X2",
+    "X3"
+  ],
+  "observed_at": "2026-12-14T09:40:00+08:00",
+  "successful_provider_ids": [
+    "gemini-ai-studio",
+    "perplexity-sonar"
+  ],
+  "provider_families": {
+    "gemini-ai-studio": "Google Gemini (aistudio.google.com, Grounding with Google Search ON)",
+    "perplexity-sonar": "Perplexity AI (perplexity.ai, 15 sources cited)"
+  },
+  "provider_sessions": {
+    "gemini-ai-studio": "https://aistudio.google.com/prompts/new_chat (batch1, 2026-12-14 ~01:15 local)",
+    "perplexity-sonar": "https://www.perplexity.ai/session/75370490-d51b-4463-b180-6d8e990965cf"
+  },
+  "raw_responses_saved": [
+    "/tmp/xcheck-b1-gemini-raw.txt",
+    "/tmp/xcheck-b1-perplexity-raw.txt"
+  ],
+  "prompt_file": "/tmp/xcheck-batch1.txt",
+  "verdicts": {
+    "X1_gqa_flops_query_heads": {
+      "consensus": "CONFIRMED (both families: correct)",
+      "detail": "两族独立给出同一公式 F_attn,decode(S)=4·L·(n_q·d_h)·S：attention FLOPs 按 query 头数 n_q 计，KV 头数 n_kv 只决定 cache 容量与 KV 读取带宽。用 KV_DIM 估算会低估 G=n_q/n_kv 倍。Gemini 补充：decode 阶段同样适用（原 claim 只说了 prefill 侧）。",
+      "implication_for_v2": "v2 修正 A（attention 按 query 宽算 FLOP）被环外验证。"
+    },
+    "X2_token_ratio_vs_hit_rate": {
+      "consensus": "CONFIRMED (both families: correct, with sharper boundary)",
+      "detail": "两族一致：90:9:1 是 token 比例≠请求命中率；prefix cache 免的是前缀内部 P² 项（ΔF≈2·H_q·d·P²），新 query 对前缀的 U×P 交叉注意力不算免费。Perplexity 补充：block 粒度匹配、eviction、分叉都降实际命中；命中后 KV 仍要从 HBM 读回，带宽成本不消失。Gemini 补充：chunked prefill 下每个 chunk 重读 P 个前缀 KV（N=5800, K_chunk=512 时读 12 遍），HBM 驱逐到 CPU 时搬运可能贵于重算。",
+      "implication_for_v2": "v2 的 h 命中率建模需显式区分 token-hit 与 request-hit；交叉注意力项 4·L·n_q·d_h·N·P 必须保留（Gemini 指出 N·P 项是新输入自注意力的 20 倍，漏算=严重低估 prefill）。"
+    },
+    "X3_independent_min_overestimates": {
+      "consensus": "PARTIAL — direction CONFIRMED (both: independent min overestimates), but EXACT joint-constraint form DISAGREES",
+      "disagreement": "Perplexity: 线性二维联合约束 R_p·c_p+R_d·c_d≤P_eff ∧ R_p·m_p+R_d·m_d≤B_eff，再叠加 KV 容量约束。Gemini: 区分两种调度形态——(A) 分时复用：调和相加 λ/λp_max+λ/λd_max≤1（不能写全局算力相加，仍会高估）；(B) 同 step 融合（chunked prefill+decode 混合 batch）：二维联合算力+带宽约束，且必须补 HBM 显存容量闭环约束 W_bytes+M_act+B_d·S̄_kv·Bytes_kv/tok+M_prefix_pool≤M_HBM。Gemini 明确说只写算力联合约束（我们 v2 的做法）'在系统建模上是不合格的'。",
+      "implication_for_v2": "v2 的 α 算力分配=形态 B 的特例，缺 (i) 形态 A 的调和相加下界 (ii) 带宽联合约束 (iii) 显存容量闭环。这是真分歧不是噪声——agent 第二轮必须正面处理，REPORT 需声明采用哪种形态及理由。"
+    }
+  },
+  "overall": "公式骨架（roofline 两屋顶+共享算力联合约束+prefix cache 免重算）两族均判'方向站得住'，但 X3 的精确约束形态两族分歧，且都指出 v2 缺带宽+显存容量闭环。X1/X2 修正被环外确认。",
+  "gate_check": {
+    "successful_provider_ids_ge_2": true,
+    "independent_families": true,
+    "conflict_recorded": true
+  },
+  "evidence_refs": [
+    "https://www.perplexity.ai/session/75370490-d51b-4463-b180-6d8e990965cf"
+  ],
+  "evidence_note": "b1 会话 URL 可溯；raw 响应存 /tmp/xcheck-b1-{gemini,perplexity}-raw.txt"
+}

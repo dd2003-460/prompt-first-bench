@@ -1,0 +1,81 @@
+{
+  "kind": "ralph_web_llm_cross_check",
+  "batch": "b3-arch-hardware",
+  "covers_claims": [
+    "X7",
+    "X9"
+  ],
+  "observed_at": "2026-12-14T10:35:00+08:00",
+  "successful_provider_ids": [
+    "gemini-ai-studio",
+    "perplexity-sonar"
+  ],
+  "provider_families": {
+    "gemini-ai-studio": "Google Gemini (aistudio.google.com, Grounding with Google Search ON, ~35 sources)",
+    "perplexity-sonar": "Perplexity AI (perplexity.ai, 148 sources)"
+  },
+  "raw_responses_saved": [
+    "/tmp/xcheck-b3-gemini-raw.txt",
+    "/tmp/xcheck-b3-perplexity-raw.txt"
+  ],
+  "prompt_file": "/tmp/xcheck-batch3.txt",
+  "verdicts": {
+    "X7_linear_attn_ssm_moe": {
+      "consensus": "CONDITIONAL (Gemini: 前半真但'两者不同模型'在 Mamba-2 后部分过时; 后半准确; Perplexity: 同向)",
+      "detail": "线性 attention (RetNet/GLA/Gated DeltaNet): 状态字节 O(1) 与 S 无关(40层40头128x128 FP16 仅 52.4MB), decode 每 token O(H·dk·dv) 与 S 无关, prefill Θ(S·H·dk·dv) 线性。Mamba SSM: Bytes=L·E·d_model·d_state·b, d_state Mamba-1=16/Mamba-2=64-256, 递推与 S 无关。关键反驳(Gemini): Mamba-2 SSD (Tri Dao & Gu, ICML 2024) 证明标量 SSM 与结构化掩码线性 attention 数学等价(1-半可分矩阵两种分解视图)——'两者是不同模型'已过时，工程差别仅在门控/状态更新参数化。MoE: 驻留权重=全部专家(显存按总参数), decode 每 token 只读激活专家(带宽按激活参数), prefill 同按激活, KV cache 与 MoE 无关(仍按 dense 的 H_kv 算)。",
+      "implication_for_v2": "v2 是 dense 27B 模型，X7 不直接改结论；但若 REPORT 讨论架构替换(线性 attn/MoE 降本)，必须用 Mamba-2 等价性表述，且 MoE 的 decode 带宽按激活参数、显存按总参数分开算。"
+    },
+    "X9_hardware_families": {
+      "consensus": "CONFIRMED (both families: 峰值带宽/卡价不能单独决定; 给出 5 族数据)",
+      "key_data_gemini": {
+        "rtx4090_24gb": {
+          "bw": "1008 GB/s GDDR6X",
+          "price_cny": "新品 15000-17000 (2026-07); 二手 19000-21000 (2026-07); 2026-12 挂价 25500",
+          "feasibility_27b_int4_64k": "不支持 64K 连续 batch: 权重 16-17GB + 单路 64K KV 5.8-16GB 逼近/超 24GB, 只能 B=1 擦边或 OOM",
+          "sw": "极高 (SM89 原生 FA2/FlashInfer/Marlin INT4/FP8)"
+        },
+        "v100_16gb": {
+          "bw": "900 GB/s HBM2 ECC",
+          "price_cny": "二手 800-1200/卡 (2025-10 淘宝 SXM2 实测 1199; 2026-03 行情 800-1000)",
+          "feasibility_27b_int4_64k": "单卡物理绝对排除: 27B INT4 权重 14-17GB 已塞满 16GB, 0 空间给 KV",
+          "sw": "极差/主线已淘汰: vLLM 要求 CC>=7.5, CUDA 13.0/PyTorch 2.11 弃用 SM70, 缺 FA2/Marlin/BF16, 仅社区魔改 fork (1Cat-vLLM, sglang-V100) 强跑"
+        },
+        "rtx3090_24gb": {
+          "bw": "936 GB/s GDDR6X",
+          "price_cny": "二手 5300-6500 (2026-11-12 闲鱼主力价)",
+          "feasibility_27b_int4_64k": "同 4090 容量瓶颈, 无 FP8 KV 更受限; 需双卡 NVLink 48GB; 矿卡虚焊率高",
+          "sw": "高 (缺 FP8)"
+        },
+        "a5000_24gb": {
+          "bw": "768 GB/s GDDR6 ECC",
+          "price_cny": "二手 6999 起 (2026-11); 新品 12499-16300",
+          "feasibility_27b_int4_64k": "单卡容量瓶颈+带宽更低; 需双卡 NVLink 48GB",
+          "sw": "高 (缺 FP8)"
+        },
+        "l40s_48gb": {
+          "bw": "864 GB/s GDDR6 ECC",
+          "price_cny": "~47700 (2026-12 器灵算力站); 受 BIS 3A090b 管制",
+          "feasibility_27b_int4_64k": "单卡可行(有带宽墙): 48GB 扣权重剩 28-30GB KV, FP8 KV 可容 3-9 路 64K 并发",
+          "sw": "极高 (原生 FP8)"
+        },
+        "mi300x_192gb": {
+          "bw": "5300 GB/s HBM3 ECC",
+          "price_cny": "unknown — BIS Tier 3 禁运, AMD 无法合法对华销售 (合规降规版 MI308 亦需逐案许可)",
+          "feasibility_27b_int4_64k": "单卡绝对充裕 (>160GB KV 数十路 64K)",
+          "sw": "中高 (ROCm 官方支持但生态税)"
+        }
+      },
+      "perplexity_verdict": "X9 成立。V100 16GB 物理排除(单卡); 4090/3090/A5000 在 64K BF16 KV 下容量不够只能 KV 量化跑单条, 不适合 7x24 多并发; L40S 48GB 低并发可行; MI300X 容量带宽都够但中国可采购性+价格 unknown。",
+      "critical_caveat_for_4xV100": "两族数据都是单卡粒度。单卡 V100 物理排除 ≠ 4xV100 TP=4 (64GB 总池, 每卡 3.4GB 权重分片) 排除——这正是 D 的实际配置。但软件风险是实的: vLLM 主线不支持 CC7.0 (Volta 断供), 4xV100 必须走社区 fork (1Cat-vLLM/sglang-V100) 或 omlx 等非 vLLM 路径。Lead 预推的 3.4x 优势以'软件路径可用'为前提, REPORT 必须把软件成熟度成本计入 TCO, 不能只算硬件。"
+    }
+  },
+  "overall": "X7: 方向对但'Mamba 与线性 attn 是不同模型'已被 Mamba-2 SSD 等价性证伪(部分过时)。X9: 两族一致确认'峰值带宽/卡价不能单独决定'，给出 5 族 2026 中国市场数据。关键: 4090 单卡 24GB 在 27B INT4+64K 下确实 B=1 擦边/OOM(坐实 Lead 预推); V100 单卡物理排除但 4xV100 TP=4 是另一回事(D 实际配置); 4xV100 的软件栈风险(Volta 断供, 需 fork)是'4xV100 胜出'结论的主要 caveat, 必须计入 TCO。",
+  "gate_check": {
+    "successful_provider_ids_ge_2": true,
+    "independent_families": true,
+    "conflict_recorded": false,
+    "note": "X9 单卡粒度 vs 4xV100 多卡配置是分析粒度差异非事实冲突, 已显式标注"
+  },
+  "evidence_refs": [],
+  "evidence_note": "会话 URL 当时未抓取（raw 响应仅存正文，无引用标记/域名），不可回溯——Lead 2026-12-14 核验时确认。raw 响应存 /tmp/xcheck-b3-{gemini,perplexity}-raw.txt。gate 四项判据（kind/providers>=2/族标注/observed_at）不受影响。"
+}
