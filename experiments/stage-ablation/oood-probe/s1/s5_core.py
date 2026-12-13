@@ -231,6 +231,15 @@ class ObjectiveConfig:
     # 其余 (检索来的硬件规格/价格/基准) → 单节点 LLM 改写为符号变量+参数表引用。
     # 机械前置(便宜正则抓具体数值) + LLM 判归属 + 幂等计数; 默认关 = 行为不变。
     use_symbolic_purity: bool = False
+    # ── 反枚举 gate g-enum (2026-12-13 D 指令: "gate 全部移到 gate 层") ──
+    # 病灶: 同一变量的离散取值各建一棵子树 (r1 实证: 精度轴 FP16/INT8/INT4
+    # 各展开 7-8 个公式节点, 61 节点; N72/73/74 定性工作点 + N179/183/187
+    # 同公式换轴值)。检测两层: 机械层 = 同层+归一化公式指纹(变量名按首现序
+    # 映射 x1,x2..)≥3 节点簇 (0 LLM, r1 全树 4 簇全真枚举零误伤); LLM 层 =
+    # 同父≥3子判"同一轴离散值"(抓定性工作点, 在展开前掐断)。动作 = 合并成
+    # 集合节点: 代表节点改集合 claim + 冗余兄弟 wpoint=True (叶子化, 不再生子)。
+    # 幂等: gate_enum 计数 + wpoint 标记。默认关 = 既有臂行为字节级不变。
+    use_anti_enumeration: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:
@@ -256,6 +265,153 @@ def marginal_gain(new_claims: list[str], existing_claims: list[str]) -> float:
         max_sim = max(_ngram_overlap(nc, ec) for ec in existing_claims[-50:])  # 只看最近50个控速
         total_max_sim += max_sim
     return 1.0 - total_max_sim / len(new_claims)
+
+
+# ── g-enum 机械检测 (2026-12-13, D: "gate 全部移到 gate 层") ──
+# 公式指纹: 变量名按首现序映射 x1,x2,.. → 同一公式换轴值 (W_bytes_fp16 vs
+# W_bytes_int8, 变量名不同但结构相同) 归一化后逐字符相等。这是 axis-agnostic
+# 的枚举不变量; n-gram 骨架 Jaccard 对此无判别力 (r1 实测: 精度轴 claim
+# 描述文字不同 pairwise 仅 0.125-0.242, 而参数表家族 0.878 > 精度轴 0.713)。
+ENUM_VAR_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*")
+
+
+def enum_formula_fingerprint(formula: str) -> str:
+    """公式归一化指纹: 变量名按首现序 → x1,x2,..; 常量/运算符保留。
+    空/无等式 → 空串 (不参与枚举检测)。"""
+    if not formula:
+        return ""
+    f = formula.strip()
+    if "=" not in f and "∈" not in f:
+        return ""
+    mapping: dict[str, str] = {}
+
+    def _sub(m):
+        v = m.group(0)
+        if v not in mapping:
+            mapping[v] = f"x{len(mapping) + 1}"
+        return mapping[v]
+
+    return ENUM_VAR_RE.sub(_sub, f)
+
+
+def enum_formula_groups(nodes, min_group: int = 3) -> list[list]:
+    """机械层: 同层 + 同归一化公式指纹 + ≥min_group 节点 → 枚举簇。
+    nodes: 带 id/claim/level/source/formula 属性的对象列表。
+    排除 param/synthesis 源 (参数表节点天然同构, 是接口不是枚举)。
+    返回 [[node, ...], ...]; 纯函数 0 LLM, 可离线单测。
+    判据来源 (r1 27b minq 标定): 全树同层同指纹簇仅 4 个, 全为真枚举
+    (权重/KV/总显存×精度 + PUE 工作点), 零误伤。"""
+    groups: dict[tuple, list] = {}
+    for n in nodes:
+        if getattr(n, "source", "") in ("param", "synthesis"):
+            continue
+        f = (getattr(n, "formula", "") or "").strip()
+        if not f or "=" not in f:
+            # fallback: claim 里的第一个等式
+            m = re.search(r"[\w{}\[\]$]+(?:\.[A-Za-z0-9_]+)*\s*[=≈]\s*[^;。]+",
+                          n.claim or "")
+            f = m.group(0).strip() if m else ""
+        fp = enum_formula_fingerprint(f)
+        if not fp or len(fp) < 8:
+            continue
+        try:
+            lv = int(str(n.level).lstrip("L"))
+        except ValueError:
+            continue
+        groups.setdefault((lv, fp), []).append(n)
+    return [v for v in groups.values() if len(v) >= min_group]
+
+
+def enum_sibling_candidates(nodes, min_kids: int = 3) -> list[tuple]:
+    """LLM 层候选: 同父 ≥min_kids 子 (排除 param 源, level≥2, 且子为单父)。
+    返回 [(parent_id, [child, ...]), ...]。
+    两个过滤 (r1 27b minq 标定):
+      - 多父子节点排除: 多父共享节点 (r1 有 61 个) 会让几乎每个父都凑成
+        "≥3 子", 候选从 29 虚增到 115; 枚举簇的成员天然是单父。
+      - 公共前缀机械预过滤被否决: N22 下 8 子混 5 个无关 search 节点,
+        前缀稀释到 0 → 候选只按数量, 语义判定交给 LLM。"""
+    kids: dict[str, list] = {}
+    for n in nodes:
+        for p in (getattr(n, "parent_ids", None) or []):
+            kids.setdefault(p, []).append(n)
+    out = []
+    for pid, sibs in kids.items():
+        sibs = [s for s in sibs
+                if getattr(s, "source", "") != "param"
+                and int(str(s.level).lstrip("L")) >= 2
+                and len(getattr(s, "parent_ids", None) or []) == 1]
+        if len(sibs) >= min_kids:
+            out.append((pid, sibs))
+    return out
+
+
+def _enum_child_fingerprints(nodes, kid_ids) -> set:
+    """一组兄弟各自的子节点公式指纹集合 (排除 param 源)。
+    兄弟是叶子 → 空集。"""
+    fps = set()
+    for kid in kid_ids:
+        for c in nodes:
+            if kid not in (getattr(c, "parent_ids", None) or []):
+                continue
+            if getattr(c, "source", "") in ("param", "synthesis"):
+                continue
+            f = (getattr(c, "formula", "") or "").strip()
+            if not f or "=" not in f:
+                m = re.search(r"[\w{}\[\]$]+(?:\.[A-Za-z0-9_]+)*\s*[=≈]\s*[^;。]+",
+                              c.claim or "")
+                f = m.group(0).strip() if m else ""
+            fp = enum_formula_fingerprint(f)
+            if fp and len(fp) >= 8:
+                fps.add(fp)
+    return fps
+
+
+def _enum_shared_prefix(sibs, min_len: int = 8) -> str:
+    """sibs 中 ≥3 个共享的最长前缀 (两两 LCP 取三元组最小)。
+    空串 = 无 ≥min_len 共享前缀。前缀是'同一系列'的强信号 (r1: N72/73/74
+    共享 '精度选择工作点 ')。O(k^3·len), k 通常 <10, 可接受。"""
+    from itertools import combinations
+    claims = [s.claim or "" for s in sibs]
+
+    def _lcp_len(x, y):
+        i = 0
+        while i < len(x) and i < len(y) and x[i] == y[i]:
+            i += 1
+        return i
+
+    best = ""
+    for i, j, k in combinations(range(len(claims)), 3):
+        a, b, c = claims[i], claims[j], claims[k]
+        cmin = min(_lcp_len(a, b), _lcp_len(a, c), _lcp_len(b, c))
+        if cmin > len(best):
+            best = a[:cmin]
+    return best if len(best) >= min_len else ""
+
+
+def enum_llm_candidates(nodes, min_kids: int = 3, min_prefix: int = 8,
+                        min_shared_fps: int = 2) -> list:
+    """LLM 层候选: 同父≥min_kids 兄弟 (单父/非param/level≥2) 且
+    (共享前缀≥min_prefix OR 同构子树≥min_shared_fps)。返回
+    [(parent_id, [child, ...], reason), ...]。
+    两支信号 (r1 27b minq 标定):
+      - 前缀: 出生轮拦截——轴值节点刚生还没子节点时即命中 (N72/73/74
+        共享 '精度选择工作点 '), 在展开成 61 节点子树之前合并。
+      - 同构子树: 展开后兜底——兄弟们已各有子树且子树公式指纹共享。
+    LLM 判轴是最终裁决 (前缀/同构只是嫌疑, LLM 区分'同轴取值'vs'正交维度'
+    如 权重/KV/总显存/吞吐)。已实例化的同父同公式簇由机械层直接折,
+    不经本函数。"""
+    out = []
+    for pid, sibs in enum_sibling_candidates(nodes, min_kids=min_kids):
+        pref = _enum_shared_prefix(sibs, min_prefix)
+        if pref:
+            out.append((pid, sibs, f"prefix:{pref[:16]}"))
+            continue
+        sets = [_enum_child_fingerprints(nodes, [s.id]) for s in sibs]
+        if all(sets):
+            shared = set.intersection(*sets)
+            if len(shared) >= min_shared_fps:
+                out.append((pid, sibs, f"isomorphic:{len(shared)}fps"))
+    return out
 
 
 # ── T20b 改动2-i: INST/PROC 轻量分类器（确定性、可复现、可审计，主闸）──

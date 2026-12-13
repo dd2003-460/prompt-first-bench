@@ -996,6 +996,11 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 结构臂: 树节点只允许符号公式+变量, 非题面/非参数表的具体数值 →
             # 单节点 LLM 符号化改写。紧跟 gate 层之后, 幂等 (gate_sym 计数)。
             self._maybe_gate_sym()
+            # 2026-12-13: 反枚举 gate g-enum (cfg.use_anti_enumeration 开时, 默认关)。
+            # 同一变量离散取值各建子树 → 合并成集合节点 (机械公式指纹簇 0 LLM
+            # + 同父兄弟 LLM 判轴)。放 g-sym 之后: 符号化改写可能合并变量名,
+            # 先符号化再查同构指纹更准。幂等 (gate_enum 计数)。
+            self._maybe_gate_enum()
 
             # ── D33: 全局矛盾扫描（每轮一次，批处理省 LLM 调用）──
             # 旧流程"内部/外部校验有没有逻辑矛盾"的恢复：单节点 P3_VERIFY 只查自己 vs 来源，

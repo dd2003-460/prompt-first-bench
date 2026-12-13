@@ -943,6 +943,121 @@ class GateSplitMixin:
             else:
                 self._gs_gate_record("gate_sym", n.id, False)
 
+    # ── g-enum: 反枚举 gate (2026-12-13 D 指令: "gate 全部移到 gate 层") ──
+    # 病灶: 同一变量的离散取值各建子树 (r1: 精度轴 61 节点)。检测两层:
+    #   机械层 enum_formula_groups (0 LLM): 同层+同归一化公式指纹≥3 → 公式级
+    #     枚举簇 (抓已实例化的 W_bytes_fp16/int8/int4);
+    #   LLM 层: 同父≥3子 → 单 LLM 判"是否同一轴的离散取值" (抓定性工作点
+    #     N72/73/74, 在它们展开成子树之前掐断)。
+    # 动作 = 合并成集合节点: 代表节点 (首子) 改写为集合表示, 其余兄弟
+    #   wpoint=True 叶子化 (不再生子, 已生的子树保留不删——删节点会断
+    #   parent_ids 引用, 叶子化是最低破坏动作)。
+    # 幂等: gate_enum 每父/簇 ≤1 次; 已 wpoint 的兄弟不再重复处理。
+    def _gs_enum_collapse(self, keeper, redundant: list, axis_label: str):
+        """把冗余兄弟叶子化 + keeper 改写成集合节点。返回 (kept_ok, detail)。"""
+        for r in redundant:
+            if getattr(r, "wpoint", False):
+                continue
+            r.wpoint = True
+            r.rework_count += 1
+            r.evidence = (f"[gs-g-enum r{r.rework_count}] 枚举冗余成员 "
+                          f"(轴={axis_label}), 叶子化不再生子")
+        # keeper 改集合 claim: 保留原 claim, 追加集合标记 + 成员 id 列表
+        new_claim = (f"{keeper.claim} —— [集合轴 {axis_label}] 取值成员: "
+                     + ", ".join(f"{r.id}" for r in redundant)
+                     + " (各成员的独立子树已被叶子化, 取值由参数表/机械层遍历)")
+        keeper.claim = new_claim
+        keeper.rework_count += 1
+        keeper.evidence = (f"[gs-g-enum r{keeper.rework_count}] 合并为集合节点 "
+                           f"(轴={axis_label}, 成员={[r.id for r in redundant]})")
+        return True, f"{keeper.id} <- {','.join(r.id for r in redundant)}"
+
+    def _gs_enum_axis_llm(self, parent, sibs: list) -> "tuple":
+        """LLM 判一组兄弟是否为同一变量的离散取值枚举。
+        返回 (轴标签, keep_id); 非枚举/无法判定 → (None, None)。
+        单 LLM 无全树上下文。"""
+        from harness_backend import call_llm as _cll
+        items = "\n".join(f"- {s.id}: {s.claim[:80]}" for s in sibs)
+        p = (
+            "你是严谨的研究员。下面是一组兄弟节点（同一父节点的子节点）。"
+            "判断它们是否是【同一个变量的离散取值】被逐个展开成了独立节点"
+            "（例如: 精度取 FP16/INT8/INT4 各建一个节点; 硬件取 A100/H100 各建一个;"
+            " 工作点取 高/中/低 各建一个）。"
+            "注意区分: 真正正交的不同维度（如 权重显存 vs KV缓存 vs 吞吐量）"
+            "不是枚举, 即使结构相似也不算。"
+            "只有当这组节点是'同一轴的不同取值'时才判定为枚举。\n\n"
+            f"【父节点】{parent.claim[:100]}\n\n【兄弟节点】\n{items}\n\n"
+            "输出 JSON: {\"enumeration\": true/false, \"axis\": \"<轴名, 非枚举时空串>\", "
+            "\"keep\": \"<应保留为代表节点的 id, 非枚举时空串>\"}。"
+        )
+        for _ in range(2):
+            try:
+                out, _ = _cll(p, max_tokens=300, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                if d.get("enumeration") and d.get("axis"):
+                    keep = str(d.get("keep") or "").strip()
+                    if keep not in {s.id for s in sibs}:
+                        keep = sibs[0].id
+                    return str(d["axis"]).strip()[:30], keep
+            except Exception as e:
+                print(f"  [gs-gate] g-enum axis LLM error: {e}", flush=True)
+        return None, None
+
+    def _maybe_gate_enum(self):
+        """g-enum 主入口 (cfg.use_anti_enumeration 开时)。每轮 gate 层调一次。
+        机械层: 同父+同层+同公式指纹簇 → 直接折叠 (0 LLM)。跨父簇跳过
+        (r1 实证: N136/137/156 不同物理量同构公式=假阳; 且跨父时"谁是
+        冗余"无定义)——跨父枚举由 LLM 层在轴源头拦。
+        LLM 层: 同父≥3子 + (共享前缀≥8 OR 同构子树) 预过滤 → 单 LLM 判
+        "同一轴离散取值"再折叠。前缀支在出生轮拦截 (N72/73/74 共享
+        '精度选择工作点 ', 在展开成 61 节点子树之前合并); 同构子树支是
+        展开后兜底。r1 标定: 29 组同父候选 → 10 组送 LLM (4 前缀 + 6
+        同构), 其中仅 N22 精度轴是真轴, 其余 9 组 (前沿点/带宽链/参数表
+        等正交维度) 由 LLM 判 non-enum 放行。
+        各自幂等 (gate_enum 计数); 已 wpoint 成员剔除。"""
+        if not getattr(self.cfg, "use_anti_enumeration", False):
+            return
+        from s5_core import (enum_formula_groups,
+                             enum_llm_candidates)
+        att = self._gs_gate_attempts("gate_enum")
+
+        # ── 机械层: 同父同公式指纹簇 (0 LLM) ──
+        for grp in enum_formula_groups(self.nodes, min_group=3):
+            grp = [n for n in grp if not getattr(n, "wpoint", False)]
+            if len(grp) < 3:
+                continue
+            pars = {tuple(sorted(n.parent_ids or [])) for n in grp}
+            if len(pars) != 1:
+                continue  # 跨父簇 → 不折 (r1 N136/137/156 实证: 不同物理量
+                          # 同构公式是假阳, 且跨父时"谁是冗余"无定义)
+            key = "grp:" + grp[0].id
+            if att.get(key, 0) >= 1:
+                continue
+            keeper, redundant = grp[0], grp[1:]
+            ok, detail = self._gs_enum_collapse(keeper, redundant, axis_label="同公式")
+            self._gs_gate_record("gate_enum", key, ok, detail)
+            print(f"  [gs-gate] g-enum 机械簇: {detail} (同父同公式指纹)", flush=True)
+
+        # ── LLM 层: 同构子树兄弟判轴 ──
+        for pid, sibs, reason in enum_llm_candidates(self.nodes, min_kids=3):
+            sibs = [s for s in sibs if not getattr(s, "wpoint", False)]
+            if len(sibs) < 3:
+                continue
+            if att.get(pid, 0) >= 1:
+                continue
+            parent = next((n for n in self.nodes if n.id == pid), None)
+            if parent is None:
+                continue
+            axis, keep_id = self._gs_enum_axis_llm(parent, sibs)
+            if not axis:
+                self._gs_gate_record("gate_enum", pid, False, "non-enum")
+                continue
+            keeper = next((s for s in sibs if s.id == keep_id), sibs[0])
+            redundant = [s for s in sibs if s.id != keeper.id]
+            ok, detail = self._gs_enum_collapse(keeper, redundant, axis_label=axis)
+            self._gs_gate_record("gate_enum", pid, ok, detail)
+            print(f"  [gs-gate] g-enum LLM簇: {detail} (轴={axis}, {reason})", flush=True)
+
 
 class GatesSynthMixin:
     """门禁+合成层: 公式门禁/端到端合成/变量闭环/弹性合成。
