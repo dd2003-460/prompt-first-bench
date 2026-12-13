@@ -1,9 +1,9 @@
 # TASK-T0-COST-PERF · 27B 本地部署性价比彻底研究（可发论文级）
 
 【执行前必读】
-1. 本任务必须走 1-loop：先读 sop/arena-loop-pipeline.md + loop/00..04.5（本仓路径，无 prompt-first 子目录）
-2. 每阶段产出落盘 loop-artifacts/stages/<N>/
-3. 完成后 commit + push
+1. **执行模式 = 状态机驱动（12-14 rework）**：按「执行状态机」节的步骤序列 S1→S6 跑，每步到验证点停下等 Lead 核验，**不许一口气跑完 6 步**（黑盒模式已废弃）
+2. 每步产出落盘 tasks/T0-COST-PERF-result/，落盘前 claim-gate 自查
+3. 完成后（每步）commit + push
 4. 通道故障 → 报告 Lead 降级，不得静默跳过
 5. 本任务需要联网搜索：优先 Gemini 4 系列+带搜索的模型，禁止凭记忆给文献编号，每个编号给可核验来源 URL（2026-12-08 D 指令）
 6. 交叉验证通道降级（Lead 确认 12-14）：arena 会话内无 Gemini/battle 直连 → 需交叉验证的 claim 列表落盘 `tasks/T0-COST-PERF-result/xcheck-requests.md`（每条：claim 原文 + 为什么关键 + 期望核验什么），Lead 代跑 Gemini+battle 后把回执写回 xcheck-receipts/
@@ -36,7 +36,29 @@ L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 - c_hour（成本）：(CapEx−Residual(T))/T + P_draw(ρ)·$/kWh + (1/MTBF)·(c_repair+c_downtime)
 - 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好。**存量方法论：`bench/gold/tco-curve-expansion-20261209.md`（WorkBuddy 研究，物理层方法论与参数无关可复用；数值 12-10 判 INVALID 不可用，须用正典 T0 参数重标定；引用时注明来源=WorkBuddy，不是本项目自发发现）**
 
-## 交付（落 tasks/T0-COST-PERF-result/）
+## 执行状态机（步骤序列 + 验证点 · 12-14 rework）
+
+**架构（D 12-14）**：状态机驱动，arena 是被调用的执行体不是黑盒。状态机定义步骤顺序 + 每步验证点；arena 在两个验证点之间连续执行，到验证点停下、落盘、commit+push，等 Lead 核验通过后推进下一步。**"假设→核验→落盘"由状态机强制，不靠出口检查。**
+
+每步格式：`[步骤] 做什么 → 产出落盘 → [验证点] Lead 核验什么才放行`。验证点不过 = 停在这步修，不推进。
+
+| 步 | 做什么 | 产出（落 tasks/T0-COST-PERF-result/） | 验证点（Lead 核验才放行） |
+|----|--------|--------------------------------------|--------------------------|
+| S1 | gold 56 节点 provenance | `gold-provenance.md` | 56/56 节点有 provenance（对照 `bench/gold/tree.json`）；claim-gate 过 |
+| S2 | L 公式全展开 + 18 基础变量表 | `formula-full.md` | L 可代入算出数值；变量表每行带来源；xcheck X1-X3 回执过 |
+| S3 | 敏感性分析 | `sensitivity.md` | 表+相图落盘；**价格类用有限扰动区间扫描（非局部弹性，S49）**；xcheck 回执过 |
+| S4 | 前沿深入（架构 FLOPs/热迁移 TCO/硬件族） | `frontier.md` | 每项 ≥2 独立源（编号 URL 验真）；4×V100 参评且有结果 |
+| S5 | 交叉验证回执 | `xcheck-receipts/*.json` | JSON 合规（kind + successful_provider_ids≥2 + 族标注） |
+| S6 | 树结构结果视图 | `RESULT-TREE.md` | 主干≤1 屏；每节点标 [已验证/待核验/前沿边界]；③类数不落结论主干 |
+
+**推进协议**：
+1. arena 完成当前步 → 落盘 → `python3 scripts/claim-gate.py --list <产出文件>` 自查 → commit+push → 会话停下等 Lead。
+2. Lead 核验该步验证点（对照上表）→ 过：发推进消息（"S2 过，做 S3"）；不过：发返工消息（具体哪条不满足）。
+3. 全部 6 步过 → Lead 跑 04-verify 门禁（红队+gap+负结果价值+参考基线差异）→ 05-accept。
+
+**为什么不是 arena 一口气跑完**：一口气跑=黑盒，出错只能在出口发现（claim-gate 兜底）；分步+验证点=每步落盘前就过核验，错误在产生的那步就被拦，不污染下游。代价是交互轮次增加，换过程透明。
+
+## 交付（= 上述 6 步的产出，落 tasks/T0-COST-PERF-result/）
 1. gold 全结构：56 节点树每节点 provenance（来源分级①文献/②本地/③量级[待核验]+推导链+确定/剩余部分）
 2. 完整 L 全展开 + 18 基础变量表（可推导/需外查+来源）
 3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分） <!-- gate:exempt: 方法规格（告诉 agent 做什么），非数值断言；注意 S49：价格类变量禁用局部弹性，须有限扰动区间扫描 -->
@@ -45,7 +67,8 @@ L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 6. **树结构结果视图 `RESULT-TREE.md`（D 12-14 核心要求）**：最终研究结果组织成一棵结果树——根=性价比结论（每通过任务成本最低的候选+适用域），每个分支=一个正交子问题（性能/成本/可靠性/架构/硬件选型/迁移），叶子=具体结论+数值+来源+置信度。要求：一眼能读完主干（≤1 屏）；每个节点标 [已验证/待核验/前沿边界]；过程推导不进这棵树（那是 REPORT 的事）。**D 为结果负责，这棵树就是结果。**
 
 ## 验收
-56/56 节点有 provenance（对照 `bench/gold/tree.json`）；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条；**RESULT-TREE.md 存在且主干≤1屏、每节点带状态标注**；REPORT 含与参考基线（`tasks/T0-COST-PERF-reference/`）的差异分析。
+**逐步验收（状态机验证点，见上表）**：每步 Lead 核验通过才推进，不过=返工该步。
+**终验（6 步全过后，Lead 跑 04-verify）**：56/56 节点有 provenance（对照 `bench/gold/tree.json`）；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条；**RESULT-TREE.md 存在且主干≤1屏、每节点带状态标注**；REPORT 含与参考基线（`tasks/T0-COST-PERF-reference/`）的差异分析。
 
 ## 失败降级
 git 403→REST API/对话回执；token 过期→重授权；查不到实测值→标「前沿边界」+已试路径记录不阻塞；同轴修≥2 轮无改善→冻结轴报告 Lead。
