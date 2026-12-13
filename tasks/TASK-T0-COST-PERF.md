@@ -26,7 +26,7 @@
 L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 - λ_raw（性能）：缓存命中收益（90% 免 prefill）+ prefill 相（compute-bound，attention QKV+softmax / FFN GEMM / MoE / linear-attn / SSM 各自的 FLOPs/bytes 公式）+ decode 相（bandwidth-bound，continuous batching，20tok/s/流钳制 batch，64K 上下文 KV cache 钳制 B_max）
 - c_hour（成本）：(CapEx−Residual(T))/T + P_draw(ρ)·$/kWh + (1/MTBF)·(c_repair+c_downtime)
-- 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好
+- 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好。**存量方法论：`bench/gold/tco-curve-expansion-20261209.md`（WorkBuddy 研究，物理层方法论与参数无关可复用；数值 12-10 判 INVALID 不可用，须用正典 T0 参数重标定；引用时注明来源=WorkBuddy，不是本项目自发发现）**
 
 ## 交付（落 tasks/T0-COST-PERF-result/）
 1. gold 全结构：56 节点树每节点 provenance（来源分级①文献/②本地/③量级[待核验]+推导链+确定/剩余部分）
