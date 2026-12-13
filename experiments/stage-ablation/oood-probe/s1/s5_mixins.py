@@ -883,6 +883,11 @@ class GateSplitMixin:
     GS_SYM_VALUE_RE = re.compile(
         r"[$€¥]\s?\d|\d+(?:\.\d+)?\s?(?:%|USD|美元|万元|万|TB/s|GB|MB|KB|W|kW|"
         r"TFLOPS|TOPS|token/s|tokens/s|tok/s|FLOPS|MHz|GHz|nm|ms|小时|元)")
+    # r2 实证 (2026-12-13): 型号名不能当泄漏触发——T0 题面不指定候选硬件
+    # ("由 subagent 自行调研"), 模型枚举 A100/H100/RTX4090 是答案本身,
+    # 符号化=毁答案。真正病灶是同公式×N 硬件实例的兄弟节点笛卡尔积
+    # (N369-N378: 6 节点同公式只换型号), 解法=sibling-collapse 机制,
+    # 不在 g-sym 数值 gate 范围内。
 
     def _gs_sym_rework(self, node, max_attempts: int = 2) -> "str | None":
         """g-sym: 单节点符号化改写——只喂该节点 claim, 无树上下文。
