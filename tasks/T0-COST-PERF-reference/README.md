@@ -1,0 +1,15 @@
+# T0 参考基线（Lead 本地产出 · 2026-12-14）
+
+**用途：对照用，不是答案。** 你的交付必须独立推导，并在 REPORT 里报告与参考基线的差异（一致/分歧/谁对，给理由）。直接抄这里 = 验收失败。
+
+- `formula-7x24-v2.md` — Lead 的 L 公式 v2（共享算力联合约束 α + 缓存 attention 修正）。
+- `lead-sensitivity-analysis.py` + `lead-sensitivity-results.md` — Lead 的敏感性实跑（21 变量弹性 + (S,h) 相图）。
+- `gold-tree-vs-formula-alignment.md` — Lead 做的 9 个 split 节点公式对齐核对。
+
+**Canonical gold 56 节点原件在本仓**：`bench/gold/tree.json`（56 节点，含 formula/note/children；`bench/gold/tree.md` 是人读版）。
+`bench/rubric-v3/ablation/gold-tree.md` 是**废弃旧快照**（37 节点），不要用它做 56/56 验收。X10 的阻塞解除：原件就在这，逐节点 provenance 对着 `bench/gold/tree.json` 做。
+
+**参考基线与你的模型的关键分歧（要你在 REPORT 里正面处理）**：
+1. Lead 基线：27B INT4 单卡 24GB 可行（B_max 被 KV 钳到 1）；你的模型：MI300X 类 190GB 整机。两套硬件假设都要保留，按 (S,h) 场景分区。
+2. Lead 基线把命中率 h 当最强杠杆（ε=4.17）；你的敏感性里 C 是最大（≈1.84）。差异来源要说清（变量集不同/口径不同/谁错）。
+3. 你的 REPORT §1 已指出原 baseline 两个缺陷（attention 按 KV 宽算 FLOP / prefill+decode 取 min）——Lead 已在 v2 公式里修正，对照 formula-7x24-v2.md 核你的实现是否一致。

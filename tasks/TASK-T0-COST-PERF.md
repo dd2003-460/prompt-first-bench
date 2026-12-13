@@ -12,6 +12,10 @@
 `tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
 **本任务在其上补缺口，不重做已有部分**：缺 gold 56 节点 provenance / L 公式组装 / 敏感性表 / 热迁移→故障→TCO / 架构级 FLOPs / 硬件预测+迁移成本。
 
+## 参考基线（对照用，不是答案 · 12-14 新增）
+`tasks/T0-COST-PERF-reference/`（Lead 本地 T4 公式 v2 + T5 敏感性实跑 + gold 树对齐核对）。**独立推导，报告与它的差异（一致/分歧/谁对+理由）；直接抄=验收失败。**
+**Canonical gold 56 节点原件在本仓 `bench/gold/tree.json`**（56 节点，X10 阻塞解除）；`bench/rubric-v3/ablation/gold-tree.md` 是废弃 37 节点快照，勿用。
+
 ## 题面（正典 T0，本卡自包含）
 本地跑 27B 模型做固定任务，找每完成一个**通过**任务成本最低的候选硬件。
 任务画像：缓存命中:新输入:输出 = 90:9:1；单次上下文 64K；硬约束每并发流 decode ≥20 tok/s；通过率<100%，做不对重做。
@@ -30,9 +34,10 @@ L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分）
 4. 前沿深入：架构级 FLOPs/bytes 公式+27B 代入；热迁移→故障→TCO 链路；硬件族枚举(≥5族含老卡)+优化极限+性价比排序+迁移成本
 5. 交叉验证回执 xcheck-receipts/*.json（kind=ralph_web_llm_cross_check, successful_provider_ids≥2, 族标注）
+6. **树结构结果视图 `RESULT-TREE.md`（D 12-14 核心要求）**：最终研究结果组织成一棵结果树——根=性价比结论（每通过任务成本最低的候选+适用域），每个分支=一个正交子问题（性能/成本/可靠性/架构/硬件选型/迁移），叶子=具体结论+数值+来源+置信度。要求：一眼能读完主干（≤1 屏）；每个节点标 [已验证/待核验/前沿边界]；过程推导不进这棵树（那是 REPORT 的事）。**D 为结果负责，这棵树就是结果。**
 
 ## 验收
-56/56 节点有 provenance；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条。
+56/56 节点有 provenance（对照 `bench/gold/tree.json`）；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条；**RESULT-TREE.md 存在且主干≤1屏、每节点带状态标注**；REPORT 含与参考基线（`tasks/T0-COST-PERF-reference/`）的差异分析。
 
 ## 失败降级
 git 403→REST API/对话回执；token 过期→重授权；查不到实测值→标「前沿边界」+已试路径记录不阻塞；同轴修≥2 轮无改善→冻结轴报告 Lead。
