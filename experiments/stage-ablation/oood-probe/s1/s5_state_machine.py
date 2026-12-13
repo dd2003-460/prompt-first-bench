@@ -838,15 +838,16 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     new_nodes = [nn for nn in new_nodes if nn.id not in comp_drop_ids]
 
             # gap_check 补充（需要 id 字段）
-            # 2026-12-13 修 (禁广播): 补充节点必须指定单一父 (parent_id, 校验 ∈ 本轮
-            # 父节点+新节点 id 集合), 非法 parent_id → 丢弃该节点 (宁可丢一个错位的,
-            # 不广播破坏树不变量)。全局前提 (跨多父适用、不属于任何单一节点) 不进树,
-            # 进 _shared_premises 缓冲, 由 _decompose_layer 注入下轮分解上下文当背景知识。
+            # 2026-12-13 修 (D 裁决, 严格单父树): 补充节点必须指定单一父 (parent_id,
+            # 校验 ∈ 本轮父节点+新节点 id 集合; "ROOT" = 缺全新顶层维度, 建 L1 根)。
+            # 非法 parent_id → 丢弃该节点 (宁可丢一个错位的, 不破坏树不变量)。
+            # 无"全局前提/跨父共享"概念: 同一事实被多个父需要时各自独立成节点
+            # (独立 copy), 不引入共享节点或链接。
             # 旧版挂本轮全部父 (广播) → 同一事实出现在多父下 → 破坏递归可达 + 污染
             # 逐父检查 (r5/r6 实证: L2 大半是 gap 广播节点)。
             if new_nodes:
                 _par_nodes = [p for b in _all_batches for p in b]
-                added_extra, _miss, _rawb, _shared = gap_check(
+                added_extra, _miss, _rawb = gap_check(
                     self.question,
                     [{"id": n.id, "claim": n.claim, "level": n.level} for n in _par_nodes]
                     + [{"id": n.id, "claim": n.claim, "level": n.level} for n in new_nodes])
@@ -855,6 +856,16 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 for ae in added_extra[:5]:
                     _pid = ae.get("parent_id") if isinstance(ae, dict) else None
                     _claim = ae.get("claim", "") if isinstance(ae, dict) else str(ae)
+                    if _pid == "ROOT":
+                        # 缺全新顶层维度 → 建 L1 根 (与 _decompose_l1 同构: 无父)
+                        self._nid += 1
+                        new_nodes.append(NodeRecord(
+                            id=f"N{self._nid}",
+                            claim=_claim,
+                            level="L1", source="search",
+                            parent_ids=[]))
+                        print(f"  [SM] gap ROOT node +N{self._nid}: {_claim[:60]}", flush=True)
+                        continue
                     if _pid not in _allowed:
                         print(f"  [SM] gap node dropped: invalid parent_id={_pid!r} "
                               f"({_claim[:60]})", flush=True)
@@ -869,17 +880,6 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                         claim=_claim,
                         level=_child_lvl, source="search",
                         parent_ids=[_pid]))
-                if _shared:
-                    buf = getattr(self, "_shared_premises", None)
-                    if buf is None:
-                        buf = self._shared_premises = []
-                    _n_add = 0
-                    for s in _shared:
-                        if not any(_ngram_overlap(s, ex) > 0.7 for ex in buf):
-                            buf.append(s)
-                            _n_add += 1
-                    print(f"  [SM] shared premises +{_n_add} (total {len(buf)}): "
-                          f"{'; '.join(s[:30] for s in _shared[:3])}", flush=True)
 
             # 去重（n-gram 相似度 > 0.7 = 重复）
             existing_claims = [n.claim for n in self.nodes]

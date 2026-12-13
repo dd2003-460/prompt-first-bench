@@ -940,8 +940,7 @@ class NodeRecord:
     # 空串 = 未标注（兼容旧臂）。机械层用此字段组装树级公式，闭合检查从"LLM 写公式"降到"结构组装"。
     op_relation: str = ""
     audited: bool = False  # gate(h): 叶子审计已强制回灌过一次（防震荡：每节点最多审计一次）
-    gap_supplement: bool = False  # 2026-12-13: gap_check 补充的跨父全局定义节点（挂全部父）,
-                                  # 层门禁正交检查排除之（不是任何单一父的"孩子"）
+    gap_supplement: bool = False  # (已废弃 2026-12-13: 严格单父树, 无跨父共享节点; 保留字段仅为旧 ckpt 兼容)
 
 
 @dataclass

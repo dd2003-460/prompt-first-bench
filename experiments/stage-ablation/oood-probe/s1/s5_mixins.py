@@ -165,14 +165,6 @@ class DecomposeMixin:
             "\n".join(f"- {i}: {c} [{s}]" for i, c, s in self.confirmed[-40:])
             if self.confirmed else "（暂无）"
         )
-        # 2026-12-13: 全局前提 (gap_check 识别的跨多父适用定义/公式, 不进树) ——
-        # 注入为背景知识, 模型直接使用、不再重拆成节点 (防跨父共享定义再次溢出)。
-        # 放 confirmed 区语义一致 (都是"直接使用、不要重拆"), 与 return_block 独立成节
-        # 的教训不冲突 (那里是"该重拆"的信号, 不能埋在"别碰"横幅下)。
-        _premises = getattr(self, "_shared_premises", None) or []
-        if _premises:
-            confirmed_block += ("\n\n【全局前提（已识别的通用定义/公式，直接使用，不要再拆成节点）】\n"
-                                + "\n".join(f"- {s}" for s in _premises[-10:]))
         # 三边规则注入：告诉模型当前父节点的边类型，约束展开行为
         edge_hints = []
         for p in parents:
@@ -219,8 +211,8 @@ class DecomposeMixin:
                 f"- {r['node_id']}: {r['reason'][:100]}" for r in recent)
             return_block = (
                 "\n\n【上一轮分解门禁反馈（必须据此调整本轮分解，不是已确认事实）】\n" + lines +
-                "\n上述父节点上一轮分解未通过结构核验。本轮重拆它们时必须按反馈调整结构"
-                "（如：总和类节点不得与分量节点并列、实例数据降为参数节点），不要原样重拆；"
+                "\n上述父节点上一轮分解未通过结构核验。本轮重拆它们时按反馈修正，不要原样重拆；"
+                "结构规则以【子节点规则】为准，此处只指认问题，不另设规则。"
                 "若判断反馈不成立，在子节点 evidence 栏注明「回退信号已驳回」并说明理由。\n")
 
         # 2026-12-13 ID 撞车修复: len+1 假设 ID 连续, 但 rework 回退/gap_check 补节点
@@ -625,12 +617,10 @@ class VerifyReworkMixin:
         if not candidates:
             return set()
         # 按父分组候选 (候选.parent_ids 指向父 id)。
-        # 2026-12-13 修: gap_check 补充节点 (gap_supplement=True) 是跨父全局定义,
-        # 不参与任何单一父的正交检查 (见 s5_state_machine gap_check 处注释)。
+        # 严格单父树 (D 裁决 2026-12-13): 每个候选只属于一个父, 无跨父共享节点,
+        # 逐父检查天然覆盖全部候选。
         by_parent: dict = {}
         for nn in candidates:
-            if getattr(nn, "gap_supplement", False):
-                continue
             for pid in (nn.parent_ids or []):
                 by_parent.setdefault(pid, []).append(nn)
         # 只查本轮实际展开的父 (frontier 批次父)。
