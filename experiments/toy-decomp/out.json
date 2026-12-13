@@ -1,0 +1,122 @@
+{
+  "question": "给 27B 模型做推理部署, 选一张 GPU 卡, 性价比最高的是哪张?",
+  "definition": {
+    "target": "性价比",
+    "definition": "在满足27B模型推理显存需求的前提下，单位价格（USD）对应的最大吞吐量（tokens/s）",
+    "inputs": [
+      "模型参数量（27B）",
+      "推理精度（如FP16/INT8）",
+      "目标batch size",
+      "最大序列长度",
+      "GPU显存容量（GB）",
+      "GPU计算性能（FP16 TFLOPS）",
+      "GPU价格（USD）",
+      "GPU功耗（W）"
+    ]
+  },
+  "dims": [
+    {
+      "name": "显存可行性",
+      "definition": "GPU显存容量是否满足模型推理最小显存需求（布尔值）",
+      "formula_or_method": "计算最小所需显存 = 模型参数量 × 精度字节数 + (batch_size × max_seq_len × hidden_dim × num_layers × 2 × precision_bytes)，比较该值与GPU显存容量，若≤则为True"
+    },
+    {
+      "name": "计算吞吐量上限",
+      "definition": "基于GPU FP16计算性能的理论最大吞吐量（tokens/s）",
+      "formula_or_method": "tokens/s = (GPU_FP16_TFLOPS × 1e12) / (2 × model_params)，其中model_params为模型参数量，结果取整"
+    },
+    {
+      "name": "内存带宽吞吐量上限",
+      "definition": "基于GPU内存带宽的理论最大吞吐量（tokens/s）",
+      "formula_or_method": "tokens/s = (GPU_memory_bandwidth_GBps × 1e9) / (model_params × precision_bytes + batch_size × max_seq_len × hidden_dim × 2 × precision_bytes)"
+    },
+    {
+      "name": "单位价格",
+      "definition": "GPU硬件采购成本（USD）",
+      "formula_or_method": "直接读取GPU价格字段值，无需计算"
+    }
+  ],
+  "gate": {
+    "pairs": [
+      {
+        "a": "显存可行性",
+        "b": "计算吞吐量上限",
+        "verdict": "conflict",
+        "reason": "共享模型参数量（model_params），该变量同时影响显存需求和计算吞吐量，导致两者无法独立变化"
+      },
+      {
+        "a": "显存可行性",
+        "b": "内存带宽吞吐量上限",
+        "verdict": "conflict",
+        "reason": "共享模型参数量（model_params）及batch_size相关项，显存需求与带宽吞吐量均受其影响，无法独立变化"
+      },
+      {
+        "a": "显存可行性",
+        "b": "单位价格",
+        "verdict": "ok",
+        "reason": "显存可行性依赖GPU显存容量等硬件参数，单位价格为独立成本字段，无共享底层物理量且可独立变化"
+      },
+      {
+        "a": "计算吞吐量上限",
+        "b": "内存带宽吞吐量上限",
+        "verdict": "conflict",
+        "reason": "共享模型参数量（model_params），计算吞吐量与带宽吞吐量均与其成反比，无法独立变化"
+      },
+      {
+        "a": "计算吞吐量上限",
+        "b": "单位价格",
+        "verdict": "ok",
+        "reason": "计算吞吐量依赖GPU FP16算力，单位价格为独立成本字段，无共享底层物理量且可独立变化"
+      },
+      {
+        "a": "内存带宽吞吐量上限",
+        "b": "单位价格",
+        "verdict": "ok",
+        "reason": "内存带宽吞吐量依赖GPU带宽，单位价格为独立成本字段，无共享底层物理量且可独立变化"
+      }
+    ],
+    "all_ok": false
+  },
+  "counterexamples": [
+    {
+      "counterexample": "使用INT4量化部署27B模型时，显存需求从约54GB降至约13.5GB，原本显存不足的A10G（24GB）变为可行，但原分解因未考虑量化导致误判其不可行；同时INT4计算吞吐量应基于INT4 TFLOPS而非FP16 TFLOPS，原公式高估了FP16下的理论值",
+      "missing_dim": "量化精度对显存需求与计算吞吐量的动态影响",
+      "severity": "high"
+    },
+    {
+      "counterexample": "27B模型需双卡A10G（总显存48GB）才能运行，单卡H100（80GB）虽显存充足但价格高3倍；原分解仅评估单卡，忽略多卡部署时总采购成本（2×A10G≈$12k vs H100≈$30k）及NVLink通信开销导致的实际吞吐量下降15%",
+      "missing_dim": "多GPU部署的总硬件成本与互联通信开销",
+      "severity": "high"
+    },
+    {
+      "counterexample": "H100标称HBM3带宽3.35TB/s，但因KV Cache非连续内存访问模式，实际有效带宽仅达标称值的65%；原公式直接使用标称带宽导致其内存带宽吞吐量上限被高估35%，而L40S的GDDR6在连续访问场景下有效带宽利用率可达90%",
+      "missing_dim": "内存访问模式对实际带宽利用率的非线性影响",
+      "severity": "low"
+    },
+    {
+      "counterexample": "27B模型采用GQA（Grouped Query Attention）架构，KV cache头数仅为QKV头的1/4，实际KV cache大小比标准MHA减少75%。原分解中内存带宽吞吐量公式假设标准MHA，高估了KV cache占用，导致H100的内存带宽吞吐量上限被低估30%。实际测试中H100在GQA下吞吐量达1200 tokens/s，而原公式计算值仅900 tokens/s，错误地将L40S（800 tokens/s）判定为更优选择，但实际H100仍具优势，性价比结论反转。",
+      "missing_dim": "模型注意力机制架构（GQA/MQA）对KV cache大小的动态影响",
+      "severity": "high"
+    },
+    {
+      "counterexample": "7x24小时持续服务场景下，电力成本占TCO 40%。H100（700W）年电费$613，L40S（350W）年电费$307，但H100吞吐量高50%。原分解仅比较采购价（H100 $30k vs L40S $20k），未计入电力成本，错误推荐L40S；实际TCO计算显示H100每千token成本$0.0021 vs L40S $0.0028，H100性价比更高，答案方向完全错误。",
+      "missing_dim": "总拥有成本（TCO）中的运营电力与维护成本",
+      "severity": "high"
+    },
+    {
+      "counterexample": "使用vLLM框架部署27B模型时，H100因PagedAttention和FlashAttention-2深度优化，实际吞吐量达1500 tokens/s；而L40S因缺乏同等内核优化，实测仅800 tokens/s。原分解仅基于硬件FP16 TFLOPS和带宽计算理论值，未考虑软件栈对GPU特性的利用效率，导致错误判定L40S性价比更高，但实际H100每千token成本低32%。",
+      "missing_dim": "推理框架对GPU微架构特性的优化适配度（如PagedAttention、FlashAttention支持）",
+      "severity": "high"
+    },
+    {
+      "counterexample": "高并发场景（平均100请求）下，H100动态batch size稳定在128，吞吐量维持1200 tokens/s；L40S因显存限制最大batch size仅64，实际吞吐量降至600 tokens/s。原分解假设固定batch_size=32计算吞吐量，未建模动态批处理对显存占用和计算效率的非线性影响，导致L40S吞吐量被高估50%，性价比结论完全反转。",
+      "missing_dim": "动态批处理策略下batch size波动对显存占用与计算效率的耦合影响",
+      "severity": "high"
+    },
+    {
+      "counterexample": "双卡L40S通过PCIe 4.0 x16（带宽32GB/s）进行张量并行，27B模型每层通信量约1.2GB，实际吞吐量比理论值低40%；而H100 NVLink（900GB/s）仅低5%。原分解未区分互联类型（PCIe/NVLink）对张量并行通信开销的指数级影响，错误认为双卡L40S总成本更低（$40k vs H100 $30k），但实际H100吞吐量高2.3倍，每千token成本低61%。",
+      "missing_dim": "GPU互联拓扑（PCIe/NVLink）对张量并行通信延迟的阶跃式影响",
+      "severity": "high"
+    }
+  ]
+}
