@@ -1,11 +1,12 @@
 # TASK-T0-COST-PERF · 27B 本地部署性价比彻底研究（可发论文级）
 
 【执行前必读】
-1. 本任务必须走 1-loop：先读 sop/arena-loop-pipeline.md + loop/prompt-first/00..04.5
+1. 本任务必须走 1-loop：先读 sop/arena-loop-pipeline.md + loop/00..04.5（本仓路径，无 prompt-first 子目录）
 2. 每阶段产出落盘 loop-artifacts/stages/<N>/
 3. 完成后 commit + push
 4. 通道故障 → 报告 Lead 降级，不得静默跳过
 5. 本任务需要联网搜索：优先 Gemini 4 系列+带搜索的模型，禁止凭记忆给文献编号，每个编号给可核验来源 URL（2026-12-08 D 指令）
+6. 交叉验证通道降级（Lead 确认 12-14）：arena 会话内无 Gemini/battle 直连 → 需交叉验证的 claim 列表落盘 `tasks/T0-COST-PERF-result/xcheck-requests.md`（每条：claim 原文 + 为什么关键 + 期望核验什么），Lead 代跑 Gemini+battle 后把回执写回 xcheck-receipts/
 
 ## 基线（先读，不重做）
 `tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
