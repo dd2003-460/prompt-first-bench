@@ -171,7 +171,7 @@ P15A_DIMENSIONS = (
 )
 
 P15B_GAP_FILL = (
-    "你是研究覆盖度审查员。下面是一道问题、一组顶层维度、和一份已生成的事实节点列表。"
+    "你是研究覆盖度审查员。下面是一道问题、一组顶层维度、和一份已生成的事实节点列表（含本轮正在展开的父节点）。"
     "对照维度列表，找出哪些维度没有被节点充分覆盖，为缺失维度生成补充节点。\n\n"
     "【判断标准】\n"
     "- 某维度有 ≥2 个具体可检索的节点 → 视为已覆盖；\n"
@@ -179,11 +179,13 @@ P15B_GAP_FILL = (
     "- 补充节点必须具体到可检索的事实（一个数字、一个公式、一个阈值），带英文检索词。\n\n"
     "【规则】\n"
     "- 只补缺失维度，不重复已有节点；\n"
+    "- 每个补充节点必须指定 parent_id：它所属的那个已有节点的编号（必须取自【已有节点】列表中真实存在的编号，只能选其中一个）；\n"
+    "- 跨多个维度适用、不属于任何单一已有节点的全局前提（如某个量的通用定义、通用公式、通用阈值）：不要放进 new_nodes，逐条输出到 shared_premises 列表（每条一句话）；\n"
     "- 如果所有维度都已充分覆盖，new_nodes 输出空列表；\n"
     "- 补充节点数量通常 3-10 个。\n\n"
     "【格式要求】只输出 JSON：{{\"missing_dimensions\": [\"...\", ...], \"new_nodes\": "
     "[{{\"id\": \"NXX\", \"claim\": \"...\", \"level\": \"L2|L3\", "
-    "\"supports\": \"...\", \"search_query\": \"english query\"}}, ...]}}\n\n"
+    "\"supports\": \"...\", \"search_query\": \"english query\", \"parent_id\": \"NXX\"}}, ...], \"shared_premises\": [\"...\", ...]}}\n\n"
     "【问题】\n{question}\n\n"
     "【顶层维度】\n{dimensions}\n\n"
     "【已有节点】\n{existing_nodes}\n"
@@ -376,7 +378,12 @@ def decompose(question, max_retries=3, unlimited=False):
 
 
 def gap_check(question, existing_nodes):
-    """P1.5: 两轮覆盖度审查。A=独立列维度（不看已有节点），B=对照补缺。"""
+    """P1.5: 两轮覆盖度审查。A=独立列维度（不看已有节点），B=对照补缺。
+
+    2026-12-13 修: B 步补充节点必须带 parent_id (单一已有节点, 调用方校验合法性);
+    全局前提 (跨多父适用、不属于任何单一节点) 进 shared_premises, 不进树。
+    返回 (new_nodes, missing, raw, shared_premises)。
+    """
     # P15A: 独立识别顶层维度（不受已有节点锚定）
     prompt_a = P15A_DIMENSIONS.format(question=question) + _perturb()
     try:
@@ -385,10 +392,10 @@ def gap_check(question, existing_nodes):
         dimensions = d_a.get("dimensions") or []
     except Exception as e:
         print(f"  [gap_check A] error: {e}", flush=True)
-        return [], [], ""
+        return [], [], "", []
     if not dimensions:
         print(f"  [gap_check A] no dimensions identified", flush=True)
-        return [], [], out_a or ""
+        return [], [], out_a or "", []
     print(f"  [gap_check A] {len(dimensions)} dimensions: {' | '.join(d[:30] for d in dimensions[:5])}...", flush=True)
 
     # P15B: 对照维度列表补缺失节点
@@ -403,10 +410,12 @@ def gap_check(question, existing_nodes):
         new_nodes = [n for n in (d_b.get("new_nodes") or [])
                      if isinstance(n, dict) and n.get("claim")]
         missing = d_b.get("missing_dimensions") or []
-        return new_nodes, missing, out_b
+        shared = [s for s in (d_b.get("shared_premises") or [])
+                  if isinstance(s, str) and s.strip()]
+        return new_nodes, missing, out_b, shared
     except Exception as e:
         print(f"  [gap_check B] error: {e}", flush=True)
-        return [], [], ""
+        return [], [], "", []
 
 
 def search_node(node, qid="gpu"):
@@ -1011,7 +1020,7 @@ def decompose_explore(question, max_rounds=8, budget_nodes=40, per_layer_cap=6, 
         seen_ids.update(n["id"] for n in nodes)
         # 广度审查只对新增部分跑（已有节点在上一轮已被审过）；无新增则跳过，省两次调用
         if new_nodes:
-            new_nodes2, missing, _ = gap_check(question, new_nodes)
+            new_nodes2, missing, _, _prem = gap_check(question, new_nodes)
             candidates = new_nodes + new_nodes2[:max(0, MAX_NODES - len(nodes_all))]
         else:
             candidates, missing = [], []
@@ -1087,7 +1096,7 @@ def _run_p1p2p3(rec, tag, question, qid="gpu"):
         rec["stages"]["p2p3_nodes"] = []
         return rec
     # P1.5: gap check — 覆盖度审查，补缺失维度
-    new_nodes, missing_dims, p15_raw = gap_check(question, nodes)
+    new_nodes, missing_dims, p15_raw, _prem = gap_check(question, nodes)
     if new_nodes:
         start_id = len(nodes) + 1
         for i, n in enumerate(new_nodes):

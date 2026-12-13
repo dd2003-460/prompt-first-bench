@@ -700,12 +700,6 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 frontier = [p for p in frontier if p.id not in _fids]
             _all_batches = [frontier[i:i+3] for i in range(0, len(frontier), 3)]
             _all_batches.extend(_audit_batches)
-            # 本轮全部批次父节点 id (gap_check 补充节点挂载用, 2026-12-13)
-            _round_parent_ids: list[str] = []
-            for _b in _all_batches:
-                for _p in _b:
-                    if _p.id not in _round_parent_ids:
-                        _round_parent_ids.append(_p.id)
             for batch in _all_batches:
                 try:
                     kids = self._decompose_layer(batch)
@@ -844,28 +838,48 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     new_nodes = [nn for nn in new_nodes if nn.id not in comp_drop_ids]
 
             # gap_check 补充（需要 id 字段）
-            # 2026-12-13 修: 补充节点原来不设 parent_ids → 孤儿根 (r15 实测 8 个:
-            # N20/N83-N86/N189-N192, 破坏 L1 递归可达性质)。gap_check 在本轮全部
-            # 批次累积的 new_nodes 上跑 (循环外), 所以挂本轮所有批次父节点
-            # (多父, 同 decompose fallback "挂整批父节点" 惯例)。
+            # 2026-12-13 修 (禁广播): 补充节点必须指定单一父 (parent_id, 校验 ∈ 本轮
+            # 父节点+新节点 id 集合), 非法 parent_id → 丢弃该节点 (宁可丢一个错位的,
+            # 不广播破坏树不变量)。全局前提 (跨多父适用、不属于任何单一节点) 不进树,
+            # 进 _shared_premises 缓冲, 由 _decompose_layer 注入下轮分解上下文当背景知识。
+            # 旧版挂本轮全部父 (广播) → 同一事实出现在多父下 → 破坏递归可达 + 污染
+            # 逐父检查 (r5/r6 实证: L2 大半是 gap 广播节点)。
             if new_nodes:
-                added_extra, _miss, _rawb = gap_check(
-                    self.question, [
-                        {"id": n.id, "claim": n.claim, "level": n.level}
-                        for n in new_nodes])
+                _par_nodes = [p for b in _all_batches for p in b]
+                added_extra, _miss, _rawb, _shared = gap_check(
+                    self.question,
+                    [{"id": n.id, "claim": n.claim, "level": n.level} for n in _par_nodes]
+                    + [{"id": n.id, "claim": n.claim, "level": n.level} for n in new_nodes])
+                _allowed = {n.id for n in _par_nodes} | {n.id for n in new_nodes}
+                _id2lvl = {n.id: n.level for n in _par_nodes}
                 for ae in added_extra[:5]:
+                    _pid = ae.get("parent_id") if isinstance(ae, dict) else None
+                    _claim = ae.get("claim", "") if isinstance(ae, dict) else str(ae)
+                    if _pid not in _allowed:
+                        print(f"  [SM] gap node dropped: invalid parent_id={_pid!r} "
+                              f"({_claim[:60]})", flush=True)
+                        continue
                     self._nid += 1
-                    _gn = NodeRecord(
+                    try:
+                        _child_lvl = f"L{int(str(_id2lvl.get(_pid, 'L1')).lstrip('L')) + 1}"
+                    except ValueError:
+                        _child_lvl = f"L{lv_max + 1}"
+                    new_nodes.append(NodeRecord(
                         id=f"N{self._nid}",
-                        claim=ae if isinstance(ae, str) else ae.get("claim",""),
-                        level=f"L{lv_max+1}", source="search",
-                        parent_ids=list(_round_parent_ids))
-                    # 2026-12-13 修: gap_check 补的是跨父全局定义 (挂全部父),
-                    # 不是任何单一父的"孩子"——层门禁正交检查对其无意义, 且会
-                    # 制造自激循环 (补→广播→判非正交→回退→下轮又补同样的)。
-                    # 打标让 _maybe_gate_layer 将其排除在各父的子集之外。
-                    _gn.gap_supplement = True
-                    new_nodes.append(_gn)
+                        claim=_claim,
+                        level=_child_lvl, source="search",
+                        parent_ids=[_pid]))
+                if _shared:
+                    buf = getattr(self, "_shared_premises", None)
+                    if buf is None:
+                        buf = self._shared_premises = []
+                    _n_add = 0
+                    for s in _shared:
+                        if not any(_ngram_overlap(s, ex) > 0.7 for ex in buf):
+                            buf.append(s)
+                            _n_add += 1
+                    print(f"  [SM] shared premises +{_n_add} (total {len(buf)}): "
+                          f"{'; '.join(s[:30] for s in _shared[:3])}", flush=True)
 
             # 去重（n-gram 相似度 > 0.7 = 重复）
             existing_claims = [n.claim for n in self.nodes]

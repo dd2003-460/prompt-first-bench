@@ -165,6 +165,14 @@ class DecomposeMixin:
             "\n".join(f"- {i}: {c} [{s}]" for i, c, s in self.confirmed[-40:])
             if self.confirmed else "（暂无）"
         )
+        # 2026-12-13: 全局前提 (gap_check 识别的跨多父适用定义/公式, 不进树) ——
+        # 注入为背景知识, 模型直接使用、不再重拆成节点 (防跨父共享定义再次溢出)。
+        # 放 confirmed 区语义一致 (都是"直接使用、不要重拆"), 与 return_block 独立成节
+        # 的教训不冲突 (那里是"该重拆"的信号, 不能埋在"别碰"横幅下)。
+        _premises = getattr(self, "_shared_premises", None) or []
+        if _premises:
+            confirmed_block += ("\n\n【全局前提（已识别的通用定义/公式，直接使用，不要再拆成节点）】\n"
+                                + "\n".join(f"- {s}" for s in _premises[-10:]))
         # 三边规则注入：告诉模型当前父节点的边类型，约束展开行为
         edge_hints = []
         for p in parents:
