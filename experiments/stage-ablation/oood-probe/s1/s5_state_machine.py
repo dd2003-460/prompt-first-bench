@@ -469,6 +469,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         self._probe_network()
         self.state = State.DECOMPOSE
         self._decompose_l1(skip_if_seeded=skip_l1)
+        # ── g-layer L1 门禁 (2026-12-13 D 指令, cfg.use_layer_gate, 默认关) ──
+        # 顶层骨架正交+完备(含例外) 检查; 失败带矫正反馈重拆 (最多 2 次)。
+        # 只对本次新拆的 L1 动作 (_l1_fresh_this_run), resume 不清旧树。
+        self._gate_l1_layer()
         # 定义闸门: 修复额度 (max_nodes 放宽 25%, 只给不完备叶子定向补全)
         self._repair_budget = int(self.cfg.max_nodes * 1.25)
         self._repair_streak = 0
@@ -476,6 +480,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         self._frontier_forced = False
         self._budget_override = self.cfg.max_nodes
         self._stopped_incomplete = False
+        # g-layer (2026-12-13): 层门禁回退的父节点强制下轮重拆队列。
+        # 门禁在候选进树前回退某父的子节点 → 该父必须下轮重新分解 (带矫正反馈),
+        # 否则回退白费 (子没了, 下轮 frontier 还会重拆但无反馈定向)。
+        self._layer_gate_forced: list = []
 
         if verify_only:
             # --verify-only: 树结构已完整，跳过 decompose 直接核验所有 pending + degraded 节点
@@ -613,6 +621,23 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # ── gate(h): 叶子审计（2026-12-12, cfg.use_leaf_audit, 默认关 = 行为不变）──
             # 实现见 DecomposeMixin._gate_h_audit_batches（s5_mixins.py）。
             _audit_batches = self._gate_h_audit_batches(rnd, lv_max)
+
+            # ── g-layer 强制重拆注入 (2026-12-13, cfg.use_layer_gate, 默认关) ──
+            # 上轮层门禁回退的父节点: 独立成批 (同 gate(h) 审计批机制, 防混批
+            # 层级错标) + 其矫正反馈已在 _pending_returns (下轮 decompose 消费)。
+            # 只强制一次 (消费即清), 防与门禁互锁死循环 (门禁侧另有每父 2 次上限)。
+            if getattr(self.cfg, "use_layer_gate", False) and self._layer_gate_forced:
+                # node_map 非实例属性 → 直接按 id 从 self.nodes 找
+                _fid_set = set(self._layer_gate_forced)
+                _forced_nodes = [n for n in self.nodes if n.id in _fid_set]
+                _forced_nodes = [n for n in _forced_nodes
+                                 if int(str(n.level).lstrip("L")) < self.cfg.max_depth]
+                if _forced_nodes:
+                    _audit_batches.extend([_forced_nodes[i:i+3]
+                                           for i in range(0, len(_forced_nodes), 3)])
+                    print(f"  [layer-gate] r{rnd}: 强制重拆 {len(_forced_nodes)} 个上轮回退父 "
+                          f"{sorted(_fid_set)}", flush=True)
+                self._layer_gate_forced = []
 
             # ── DECOMPOSE ──
             self.state = State.DECOMPOSE
@@ -894,6 +919,15 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                             pnode.wpoint = True
                             print(f"  [T20c] wp-demote-parent r{rnd}: {pid} 全部子为工作点叶子 "
                                   f"+ 父嵌入单 SKU 计算值 → 父叶子化", flush=True)
+            # ── g-layer L2+ 门禁 (2026-12-13 D 指令, cfg.use_layer_gate, 默认关) ──
+            # 候选池进树前逐父检查正交+完备(含例外); 失败的父: 子从候选移除 +
+            # 矫正反馈喂 _pending_returns (下轮消费) + 父进强制重拆队列 (下轮
+            # 独立成批重拆)。回退发生在进树前 → 零悬空引用。
+            if getattr(self.cfg, "use_layer_gate", False) and deduped:
+                _lg_reverted = self._maybe_gate_layer(deduped, frontier)
+                if _lg_reverted:
+                    self._layer_gate_forced.extend(sorted(_lg_reverted))
+
             self.nodes.extend(deduped)
 
             # ── J_decomp: 边际信息增益（记录用）──

@@ -32,12 +32,14 @@ class DecomposeMixin:
     """分解层: L1 骨架/候选侦察/INDEX 分解。
     """
 
-    def _decompose_l1(self, skip_if_seeded: bool = False):
+    def _decompose_l1(self, skip_if_seeded: bool = False, feedback: str = ""):
         """第 0 轮: L1 骨架——只取顶层正交维度（3-7 个），不往下钻。
 
         旧实现调 decompose()（P1_DECOMPOSE）要求模型一次拆出整棵多层树再全部标 L1，
         导致层级拍平：逐卡规格/公式推导混进第一层，S_alpha 层级贡献失真。
         现在用 P1_L1_SKELETON 专用 prompt，严格约束只输出顶层目录。
+        feedback (2026-12-13 g-layer): 层门禁矫正反馈——L1 骨架未过正交/完备
+        检查时重拆，把上一轮的问题+修复建议喂进 prompt。默认空 = 行为不变。
         """
         if skip_if_seeded and self.nodes:
             print(f"  [SM] L1 already seeded ({len(self.nodes)} nodes from checkpoint), skipping decompose", flush=True)
@@ -54,6 +56,11 @@ class DecomposeMixin:
             prompt = P1_L1_METHOD_CHALLENGE.format(question=self.question)
         else:
             prompt = P1_L1_SKELETON.format(question=self.question)
+        if feedback:
+            prompt += (
+                f"\n\n【层门禁矫正反馈（上一次顶层分解未通过检查）】\n{feedback}\n"
+                "请据此修正分解：重叠的维度合并、缺失的维度（尤其例外/边界条件）补上。"
+                "不要原样重复上次结果。")
         out, _ = call_llm(prompt, max_tokens=2048, temperature=0.7, top_p=0.95, retries=3)
         d = _extract_json(out or "") or {}
         # D-质询落盘（2026-11-16）：challenge 字段此前解析后直接丢弃，
@@ -89,6 +96,10 @@ class DecomposeMixin:
                 source="given",  # 顶层维度是结构性的，不需要检索
             )
             self.nodes.append(rec)
+        # g-layer 标记 (2026-12-13): 本次调用真正拆出了新 L1 (非 seeded 早退)。
+        # _gate_l1_layer 只在此标记为真时动作——resume 时 nodes 是整棵旧树,
+        # 误清会毁掉 checkpoint 状态。
+        self._l1_fresh_this_run = True
         print(f"  [SM] L1: {len(self.nodes)} top-level dimensions", flush=True)
         for n in self.nodes:
             print(f"    [{n.id}] {n.claim[:80]}", flush=True)
@@ -487,6 +498,154 @@ class VerifyReworkMixin:
                 parent.evidence = f"父节点级核验失败（LLM 错误）：{e}"
                 print(f"    [SM] parent {parent_id} verify failed: {e}", flush=True)
 
+    # ── g-layer 层门禁 (2026-12-13 D 指令: 每次层分解完成后调用 gate,
+    #    检查正交+完备(含例外), 保证每一层正确性) ────────────────────────
+    # 与 _verify_parent_nodes 的区别: ① 触发点在 DECOMPOSE 子节点进树前
+    # (不等 verify/search) ② 不过就回退该父本轮子节点+矫正反馈喂回下轮
+    # 强制重拆 (blocking) ③ 完备性显式含例外/边界条件承接检查。
+    # 防死循环: 每父最多回退 _LAYER_GATE_MAX_REWORK 次, 之后降级接受。
+    # fail-open: gate 自身故障(LLM 失败/JSON 解析失败) = 该父视为通过,
+    # 与 gate-h/gate-enum 策略一致 (gate 不应因自身故障阻塞主流程)。
+    # 触发点: 候选池 deduped 进树(nodes.extend)之前 —— 回退=从候选删,
+    # 零悬空引用 (候选尚未被 verify/合成/任何下游消费)。
+
+    _LAYER_GATE_MAX_REWORK = 2
+
+    def _layer_gate_verdict(self, parent_claim: str, children: list[NodeRecord]) -> dict:
+        """单个父节点的层门禁 LLM 判定。
+
+        返回 {"ok": bool, "orthogonal": bool, "complete": bool,
+              "issues": list, "fix_hint": str}。
+        LLM 失败/JSON 解析失败 → fail-open 返回 ok=True (gate 自身故障不阻塞主流程)。
+        """
+        from prompts import layer_gate_prompt
+        claims = [c.claim for c in children]
+        try:
+            prompt = layer_gate_prompt(parent_claim, len(children), claims)
+            out, _ = call_llm(prompt, max_tokens=1024, temperature=0.0,
+                              top_p=0.9, retries=2)
+            d = _extract_json(out or "") or {}
+            return {
+                "ok": bool(d.get("orthogonal", True)) and bool(d.get("complete", True)),
+                "orthogonal": bool(d.get("orthogonal", True)),
+                "complete": bool(d.get("complete", True)),
+                "issues": d.get("issues", []) or [],
+                "fix_hint": str(d.get("fix_hint", "") or ""),
+            }
+        except Exception as e:
+            print(f"    [layer-gate] gate 自身故障 fail-open: {e}", flush=True)
+            return {"ok": True, "orthogonal": True, "complete": True,
+                    "issues": [], "fix_hint": ""}
+
+    def _gate_l1_layer(self) -> dict:
+        """L1 顶层骨架门禁 (run 前, _decompose_l1 之后)。
+
+        顶层维度是最高的杠杆层, 失败带反馈重拆 (清 self.nodes + 带
+        feedback 重调 _decompose_l1)。每父(=L1 整体)最多 _LAYER_GATE_MAX_REWORK
+        次, 之后接受现状。fail-open: 门禁自身故障不阻塞。
+        返回 {"reverted": bool, "attempts": int}。
+        """
+        if not getattr(self.cfg, "use_layer_gate", False):
+            return {"reverted": False, "attempts": 0}
+        # 只对本次真正新拆的 L1 动作 (resume/seeded 时 nodes 是整棵旧树, 禁清)。
+        if not getattr(self, "_l1_fresh_this_run", False):
+            return {"reverted": False, "attempts": 0}
+        children = [n for n in self.nodes if str(n.level) == "L1"]
+        if len(children) < 2:
+            return {"reverted": False, "attempts": 0}
+        # 顶层无父 claim, 用题面充当父节点 (L1 维度是对题面的顶层切分)。
+        v = self._layer_gate_verdict(self.question, children)
+        if v["ok"]:
+            print(f"    [layer-gate] L1: 正交✓ 完备✓ ({len(children)} 维)", flush=True)
+            return {"reverted": False, "attempts": 0}
+        # 失败 → 清 L1 + 带反馈重拆 (最多 _LAYER_GATE_MAX_REWORK 次)
+        attempts = 0
+        while not v["ok"] and attempts < self._LAYER_GATE_MAX_REWORK:
+            attempts += 1
+            issues = v["issues"]
+            fix = v["fix_hint"]
+            feedback = (f"问题: {'; '.join(str(i) for i in issues)[:300]}"
+                        + (f" 修复建议: {str(fix)[:200]}" if fix else ""))
+            print(f"    [layer-gate] L1: 正交={'✓' if v['orthogonal'] else '✗'} "
+                  f"完备={'✓' if v['complete'] else '✗'} → 重拆顶层骨架 "
+                  f"第 {attempts}/{self._LAYER_GATE_MAX_REWORK} 次 "
+                  f"(issues: {'; '.join(str(i) for i in issues)[:120]})", flush=True)
+            # 清掉本轮 L1 节点 (刚出生, 无下游引用) + 重置 objective, 带反馈重拆。
+            self.nodes = []
+            self.objective = None
+            self._decompose_l1(skip_if_seeded=False, feedback=feedback)
+            children = [n for n in self.nodes if str(n.level) == "L1"]
+            if len(children) < 2:
+                break
+            v = self._layer_gate_verdict(self.question, children)
+        if not v["ok"]:
+            print(f"    [layer-gate] L1: 重拆 {attempts} 次仍失败, 接受现状 "
+                  f"(issues: {'; '.join(str(i) for i in v['issues'])[:120]})", flush=True)
+        return {"reverted": attempts > 0, "attempts": attempts}
+
+    def _maybe_gate_layer(self, candidates: list[NodeRecord],
+                          frontier_parents: list[NodeRecord]) -> set:
+        """L2+ 层门禁: 候选池进树前, 逐父检查正交+完备(含例外)。
+
+        candidates = 本轮新候选 (deduped, 尚未 nodes.extend);
+        frontier_parents = 本轮实际展开的父节点 (frontier 批次的父)。
+        只对"本轮展开且有 ≥2 个候选子"的父做检查 (没展开的父没有新子可查)。
+        失败的父: 从 candidates 移除其子 + 矫正反馈喂 _pending_returns (下轮
+        decompose 消费, 强制重拆)。返回被回退的父节点 id 集合。
+        不抛异常 (fail-open)。
+        """
+        if not getattr(self.cfg, "use_layer_gate", False):
+            return set()
+        if not candidates:
+            return set()
+        # 按父分组候选 (候选.parent_ids 指向父 id)。
+        by_parent: dict = {}
+        for nn in candidates:
+            for pid in (nn.parent_ids or []):
+                by_parent.setdefault(pid, []).append(nn)
+        # 只查本轮实际展开的父 (frontier 批次父)。
+        par_map = {p.id: p for p in frontier_parents}
+        reverted: set = set()
+        for pid, kids in by_parent.items():
+            par = par_map.get(pid)
+            if par is None:
+                continue
+            if len(kids) < 2:
+                continue  # 单子节点无正交性问题; 完备性由 verify 阶段兜底
+            v = self._layer_gate_verdict(par.claim, kids)
+            if v["ok"]:
+                print(f"    [layer-gate] {pid}: 正交✓ 完备✓ ({len(kids)} 子)", flush=True)
+                continue
+            # 失败 → 回退 (从候选池移除, 尚未进树) + 矫正反馈喂下轮
+            issues = v["issues"]
+            fix = v["fix_hint"]
+            feedback = (f"问题: {'; '.join(str(i) for i in issues)[:300]}"
+                        + (f" 修复建议: {str(fix)[:200]}" if fix else ""))
+            n_rework = getattr(self, "_layer_gate_rework", None)
+            if n_rework is None:
+                n_rework = {}
+                self._layer_gate_rework = n_rework
+            n = n_rework.get(pid, 0)
+            if n >= self._LAYER_GATE_MAX_REWORK:
+                print(f"    [layer-gate] {pid}: 重拆 {n} 次仍失败, 接受现状 "
+                      f"(issues: {'; '.join(str(i) for i in issues)[:100]})", flush=True)
+                continue
+            n_rework[pid] = n + 1
+            kid_ids = {k.id for k in kids}
+            candidates[:] = [x for x in candidates if x.id not in kid_ids]
+            # 矫正反馈喂回下轮 decompose prompt (复用 _pending_returns 通道;
+            # 下轮该父仍在 frontier → 重拆时消费)。
+            buf = getattr(self, "_pending_returns", None)
+            if buf is None:
+                buf = self._pending_returns = []
+            buf.append({"node_id": pid, "stage": "layer_gate",
+                        "reason": f"层门禁未通过: {feedback}"})
+            reverted.add(pid)
+            print(f"    [layer-gate] {pid}: 正交={'✓' if v['orthogonal'] else '✗'} "
+                  f"完备={'✓' if v['complete'] else '✗'} → 回退 {len(kid_ids)} 子, "
+                  f"第 {n + 1}/{self._LAYER_GATE_MAX_REWORK} 次重拆 "
+                  f"(issues: {'; '.join(str(i) for i in issues)[:120]})", flush=True)
+        return reverted
 
     def _should_rework(self, batch: list[NodeRecord]) -> bool:
         """J_verify: 核验质量是否低于阈值。"""

@@ -240,6 +240,12 @@ class ObjectiveConfig:
     # 集合节点: 代表节点改集合 claim + 冗余兄弟 wpoint=True (叶子化, 不再生子)。
     # 幂等: gate_enum 计数 + wpoint 标记。默认关 = 既有臂行为字节级不变。
     use_anti_enumeration: bool = False
+    # 层门禁 g-layer (2026-12-13 D 指令: "每一次的层分解完成后都调用 gate,
+    # 检查包括完备性(例外)、正交性, 保证每一层正确性")。
+    # 每轮 DECOMPOSE 产出子节点后, 对每个刚展开的父节点 LLM 判
+    # 正交+完备(含例外) → 不过则回退该父子节点 + 矫正反馈喂回下轮重拆。
+    # 防死循环: 每父最多 2 次, 之后降级接受。默认关 = 既有臂行为不变。
+    use_layer_gate: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:

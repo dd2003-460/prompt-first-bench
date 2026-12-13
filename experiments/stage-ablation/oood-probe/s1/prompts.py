@@ -191,6 +191,31 @@ def parent_check_prompt(parent_claim, n_children, child_claims):
                    child_claims_joined=joined)
 
 
+_FALLBACK_TPL_LAYER_GATE = ('你是分解质量门禁。检查以下一层的分解是否正确：\n\n'
+    '父节点：@@parent_claim@@\n\n'
+    '本轮产出的子节点（共 @@n_children@@ 个）：\n@@child_claims_joined@@\n\n'
+    '请严格检查两项：\n'
+    '1. 正交性：子节点之间是否互斥（不重叠、不包含、不矛盾）？如果两个子节点描述的是同一件事的不同说法，或一个是另一个的特例，则不正交。\n'
+    '2. 完备性（含例外）：子节点是否覆盖了父节点 claim 中的所有关键方面？特别注意：父节点 claim 中显式提到的例外、边界条件、特殊场景、"除了…之外"、"包括…和…"等结构，必须有对应的子节点承接。如果父节点说"A 和 B 以及 C 的例外情况"，但子节点只覆盖了 A 和 B 没有 C 的例外，则不完备。\n\n'
+    '输出 JSON：\n'
+    '{\n'
+    '  "orthogonal": true/false,\n'
+    '  "complete": true/false,\n'
+    '  "issues": ["具体问题描述，指明哪个子节点与哪个重叠/缺了什么"],\n'
+    '  "fix_hint": "如果要重新分解，应该怎么调整（一句话，具体到该加/删/改哪个子节点）"\n'
+    '}')
+
+
+def layer_gate_prompt(parent_claim, n_children, child_claims):
+    """g-layer 层门禁 (2026-12-13 D 指令): 层分解完成 → 正交+完备(含例外) 判定。
+    与 parent_check_prompt 的区别: ① 完备性显式含例外/边界条件承接检查
+    ② 输出 issues+fix_hint 供回退重拆的矫正反馈 (parent_check 只出布尔)。"""
+    joined = "\n".join(f"  - {c}" for c in child_claims)
+    return _render(_load_const("layer_gate", "layer_gate.tpl", _FALLBACK_TPL_LAYER_GATE),
+                   parent_claim=parent_claim, n_children=n_children,
+                   child_claims_joined=joined)
+
+
 def contradiction_adjudication_prompt(blocks, node_id, node_claim):
     """SM:833 矛盾裁决（两节点冲突，基于来源质量裁决谁可信）。"""
     return _render(_load_const("contradiction_adjudication", "contradiction_adjudication.tpl",
