@@ -1,0 +1,40 @@
+# TASK-T0-COST-PERF · 27B 本地部署性价比彻底研究（可发论文级）
+
+【执行前必读】
+1. 本任务必须走 1-loop：先读 sop/arena-loop-pipeline.md + loop/prompt-first/00..04.5
+2. 每阶段产出落盘 loop-artifacts/stages/<N>/
+3. 完成后 commit + push
+4. 通道故障 → 报告 Lead 降级，不得静默跳过
+5. 本任务需要联网搜索：优先 Gemini 4 系列+带搜索的模型，禁止凭记忆给文献编号，每个编号给可核验来源 URL（2026-12-08 D 指令）
+
+## 题面（正典 T0，本卡自包含）
+本地跑 27B 模型做固定任务，找每完成一个**通过**任务成本最低的候选硬件。
+任务画像：缓存命中:新输入:输出 = 90:9:1；单次上下文 64K；硬约束每并发流 decode ≥20 tok/s；通过率<100%，做不对重做。
+场景：7×24 连续 batch（利用率 u→1，延迟是负载因变量不作优化变量，性能轴=吞吐）。
+**不指定候选硬件列表和权重精度，自行调研。**
+
+## 目标函数（对齐既有 gold 树根 c_pass=c_hour/(u·λ_raw·G_pass)）
+L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
+- λ_raw（性能）：缓存命中收益（90% 免 prefill）+ prefill 相（compute-bound，attention QKV+softmax / FFN GEMM / MoE / linear-attn / SSM 各自的 FLOPs/bytes 公式）+ decode 相（bandwidth-bound，continuous batching，20tok/s/流钳制 batch，64K 上下文 KV cache 钳制 B_max）
+- c_hour（成本）：(CapEx−Residual(T))/T + P_draw(ρ)·$/kWh + (1/MTBF)·(c_repair+c_downtime)
+- 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好
+
+## 交付（落 tasks/T0-COST-PERF-result/）
+1. gold 全结构：56 节点树每节点 provenance（来源分级①文献/②本地/③量级[待核验]+推导链+确定/剩余部分）
+2. 完整 L 全展开 + 18 基础变量表（可推导/需外查+来源）
+3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分）
+4. 前沿深入：架构级 FLOPs/bytes 公式+27B 代入；热迁移→故障→TCO 链路；硬件族枚举(≥5族含老卡)+优化极限+性价比排序+迁移成本
+5. 交叉验证回执 xcheck-receipts/*.json（kind=ralph_web_llm_cross_check, successful_provider_ids≥2, 族标注）
+
+## 验收
+56/56 节点有 provenance；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条。
+
+## 失败降级
+git 403→REST API/对话回执；token 过期→重授权；查不到实测值→标「前沿边界」+已试路径记录不阻塞；同轴修≥2 轮无改善→冻结轴报告 Lead。
+
+## D式质疑（canonical 五维）
+①方向：题面=正典 T0 自包含，无数据中心幻影语境 ②已有结论：gold 树根/TCO 方法论已核一手 ③根基：L 锚定 gold 树根非拍脑袋 ④更快：本地存量复用外查只补缺口 ⑤性价比：D 明令可发论文级值得。
+最高层质疑：「彻底解决」被 NFL 自驳→降级为「7×24 batch+27B 本地约束下的可检验有界模型：可复现/敏感性可算/候选可排序/边界可声明」；③类参数是工作对象非前提。
+
+## 仓库声明
+本任务只涉及仓库 prompt-first-bench（dd2003-460/prompt-first-bench），main 分支。交付 push 到 tasks/T0-COST-PERF-result/。
