@@ -12,17 +12,21 @@
 `tasks/T0-COST-PERF-baseline/`（昨天 arena 会话已跑出的 27B 硬件成本模型）：report-v0-27b-hw-cost.md（195行，7 硬件族枚举 + $/GB/s 成本模型 + 租vs自购回本 + 吞吐模型 k并发/20tok/s钳制/KV钳制 + prefix/cascade 缓存收益）+ cost_model_27b.py（可重跑）。
 **本任务在其上补缺口，不重做已有部分**：缺 gold 56 节点 provenance / L 公式组装 / 敏感性表 / 热迁移→故障→TCO / 架构级 FLOPs / 硬件预测+迁移成本。
 
+## 参考基线（对照用，不是答案 · 12-14 新增）
+`tasks/T0-COST-PERF-reference/`（Lead 本地 T4 公式 v2 + T5 敏感性实跑 + gold 树对齐核对）。**独立推导，报告与它的差异（一致/分歧/谁对+理由）；直接抄=验收失败。**
+**Canonical gold 56 节点原件在本仓 `bench/gold/tree.json`**（56 节点，X10 阻塞解除）；`bench/rubric-v3/ablation/gold-tree.md` 是废弃 37 节点快照，勿用。
+
 ## 题面（正典 T0，本卡自包含）
 本地跑 27B 模型做固定任务，找每完成一个**通过**任务成本最低的候选硬件。
 任务画像：缓存命中:新输入:输出 = 90:9:1；单次上下文 64K；硬约束每并发流 decode ≥20 tok/s；通过率<100%，做不对重做。
 场景：7×24 连续 batch（利用率 u→1，延迟是负载因变量不作优化变量，性能轴=吞吐）。
-**不指定候选硬件列表和权重精度，自行调研。**
+**不指定候选硬件列表和权重精度，自行调研。** 但有一个强制候选不可缺席：**4×V100（D 的实际硬件条件，ROADMAP 锚定：4×V100 + 本地 27b + 不改权重）**——4×16G TP=4 共 64GB，CC7.0 无原生 FP8（vLLM fp8 KV 为软件模拟，η≈0.5-0.7），SXM2 带宽 900GB/s/卡，二手 PCIe 单卡 ~¥1000 量级。结论若不含 4×V100 的参评结果 = 回答了错的问题（D 的真实配置没参评）。
 
 ## 目标函数（对齐既有 gold 树根 c_pass=c_hour/(u·λ_raw·G_pass)）
 L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 - λ_raw（性能）：缓存命中收益（90% 免 prefill）+ prefill 相（compute-bound，attention QKV+softmax / FFN GEMM / MoE / linear-attn / SSM 各自的 FLOPs/bytes 公式）+ decode 相（bandwidth-bound，continuous batching，20tok/s/流钳制 batch，64K 上下文 KV cache 钳制 B_max）
 - c_hour（成本）：(CapEx−Residual(T))/T + P_draw(ρ)·$/kWh + (1/MTBF)·(c_repair+c_downtime)
-- 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好
+- 高级项：热迁移损耗→故障全链路（热疲劳 ∫f_cyc·ΔT^m + EM ∫J^n·exp(−Ea/kT) 多通道并联 + 浴盆曲线 λ(t) + 微扰加权），查论文+教科书综合，越多领域细致到前沿越好。**存量方法论：`bench/gold/tco-curve-expansion-20261209.md`（WorkBuddy 研究，物理层方法论与参数无关可复用；数值 12-10 判 INVALID 不可用，须用正典 T0 参数重标定；引用时注明来源=WorkBuddy，不是本项目自发发现）**
 
 ## 交付（落 tasks/T0-COST-PERF-result/）
 1. gold 全结构：56 节点树每节点 provenance（来源分级①文献/②本地/③量级[待核验]+推导链+确定/剩余部分）
@@ -30,9 +34,10 @@ L = 1/c_pass = u·λ_raw·G_pass/c_hour [通过任务/¢]，越大越好。
 3. 敏感性分析：每变量 ±20% 弹性 + 稳健/刀锋 + Top-N + 相图（欠定参数离散化区域划分）
 4. 前沿深入：架构级 FLOPs/bytes 公式+27B 代入；热迁移→故障→TCO 链路；硬件族枚举(≥5族含老卡)+优化极限+性价比排序+迁移成本
 5. 交叉验证回执 xcheck-receipts/*.json（kind=ralph_web_llm_cross_check, successful_provider_ids≥2, 族标注）
+6. **树结构结果视图 `RESULT-TREE.md`（D 12-14 核心要求）**：最终研究结果组织成一棵结果树——根=性价比结论（每通过任务成本最低的候选+适用域），每个分支=一个正交子问题（性能/成本/可靠性/架构/硬件选型/迁移），叶子=具体结论+数值+来源+置信度。要求：一眼能读完主干（≤1 屏）；每个节点标 [已验证/待核验/前沿边界]；过程推导不进这棵树（那是 REPORT 的事）。**D 为结果负责，这棵树就是结果。**
 
 ## 验收
-56/56 节点有 provenance；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条。
+56/56 节点有 provenance（对照 `bench/gold/tree.json`）；L 可代入算出数值；敏感性表+相图落盘；前沿每项 ≥2 独立源（编号 URL 验真）；回执 JSON 合规；大 claim 红队+gap 声明+负结果价值各一条；**RESULT-TREE.md 存在且主干≤1屏、每节点带状态标注**；REPORT 含与参考基线（`tasks/T0-COST-PERF-reference/`）的差异分析。
 
 ## 失败降级
 git 403→REST API/对话回执；token 过期→重授权；查不到实测值→标「前沿边界」+已试路径记录不阻塞；同轴修≥2 轮无改善→冻结轴报告 Lead。
