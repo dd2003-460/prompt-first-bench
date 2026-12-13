@@ -1,3 +1,5 @@
+> 更新：main 4f7c7021a 已提供 canonical `bench/gold/tree.json`，56 节点来源登记见 `tasks/T0-COST-PERF-result/gold-56-provenance.md`；下文为先前阶段历史，尚未获得独立 Reviewer 回执。
+
 # T0 · 02 研究记录（暂行；独立 Reviewer 与 Gemini 扫描待 Lead）
 
 执行日期 2026-12-13 UTC。任务书修订后明确由 Lead 代跑 Gemini+battle；本阶段仅先收集可用一手来源与算法线索，不声称完成 02 门禁。先前普通搜索探针早于 Gemini 已在 BLOCKED.md 披露。本文检索仅作可独立完成的先行工作。共同限制：厂商规格为峰值非系统测得性能；公开工作负载与本题不同，不能直接迁移 benchmark 倍数或市场价格。
@@ -17,3 +19,8 @@
 
 ## 排查路径与开放项
 公开搜索覆盖 shared prefix、IO-aware attention、状态空间、MoE、器件疲劳、电迁移、显存带宽和故障现场研究；仅四个具体 URL 做页面读取，遵守根 loop/02 的 fetch 次数界限。当前无 Gemini 搜索扫描、无 battle；价格、完整候选可采购性、各设备 64K 20tok/s 实测、故障与任务通过率均未验证。gold 原件的 56 节点未在本仓定位；`bench/rubric-v3/ablation/gold-tree.md` 自称废弃且不是 56。不得跨仓取用或把旧树伪装原件。
+
+## 本轮来源与回执状态（更新）
+- 已读 AMD 7900 XTX 与 NVIDIA A100 官方规格、vLLM prefix caching 与 Mooncake；V100/4090/3090/MI300X/H200 补充依据和精度/板卡口径见 `T6-HARDWARE.md`，搜索结果不等于完整原文核验。
+- 搜索显示 vLLM v0.7.0 硬件最低 CC7.0，而 current 文档最低 CC7.5；V100须指定版本及 CUDA/backend，不能一概保证支持。
+- 暂无 Gemini provider、异族核查或独立 Reviewer 回执。阶段记录仅是可复算工作的日志，非通过 gate 的声明。

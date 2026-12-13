@@ -1,3 +1,5 @@
+> 更新：main 4f7c7021a 已提供 canonical `bench/gold/tree.json`，原 gold 缺失阻塞解除；逐节点登记见 `gold-56-provenance.md`。下文为历史，不代表当前状态。
+
 > 历史回执：main 1359917f7 已修正 loop 路径；Lead 已授权交叉验证攒批。此文保留历史，不代表当前所有工作仍原样阻塞；未决项见 REPORT.md。
 
 # TASK-T0-COST-PERF 执行阻塞回执
