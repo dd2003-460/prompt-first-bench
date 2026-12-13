@@ -1,3 +1,5 @@
+> 历史回执：main 1359917f7 已修正 loop 路径；Lead 已授权交叉验证攒批。此文保留历史，不代表当前所有工作仍原样阻塞；未决项见 REPORT.md。
+
 # TASK-T0-COST-PERF 执行阻塞回执
 
 记录时间：2026-12-13（UTC）；仓库 `dd2003-460/prompt-first-bench`；基线 `main` `c64c08b5515fb04fe4ad5a25ccde2155fa4f05c2`；执行分支 `arena/3283eb6b-prompt-first-bench`。
