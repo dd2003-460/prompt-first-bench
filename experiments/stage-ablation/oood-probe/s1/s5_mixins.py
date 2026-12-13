@@ -201,22 +201,24 @@ class DecomposeMixin:
         # 2026-12-11: 跨阶段回退注入——verify 阶段模型判定"根因在上游分解"的信号
         # （return_to="decompose"），喂回本轮分解 prompt 做定向重拆。与 contradiction_block
         # 回流同构：decompose 层收到验证层信号。开关关时 _pending_returns 恒空，无行为变化。
+        # 2026-12-13 修 (r5 探针实锤): 门禁/回退反馈原拼进 confirmed_block 槽位,
+        # 落在【已确认事实…不要重复拆解】横幅之下 → 模型把"该重拆"读成"已确认别碰"
+        # (probe-returnblock 变体 A: 0 节点空输出)。反馈独立成节, 挂 parents_block 尾部。
         return_block = ""
         if getattr(self, "_pending_returns", None):
             recent = self._pending_returns[-10:]
             lines = "\n".join(
                 f"- {r['node_id']}: {r['reason'][:100]}" for r in recent)
             return_block = (
-                "\n【上游分解回退信号（来自上一轮核验）】\n" + lines +
-                "\n核验阶段判定上述节点的失败根因在分解层（父节点拆错方向/漏维度/前提不立）。"
-                "本轮展开相关父节点时，先按回退原因调整分解方向，不要原样重拆；"
-                "若判断回退原因不成立，在子节点 evidence 栏注明「回退信号已驳回」。\n")
-
+                "\n\n【上一轮分解门禁反馈（必须据此调整本轮分解，不是已确认事实）】\n" + lines +
+                "\n上述父节点上一轮分解未通过结构核验。本轮重拆它们时必须按反馈调整结构"
+                "（如：总和类节点不得与分量节点并列、实例数据降为参数节点），不要原样重拆；"
+                "若判断反馈不成立，在子节点 evidence 栏注明「回退信号已驳回」并说明理由。\n")
 
         prompt = self._safe_prompt(_gs_tpl,
             question=self.question,
-            confirmed_block=confirmed_block + (contradiction_block or "") + (return_block or ""),
-            parents_block=parents_block + edge_block,
+            confirmed_block=confirmed_block + (contradiction_block or ""),
+            parents_block=parents_block + edge_block + return_block,
             start=len(self.nodes) + 1,
         )
         # 2026-12-11: general 思考动作分阶段注入——分解阶段喂"质疑"。
@@ -253,6 +255,12 @@ class DecomposeMixin:
                 f"\n\n【重要】本批次有 {len(parents)} 个父节点：{', '.join(p.id for p in parents)}。"
                 f"每个子节点必须加 `parent` 字段指定它属于哪个父节点（值必须是上述 id 之一）。"
                 f"不要把所有子节点都挂在同一个父节点下。"
+            )
+            # 2026-12-13 修 (同 r9 op_relation 先例): 仅尾部追加指令会被固定 JSON 示例
+            # 压掉 (模型严格照 schema 输出) → parent 字段直接写进示例, 漏吐率才降得下去。
+            prompt = prompt.replace(
+                '"reasoning": "..."}, ...]',
+                '"reasoning": "...", "parent": "<上述父节点 id 之一>"}}, ...]',
             )
         out, _ = call_llm(prompt, max_tokens=8000, temperature=0.7, top_p=0.95, retries=4)
         d = _extract_json(out or "")
@@ -599,8 +607,12 @@ class VerifyReworkMixin:
         if not candidates:
             return set()
         # 按父分组候选 (候选.parent_ids 指向父 id)。
+        # 2026-12-13 修: gap_check 补充节点 (gap_supplement=True) 是跨父全局定义,
+        # 不参与任何单一父的正交检查 (见 s5_state_machine gap_check 处注释)。
         by_parent: dict = {}
         for nn in candidates:
+            if getattr(nn, "gap_supplement", False):
+                continue
             for pid in (nn.parent_ids or []):
                 by_parent.setdefault(pid, []).append(nn)
         # 只查本轮实际展开的父 (frontier 批次父)。

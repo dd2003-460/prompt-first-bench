@@ -484,6 +484,7 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # 门禁在候选进树前回退某父的子节点 → 该父必须下轮重新分解 (带矫正反馈),
         # 否则回退白费 (子没了, 下轮 frontier 还会重拆但无反馈定向)。
         self._layer_gate_forced: list = []
+        self._layer_gate_forced_ids: set = set()
 
         if verify_only:
             # --verify-only: 树结构已完整，跳过 decompose 直接核验所有 pending + degraded 节点
@@ -637,6 +638,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                                            for i in range(0, len(_forced_nodes), 3)])
                     print(f"  [layer-gate] r{rnd}: 强制重拆 {len(_forced_nodes)} 个上轮回退父 "
                           f"{sorted(_fid_set)}", flush=True)
+                # 本轮强制父 id 保留到建批时: 强制父仍在最大层, 会从普通 frontier
+                # 再进一次批 → 同一父一轮拆两次。建批时剔除, 防重复分解。
+                self._layer_gate_forced_ids = {n.id for n in _forced_nodes}
                 self._layer_gate_forced = []
 
             # ── DECOMPOSE ──
@@ -689,6 +693,11 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # gate(h): batch 序列 = 主 frontier 批 + 审计批（审计批按层级单独成批，
             # 防止 _decompose_layer 用 batch 内 max level 把浅层叶子的孩子错标成深层）。
             # 两套批共用同一套后处理（edge 复核/fanout cap/wp-merge/Q2），行为一致。
+            # g-layer: 本轮强制重拆父已从 frontier 剔除（它们独立成批在 _audit_batches,
+            # 带矫正反馈定向重拆）, 防同一父一轮进两个批拆两次。
+            if getattr(self.cfg, "use_layer_gate", False) and self._layer_gate_forced_ids:
+                _fids = self._layer_gate_forced_ids
+                frontier = [p for p in frontier if p.id not in _fids]
             _all_batches = [frontier[i:i+3] for i in range(0, len(frontier), 3)]
             _all_batches.extend(_audit_batches)
             # 本轮全部批次父节点 id (gap_check 补充节点挂载用, 2026-12-13)
@@ -846,11 +855,17 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                         for n in new_nodes])
                 for ae in added_extra[:5]:
                     self._nid += 1
-                    new_nodes.append(NodeRecord(
+                    _gn = NodeRecord(
                         id=f"N{self._nid}",
                         claim=ae if isinstance(ae, str) else ae.get("claim",""),
                         level=f"L{lv_max+1}", source="search",
-                        parent_ids=list(_round_parent_ids)))
+                        parent_ids=list(_round_parent_ids))
+                    # 2026-12-13 修: gap_check 补的是跨父全局定义 (挂全部父),
+                    # 不是任何单一父的"孩子"——层门禁正交检查对其无意义, 且会
+                    # 制造自激循环 (补→广播→判非正交→回退→下轮又补同样的)。
+                    # 打标让 _maybe_gate_layer 将其排除在各父的子集之外。
+                    _gn.gap_supplement = True
+                    new_nodes.append(_gn)
 
             # 去重（n-gram 相似度 > 0.7 = 重复）
             existing_claims = [n.claim for n in self.nodes]
@@ -924,7 +939,13 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 矫正反馈喂 _pending_returns (下轮消费) + 父进强制重拆队列 (下轮
             # 独立成批重拆)。回退发生在进树前 → 零悬空引用。
             if getattr(self.cfg, "use_layer_gate", False) and deduped:
-                _lg_reverted = self._maybe_gate_layer(deduped, frontier)
+                # 父列表 = frontier + 本轮强制重拆父 (强制父已从 frontier 剔除防
+                # 重复分解, 但它们的候选子仍须过门禁, 否则强制批漏检)。
+                _lg_parents = frontier
+                if self._layer_gate_forced_ids:
+                    _lg_parents = frontier + [n for n in self.nodes
+                                              if n.id in self._layer_gate_forced_ids]
+                _lg_reverted = self._maybe_gate_layer(deduped, _lg_parents)
                 if _lg_reverted:
                     self._layer_gate_forced.extend(sorted(_lg_reverted))
 
@@ -1073,12 +1094,17 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             self._save_checkpoint(rnd)
 
             # ── J_stop: 全局收敛（判据由 cfg.stop_criterion 选）──
-            if self._no_ness_streak >= self.cfg.stop_rounds:
+            # g-layer: 有挂起的强制重拆父时不许停——本轮 deduped 为空是门禁回退
+            # 造成的（回退发生在进树前），不是饱和；强制批在下一轮顶部注入。
+            if getattr(self.cfg, "use_layer_gate", False) and self._layer_gate_forced:
+                print(f"  [layer-gate] r{rnd}: {len(self._layer_gate_forced)} 个父挂起重拆, "
+                      f"跳过停机判定", flush=True)
+            elif self._no_ness_streak >= self.cfg.stop_rounds:
                 self.state = State.STOP
                 print(f"  [SM] STOP: {self.cfg.stop_rounds} consecutive "
                       f"low-gain rounds", flush=True)
                 break
-            if not deduped:
+            elif not deduped:
                 self.state = State.STOP
                 print(f"  [SM] STOP: no new nodes (saturation)", flush=True)
                 break
