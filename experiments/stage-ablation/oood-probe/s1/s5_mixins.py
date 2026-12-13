@@ -215,11 +215,21 @@ class DecomposeMixin:
                 "（如：总和类节点不得与分量节点并列、实例数据降为参数节点），不要原样重拆；"
                 "若判断反馈不成立，在子节点 evidence 栏注明「回退信号已驳回」并说明理由。\n")
 
+        # 2026-12-13 ID 撞车修复: len+1 假设 ID 连续, 但 rework 回退/gap_check 补节点
+        # 会在 ID 空间留洞 (r5 实证: N9-N13+N64+N68-N71, len=10 → start=11 直接撞上
+        # L1 父节点 N11/N12/N13)。模型照提示从 N11 编号 → 子节点 ID 与父节点重复 →
+        # id2claim 查表 last-wins 污染父 claim、parent_ids 引用歧义、树渲染错乱。
+        # 改用现有 ID 空间最大序号+1 (与 s5_state_machine.py:1301 _max_nid 同算法)。
+        _max_id = max(
+            (int(str(n.id).lstrip("N")) for n in self.nodes
+             if str(n.id).lstrip("N").isdigit()),
+            default=0,
+        )
         prompt = self._safe_prompt(_gs_tpl,
             question=self.question,
             confirmed_block=confirmed_block + (contradiction_block or ""),
             parents_block=parents_block + edge_block + return_block,
-            start=len(self.nodes) + 1,
+            start=_max_id + 1,
         )
         # 2026-12-11: general 思考动作分阶段注入——分解阶段喂"质疑"。
         # 开关默认关（cfg.use_general_stages=False）= 行为字节级一致。
