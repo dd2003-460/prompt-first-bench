@@ -179,12 +179,12 @@ X8 来源：任务卡冻结给定值（X8 机械核验 8/8 tests），对照用�
 
 **分歧项分析**：
 
-- **F_dec 118.4 vs 189.0**：本推导用标准公式 2N + 4·L·d·S（GEMM 2×MACs + attention QK^T/AV 各 2·S·d/layer）。X8 的 189.0 无法从正典参数复现——尝试了多种约定（MAC 约定、S=64000、额外项、不同 d）均不得 189.0。可能原因：X8 用了不同的 attention 公式/额外 FLOPs 项/不同 S 值。**标记为未解分歧，不阻塞 S2**（X8 是冻结锚点，本推导独立成立）。[③ 待核验]
-- **F_pre 0.776 vs 1.0462 PF**：比值 0.742，与 F_dec 比值 0.627 不同步——说明 X8 的 F_pre 不是简单 U×F_dec。可能 X8 的 prefill 公式含额外项（如交叉注意力独立计、chunked prefill 重读前缀 KV 的 FLOPs）。[③ 待核验]
+- **F_dec 118.4 vs 189.0 —— 已裁决（Lead 2026-12-14）**：根因 = 架构参数差异，非公式错误。X8 锚点 189.0 来自 arena agent `model.py`（commit 1520f381，源码注释"Synthetic inputs, not benchmarking or procurement data"），其架构假设 64 层/64 query 头（QWIDTH=8192）；本推导 60 层/32 头（d=4096）。attention 项比值 = (64/60)·(8192/4096)·(64000/65536) = 2.083 [① 手算+agent model.py 实跑]。题面不指定架构（两侧均为 ③ 类假设）。详见 `x8-anchor-adjudication.md`。[② 裁决文件]
+- **F_pre 0.776 vs 1.0462 PF**：同根因（架构参数）+ prefill 公式口径（agent 对全 C 重算 vs 本推导 U=(1−h)·S 新 token 对全 S）。[② 裁决文件]
 - **λ_raw 460 vs 743**：主因 = t_prefill 差异（本推导 5.775s vs X8 隐含 ~2.87s）。本推导 MFU=0.30 保守；X8 隐含 MFU≈0.81（448 TF peak × 0.81 = 363 TF eff）。MFU 是 ③ 类假设，S3 敏感性将扫描。[③ 待核验]
 - **L 3.04 vs 4.61**：由 λ_raw 差异传导。若用 X8 的 λ_raw=743.37 代入本推导成本结构：L = 743.37×0.64/0.9683 = 491 通过/¥ = 4.91 通过/¢（与 X8 的 4.61 差 6%，来自 c_hour 假设差异）。[① s2-compute.py]
 
-**结论**：本推导与 X8 在带宽模型（decode rate）和成本结构（c_hour）上吻合，在 FLOPs 公式（F_dec/F_pre）上存在未解分歧。分歧不阻塞 S2 验证点（"L 可代入算出数值"已满足），但 S3 敏感性需覆盖 MFU 和 FLOPs 公式不确定性。
+**结论**：本推导与 X8 在带宽模型（decode rate）和成本结构（c_hour）上吻合；FLOPs（F_dec/F_pre）分歧**已裁决**（Lead 2026-12-14，`x8-anchor-adjudication.md`）：根因 = 架构参数差异（agent 64 层/64 头 vs 本推导 60 层/32 头），非公式错误。S3 敏感性需覆盖 MFU 和**架构假设**不确定性（T0 研究贡献点：架构欠定 → L 敏感 1.6×）。
 
 ## 6. X1/X2/X4/X5 含义纳入
 

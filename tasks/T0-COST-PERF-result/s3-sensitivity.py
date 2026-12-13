@@ -243,8 +243,8 @@ print("X = 不可行(decode<20); 数字 = L(通过/¢)")
 
 be_range = [0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90]
 nb_range = [4, 8, 12, 16, 20, 24, 32]
-
-print(f"\n{'BE\\n':<6}", end="")
+be_label = "BE\\n"
+print(f"\n{be_label:<6}", end="")
 for nb in nb_range:
     print(f"{'n='+str(nb):<8}", end="")
 print()
@@ -301,3 +301,50 @@ print(f"  结论: 价格不确定性不改变硬件排名 (S49 有限扰动验�
 
 print("\n" + "=" * 70)
 print("S3 完成")
+
+# ============================================================
+# 6. 架构敏感性（Lead 裁决 2026-12-14 触发：题面不指定 27B 架构，
+#    L 对架构假设敏感 = T0 核心轴。见 x8-anchor-adjudication.md）
+# ============================================================
+print("\n" + "=" * 70)
+print("## 6. 架构敏感性（③ 假设轴 · Lead 裁决触发）")
+print("=" * 70)
+
+def arch_L(n_layers_v, d_v, n_kv_v, d_kv_v):
+    """给定架构参数算 L（KV cache 随架构变 → 可行性也变）。"""
+    kv_pt = 2 * n_layers_v * n_kv_v * d_kv_v * b_kv
+    KV_ps = kv_pt * S
+    F_dec_v = 2 * N + 4 * n_layers_v * d_v * S
+    F_pre_v = U_new * F_dec_v
+    bytes_per_step = W_bytes + n_batch_base * KV_ps
+    decode_rate = (HBM_BW_total * BE_base) / bytes_per_step
+    if decode_rate < decode_min:
+        return None, F_dec_v, decode_rate
+    flops_eff = FLOPS_peak_total * MFU_base
+    t_task = F_pre_v / flops_eff + n_out / decode_rate / n_batch_base
+    L = u * (3600 / t_task) * G_pass_base / (CapEx_base / T_hours_base + P_draw_base / 1000 * elec_price_base + (1 / MTBF_base) * (c_repair_base + c_downtime_base)) / 100
+    return L, F_dec_v, decode_rate
+
+archs = [
+    ("基准 60层/32头 (cc 推断)", 60, 4096, 8, 128),
+    ("agent 64层/64头 (189.0 来源)", 64, 8192, 8, 128),
+    ("60层/64头 (仅头数翻倍)", 60, 8192, 8, 128),
+    ("64层/32头 (仅层数+4)", 64, 4096, 8, 128),
+    ("48层/32头 (-20% 层)", 48, 4096, 8, 128),
+    ("72层/32头 (+20% 层)", 72, 4096, 8, 128),
+    ("60层/16头 (d=2048, -50% 头)", 60, 2048, 4, 128),
+    ("60层/48头 (d=6144, +50% 头)", 60, 6144, 12, 128),
+]
+print(f"{'架构':<32} {'F_dec GF':>9} {'decode':>8} {'L 通过/¢':>10}")
+print("-" * 66)
+L_arch_base = None
+for name, nl, dv, nkv, dkv in archs:
+    L_v, Fd_v, dr_v = arch_L(nl, dv, nkv, dkv)
+    if name.startswith("基准"):
+        L_arch_base = L_v
+    Ls = f"{L_v:.3f}" if L_v else "X(不可行)"
+    print(f"{name:<32} {Fd_v/1e9:>9.1f} {dr_v:>8.1f} {Ls:>10}")
+if L_arch_base:
+    print(f"\n架构假设跨度: L 从 {min(r[0] for r in [arch_L(*a[1:]) for a in archs] if r[0]):.3f} 到 "
+          f"{max(r[0] for r in [arch_L(*a[1:]) for a in archs] if r[0]):.3f} 通过/¢"
+          f"（基准 {L_arch_base:.3f}）—— 架构欠定是 T0 的 ③ 类核心不确定性轴")

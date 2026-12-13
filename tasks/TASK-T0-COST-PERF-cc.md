@@ -12,7 +12,7 @@
 
 ## 冻结材料（逐字引用，勿重跑）
 - 公式骨架（21 变量）：`/Users/a1-6/Desktop/workspace/pfb/tasks/T0-COST-PERF-reference/formula-7x24-v2.md`
-- X8 已核验基准数（对照用，勿重算）：F_dec=189.0 GF/token, F_pre=1.0462 PF, n=16, decode 20.32 tok/s, λ_raw 743.37/h, c_$ 1.0329/h, L=4.6059 通过/¢, ¢/pass 0.2171（来源：X8 机械核验 8/8 tests）[② X8冻结]
+- **agent 合成模型值（对照用，勿重算）**：F_dec=189.0 GF/token, F_pre=1.0462 PF, n=16, decode 20.32 tok/s, λ_raw 743.37/h, c_$ 1.0329/h, L=4.6059 通过/¢, ¢/pass 0.2171。来源：arena agent `tasks/T0-COST-PERF-result/model.py`（commit 1520f381，源码注释"Synthetic inputs, not benchmarking or procurement data"；架构假设 64 层/64 query 头/190GB MI300X，非正典 27B）。X8 机械核验（8/8 tests）只验证该 agent 数字自洽可复现，不验证其架构假设正确性。Lead 裁决见 `tasks/T0-COST-PERF-result/x8-anchor-adjudication.md`：189.0 与正典 27B 推导（60 层/32 头）的 118.42 之差 = 架构参数差异（attention 项 2.083×），非公式错误。[② 裁决文件]
 - S1 产出（56 节点 provenance，两层方案）：`/Users/a1-6/Desktop/workspace/pfb/tasks/T0-COST-PERF-result/gold-provenance.md`
 - 正典题面（27B 参数=②给定）：`/Users/a1-6/Desktop/workspace/pfb/bench/questions/q0-deploy-27b.txt`
 - gold 树：`/Users/a1-6/Desktop/workspace/pfb/bench/gold/tree.json`
