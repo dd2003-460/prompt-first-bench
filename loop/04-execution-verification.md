@@ -66,11 +66,13 @@
 - `[② <文件名>]` — 工作区历史文件
 - `[③ 待核验]` — 纯推导/假设，尚未外部验证
 
-**机械检查**（commit 前跑）：
+**机械检查**（两道，焊在信任边界）：
+1. **pre-commit（阻断层）**：自己 commit 前，staged 的 tasks/*.md 自动过 gate，违规拒提交。
+2. **post-merge（检测层）**：merge 外部分支（如 arena agent 的分支）时，自动对 prev..HEAD 变更的 tasks/*.md 跑 gate，⚠️ = 推进前必须补标签或 revert。agent 的 commit 发生在它的环境、不进我的 pre-commit，merge 是它的工作汇入本仓库的唯一口子——gate 焊在这里，监督才不依赖"Lead 记得去查"。
 ```bash
-python pfb/scripts/claim-gate.py <file-to-commit>
+python pfb/scripts/claim-gate.py <file-to-commit>   # 手动跑任意文件
 ```
-脚本扫描 markdown 中的数值断言（含单位的数字、比值、百分比），检查相邻 80 字符内是否有来源标签。无标签 → 输出违规行号+内容 → **exit 1 阻断 commit**。
+脚本扫描 markdown 中的数值断言（含单位的数字、比值、百分比），检查同行及前后各一行内是否有来源标签。无标签 → 输出违规行号+内容 → **exit 1 阻断 commit**。
 
 **豁免**：
 - 纯逻辑推演（前提明确，结论不依赖外部事实）

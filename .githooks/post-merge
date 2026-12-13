@@ -1,0 +1,28 @@
+#!/bin/sh
+# post-merge: 对合并进来的 tasks/*.md 跑 claim-gate（S50 rework · 检测层）
+#
+# 为什么需要这层：pre-commit 只管"我自己"的 commit。agent 在 arena 里跑，
+# 它的 commit 发生在它的环境，不进我的 hook。agent 工作汇入本仓库的唯一口子
+# 是 merge 它的分支——gate 焊在这个口子上，监督才不依赖"Lead 记得去查"。
+#
+# 行为：merge 后自动跑，对 prev..HEAD 变更的 tasks/*.md 跑 claim-gate。
+#   - 有未标注数值断言 → 打印 ⚠️ + 违规行（不阻断：merge 已完成）
+#   - 全过 → 打印 OK
+# post-merge 是检测层（标记），不是阻断层。阻断靠 Lead 在 pull 前/后看这个信号：
+#   FAIL → 修复标签或 revert，再推进。
+prev="$1"
+[ -z "$prev" ] && exit 0
+root="$(git rev-parse --show-toplevel)"
+# 收集 prev..HEAD 变更且现存的文件（tasks/*.md）
+changed="$(git diff --name-only "$prev" HEAD -- 'tasks/*.md' 2>/dev/null | while read -r f; do
+  [ -f "$f" ] && printf '%s\n' "$f"
+done)"
+[ -z "$changed" ] && exit 0
+echo "[post-merge] claim-gate 检查合并进来的研究文档:"
+# shellcheck disable=SC2086
+python3 "$root/scripts/claim-gate.py" $changed
+rc=$?
+if [ $rc -ne 0 ]; then
+  echo "[post-merge] ⚠️ 合并进来的研究文档有未标注数值断言——推进前补 [①/②/③] 标签或 revert"
+fi
+exit 0

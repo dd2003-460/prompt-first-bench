@@ -9,10 +9,11 @@
 6. 交叉验证通道降级（Lead 确认 12-14）：arena 会话内无 Gemini/battle 直连 → 需交叉验证的 claim 列表落盘 `tasks/T0-COST-PERF-result/xcheck-requests.md`（每条：claim 原文 + 为什么关键 + 期望核验什么），Lead 代跑 Gemini+battle 后把回执写回 xcheck-receipts/
 
 ## 落盘门禁（claim-gate · 12-14 新增，commit 前必过）
-本仓库 pre-commit 已接 `scripts/claim-gate.py`（S50 rework）：`tasks/**/*.md` 中每个数值断言（带单位/比值/货币/百分比的数字）必须在 ±120 字符内有来源标签，否则 commit 被拒。
+本仓库 pre-commit 已接 `scripts/claim-gate.py`（S50 rework）：`tasks/**/*.md` 中每个数值断言（带单位/比值/货币/百分比的数字）必须在同行及前后各一行内有来源标签，否则 commit 被拒。
 - 标签格式：`[① 路径/工具]`（本轮跑出/刚读）/ `[② 文件名]`（工作区历史）/ `[③ 待核验]`（推导或假设，必须显式标）
 - 豁免：代码块、变量定义、D 题面参数、行尾 `<!-- gate:exempt: 理由 -->`
 - REPORT 和 RESULT-TREE 落盘前先跑 `python3 scripts/claim-gate.py --list <file>` 自查；agent 本地 clone 需 `git config core.hooksPath .githooks` 启用 hook
+- **两层监督**：pre-commit（阻断层，管你自己的 commit）+ post-merge（检测层，Lead merge 你的分支时自动扫变更的 tasks/*.md，⚠️ = 推进前必须补标签或 revert）
 - **③ 类标签不是免责**：标了 [③] 的数在 RESULT-TREE 里必须落在 [待核验] 节点，不得进结论主干
 
 ## 基线（先读，不重做）
