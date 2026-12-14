@@ -141,3 +141,17 @@ t_task 链继承的 N-3/N-0）gold_val 与 v2 不可直接比较；其余节点�
 
 52 节点参数化 gold（expr 10 / param 19 / qualitative 22 / constraint 1），3 个非整数 GPU 参数组
 （gpu_A=V100 / gpu_B=A100 / gpu_C=H100）。朴素口径（参数裸值直接代入），单位不自洽问题于 T0-22 发现并修复。
+
+## v5.1 — 2026-12-14 — KV 黑盒更正（D 质询触发）
+
+**触发**：D 质询"怎么可能这么大，是不是没怀疑就直接查到什么是什么"——成立。此前"64K→128K KV 翻倍 24.7→49.4GB"是线性外推，未验证基础值来源。
+
+**更正**：
+- 24.7GB@64K 源自 dense 假设（46 层全 full-attention / 16 KV头 / d=128 / FP16），gold 内本就标注 B7 黑盒 + 2× 分歧（另一算法 12.29GB@64K）
+- Qwen3.x 实为混合注意力：本地 Qwen3.5-9B 真实 config 实测 32 层仅 8 层 full_attention（1/4），linear_attention 层不随序列长累积 KV → dense 假设高估约 4×
+- 按真实混合架构重算：27B @128K KV ≈ **10-17GB 量级**（非 49.4GB）
+- 连带推翻：v5 汇报中"64K→128K 显存门槛从松变紧、V100×8 可能翻转"的判断（建立在错误 49.4GB 上）
+- 残留缺口：27B 确切层数/KV头/head_dim 待 1cat-153 服务器 config.json（本机 ssh 不通，未拿到）
+
+**落点**：N-3.2.2 note 已更新；calc.py 数值锚 v5.1 重算待 27B 真实 config。
+**来源**：① 本地 Qwen3.5-9B config.json（/Users/a1-6/D1-automation/abli_experiments/models/）+ ① gold 档案 B7 注记 + ③ 27B 参数为量级推断（标"待精确化"）。
