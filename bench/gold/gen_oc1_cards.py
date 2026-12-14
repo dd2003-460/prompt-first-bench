@@ -84,7 +84,7 @@ S = {
 "N-3.1.6":  ("算子优化潜力","待测量","s/task 标量","无融合实测","非 GEMM 段占比 × HBM 往返时间","op_potential","measurement","s","op_potential≈(1−GEMM占比)×HBM往返 测量"),
 "N-3.2":    ("decode 时间","calc 输出（赢家配置）","秒 标量","-","out_tok/W_bytes/kv_per_stream/bw/eta_bw/tp_eff","t_decode","signal","s","输出tok×(W+n×KV)/(卡数×bw×η_bw×tp_eff) 代入"),
 "N-3.2.1":  ("权重字节","W4=14 / W8=27 / W16=54","GB 标量","-","quant 量化方案","W_bytes","constant","GB","27e9×bits/8 查表（W4=14/W8=27/W16=54）"),
-"N-3.2.2":  ("每流 KV 字节","24.7","GB 标量","已解（闭式）","架构参数 46层/16KV头/128hd/fp16","kv_per_stream","constant","GB","闭式 2×46×16×128×65536×2B=24.7GB 复算"),
+"N-3.2.2":  ("每流 KV 字节","24.7","GB 标量","v5.1推翻(dense假设)","架构参数 46层/16KV头/128hd/fp16 [真值~10-17GB@128K待config]","kv_per_stream","constant","GB","闭式 2×46×16×128×65536×2B=24.7GB 复算[v5.1:历史锚非真值]"),
 "N-3.2.3":  ("峰值带宽","936","GB/s 标量","-","单卡峰值显存带宽","bw","constant","GB/s","对照硬件规格表"),
 "N-3.2.4":  ("有效带宽系数","0.80（唯象，与 gather 机制矛盾待裁决）","由子树导出（非黑盒输入）","唯象值 0.80 与 gather 机制矛盾待裁决","权重流/KV流 带宽测量","eta_bw","nuisance","-","η_mix=(W+n·KV)/(W/η_w+n·KV/η_kv) 实测链重算（AUDIT §三）"),
 "N-3.2.5":  ("权重流访问模式","近峰值 BW（顺序大读）","近峰值 BW 确认","-","顺序大读访问模式","-","constant","GB/s","权重流顺序读→BW≈峰值（微基准）"),

@@ -130,7 +130,7 @@ N-0  每个通过任务的成本  c_pass [¢/task]                        SHARE 
 | bw [GB/s] | 单卡峰值显存带宽 | 常数 | 硬件规格 | 936 |
 | eta_bw [—] | 有效带宽系数 | 常数 | 黑盒 B3 中位数 | 0.80 |
 | W_bytes(quant) [GB] | 权重字节（按量化方案查表） | 查表键 quant | L4（27e9×bits/8） | W4=14 / W8=27 / W16=54 |
-| kv_per_stream [GB] | 每流 KV 字节 @64K | 常数 | B7「我」口径（46层/16KV头） | 24.7 |
+| kv_per_stream [GB] | 每流 KV 字节 @64K | 常数 | B7「我」口径（46层/16KV头）[v5.1推翻:dense假设,真值~10-17GB@128K待config] | 24.7 |
 | out_tok [tok] | 每任务输出 token 数 | 常数 | L3 | 655 |
 | n [—] | 并发数 = min(n_speed, n_cap) | 共享 | N-5 约束 | 2 |
 | quant {W4,W8,W16} | 量化方案 | 场景键 | 配置 | W4 |
@@ -197,7 +197,7 @@ PARENT:  -
 NOW:     未知
 GOAL:    ¢/task，前三名的区间不重叠
 GAP:     缺「每小时多少钱」「几成小时在干活」「干活时每小时出几个」「出的里面几个算数」
-IN:      候选硬件 8×3；27B 权重规格；token 画像 90:9:1 @64K
+IN:      候选硬件 8×3；27B 权重规格；token 画像 90:9:1 @64K [v5: 题面已改128K, 此处@64K为旧口径]
 OUT:     c_pass
 KIND:    signal
 RES:     -
@@ -716,7 +716,7 @@ KIND:    constant
 RES:     GB
 SHARE:   .20
 BOUND:   2.0x
-TEST:    闭式 2×46×16×128×65536×2B=24.7GB 复算
+TEST:    闭式 2×46×16×128×65536×2B=24.7GB 复算 [v5.1: dense假设已证伪, 此为历史锚非真值]
 STATUS:  leaf:S-b   → 黑盒 B7
 ```
 
