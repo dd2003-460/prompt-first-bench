@@ -1,5 +1,6 @@
 # modules/ 索引
 
+> 研究线路总览（散点结论收拢+复现标签+跨模块连接图）：`../RESEARCH-LINES.md`（2026-12-14，56 单元 report 逐一读取提炼）
 > **2026-12-02 归类整理**：把散落在 `research/` 顶层、`tasks/` 顶层及 `tasks/` 下非 module 命名实验簇目录的内容，按主题归入对应 module。脚本/文档里的旧路径引用已同步更新（114 文件 / 375 处）。
 >
 > **2026-12-06 T11-r2 五段重构（现行结构）**：顶层 `research/` 与 `tasks/` 目录**取消并删除**（内容已归位，迁移映射见 `RENAME-MAP-T11.md`，报告见 `T11-MIGRATION-REPORT.md`）。**module（`modules/<M>/`）是唯一容器**，其下每个研究单元 `<unit>/` 按五段组织：① `idea.md`（假设/提案）② `research/`（调研/撞车/文献）③ `design.md`（预注册/规格/分解）④ `data/`（实验产物，只读；任务卡/回执落 `data/cards/`）⑤ `report.md`（分析/结论）。代码文件（`.py`/`.sqlite`/`.json` 等）留单元根不进五段。本轮新增单元：`00-ops/`（运维/元任务）、`F-theory/idea53-tree-score/`、`F-theory/agi-budget-paper/`、`E-sota-benchmark/drb-bench/`、`G-think-mechanism/harness-evolution/`、`G-think-mechanism/sci-capacity/`、`B-pipeline-ablation/optimize-T35/`。
