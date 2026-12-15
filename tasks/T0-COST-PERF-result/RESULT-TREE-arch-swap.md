@@ -18,7 +18,7 @@
 ## 场景 C 补充（gold v5.1 hybrid KV 更正后，15:11 补跑）
 
 gold v5.1（commit 54bee8f96）推翻 dense KV 假设：Qwen3-27B 混合注意力，
-128K 真值 KV/流 ≈ 10-17GB（dense 24.7GB 高估 ~4×）。补场景 C（hybrid，KV/流 11.9GB）：
+128K 真值 KV/流 ≈ 10-17GB[② gold v5.1 更正]（dense 24.7GB 高估 ~4×）。补场景 C（hybrid，KV/流 11.9GB[③ 取真值范围中点]）：
 
 | 硬件 | C: Qwen3-27B hybrid（KV/流 11.9GB）[③] |
 |---|---|
