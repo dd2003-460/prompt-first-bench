@@ -71,8 +71,9 @@ workspace
 ## 保证机制（怎么保证新实验走契约，不是文档承诺）
 
 1. **PreToolUse hook**（`~/.hermes/agent-hooks/file-placement-gate.py` R5）：
-   新建 .py 时检查父目录有无 `manifest.json`——平铺区（stage-ablation 根）无 manifest 直接
-   **拦**，其他位置**警告**提示走 scaffold。hook 在文件落盘前生效。
+   新建 .py 时**从文件所在目录向上找** `manifest.json`（run.py 在 `<exp>/design/` 下，
+   manifest 在 `<exp>/` 根）——找不到则平铺区（stage-ablation 根）直接**拦**，其他位置
+   **警告**指路 scaffold。hook 在文件落盘前生效。顶层 .py 归 R2 拦，R5 不管。
 2. **存量豁免**：已存在的 .py 修改不拦（只拦新建），存量脚本不追溯改造。
 3. **共享 harness 豁免**：`pfb/scripts/` 放了 `manifest.json`（kind=shared-harness）声明身份，
    hook 放行；其他 harness 目录同理——放一个 kind 声明文件即可。
