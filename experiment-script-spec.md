@@ -83,6 +83,23 @@ workspace
    逐个确认父目录有 manifest.json（或属豁免类）。hook 拦"写文件"时刻，这条拦"提交"时刻，
    两层独立。
 
+## 产物存放规则（在哪 + 叫什么名）
+
+**在哪**：实验根 = `unit/data/`（五段④ 的 data 段）。stage-ablation 这个单元的 data 段
+= `experiments/stage-ablation/data/`，所以实验落 `experiments/stage-ablation/data/<exp-id>/`。
+**不许游离在仓顶层或 experiments/ 顶层**——游离=没有单元归属=下次没人知道它属于哪个研究。
+（scaffold 的 root 参数就传这个 data 段路径。）
+
+**叫什么名**：
+- 实验目录 = exp-id，格式 `{臂族}-{主题}-{版本}`（如 spec-demo-v1、s5-sm-q6-r1）；
+- result 文件 = manifest.output_pattern，变量值直接进文件名（`{arm}-{qid}-r{round}.json`）
+  ——文件名自描述，不打开文件、不看脚本就知道这是哪格的结果；
+- 日志 = `result/logs/`，与 json 同 exp-id 前缀；
+- 单实验小结 = `analysis/summary.md`（一个实验一个，跨实验汇总归单元 report.md）。
+
+**谁强制**：hook R3 拦 stage-ablation 平铺区新建（产物落错地方直接拒）；R5 拦无 manifest
+的 .py。落点规则 + 命名规则两层：落点靠 hook，命名靠 manifest.output_pattern 声明。
+
 ## 拦截（历史）
 
 - `~/.hermes/agent-hooks/file-placement-gate.py` R3 已拦 stage-ablation 平铺区新建；本规范是其正向指引（hook 指路的"规范落点"即本契约）。R5（12-15 增）把本契约从"正向指引"升级为"机械检查"，见上节。
