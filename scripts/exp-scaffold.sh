@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # origin: ai · 2026-12-15 · 实验骨架生成器
 # 用法: exp-scaffold.sh <exp-id> <root> [arm1,arm2] [qid]
-# 生成 <root>/<exp-id>/{manifest.json,design/,result/logs/,analysis/}
+# 生成 <root>/<exp-id>/{manifest.json,scripts/,result/logs/,analysis/}
 # manifest 先声明 variables grid，run.py 桩按 grid 遍历。
 set -euo pipefail
 
@@ -12,7 +12,7 @@ QID="${4:-q1}"
 
 DIR="$ROOT/$EXP_ID"
 if [ -e "$DIR" ]; then echo "ERROR: $DIR 已存在，不覆盖" >&2; exit 1; fi
-mkdir -p "$DIR/design" "$DIR/result/logs" "$DIR/analysis"
+mkdir -p "$DIR/scripts" "$DIR/result/logs" "$DIR/analysis"
 
 TODAY=$(date +%Y-%m-%d)
 # arms "s5,cot" -> JSON 数组 ["s5","cot"]
@@ -30,12 +30,12 @@ cat > "$DIR/manifest.json" <<EOF
   "fixed": {"model": "qwen3.8-27b-mtp", "temp": 0.0, "max_tokens": 32000},
   "grid": "variables 笛卡尔积 = 本次要跑的全部格子",
   "output_pattern": "result/{arm}-{qid}-r{round}.json",
-  "entrypoint": "design/run.py",
+  "entrypoint": "scripts/run.py",
   "status": "declared"
 }
 EOF
 
-cat > "$DIR/design/run.py" <<'EOF'
+cat > "$DIR/scripts/run.py" <<'EOF'
 """实验主脚本桩：从 manifest 读 grid 遍历，每格落一个 result 文件。
 实验逻辑填在 run_cell()，禁止在循环外硬编码格子列表。"""
 import itertools, json, os
@@ -66,4 +66,4 @@ if __name__ == "__main__":
 EOF
 
 touch "$DIR/result/logs/.gitkeep" "$DIR/analysis/.gitkeep"
-echo "OK: $DIR 骨架已生成 (manifest + design/run.py + result/logs + analysis)"
+echo "OK: $DIR 骨架已生成 (manifest + scripts/run.py + result/logs + analysis)"

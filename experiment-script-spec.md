@@ -17,7 +17,7 @@ workspace
          ├─ data/                      # ④ 实验产物
          │  └─ <exp-id>/               # ⑤ 单次实验 = 本规范
          │     ├─ manifest.json        #    声明先行：跑之前写
-         │     ├─ design/              #    脚本（run.py 按 manifest grid 遍历）
+         │     ├─ scripts/             #    执行脚本（run.py 按 manifest grid 遍历）
          │     ├─ result/ (+logs/)     #    机器产物 + 日志
          │     └─ analysis/            #    单实验小结（md）
          └─ report.md                  # ⑥ 分析报告（结论指向 data/<exp-id>/ 具体文件）
@@ -42,7 +42,7 @@ workspace
   "fixed": {"model": "qwen3.8-27b-mtp", "temp": 0.0, "max_tokens": 32000},
   "grid": "variables 的笛卡尔积 = 本次要跑的全部格子",
   "output_pattern": "result/{arm}-{qid}-r{round}.json",
-  "entrypoint": "design/run.py",
+  "entrypoint": "scripts/run.py",
   "status": "declared | running | done | aborted"
 }
 ```
@@ -57,7 +57,7 @@ workspace
 ## 生成方式
 
 - 新实验由 `scripts/exp-scaffold.sh <exp-id> <root>` 生成骨架（manifest 模板 + 四层空目录 + run.py 桩）。
-- run.py 桩从 manifest 读 grid，循环遍历，每格落一个 result 文件——脚本不含实验逻辑之外的硬编码。
+- scripts/run.py 从 manifest 读 grid，循环遍历，每格落一个 result 文件——脚本不含实验逻辑之外的硬编码。
 
 ## 适用范围（什么算"实验脚本"，什么不算）
 
@@ -71,8 +71,8 @@ workspace
 ## 保证机制（怎么保证新实验走契约，不是文档承诺）
 
 1. **PreToolUse hook**（`~/.hermes/agent-hooks/file-placement-gate.py` R5）：
-   新建 .py 时**从文件所在目录向上找** `manifest.json`（run.py 在 `<exp>/design/` 下，
-   manifest 在 `<exp>/` 根）——找不到则平铺区（stage-ablation 根）直接**拦**，其他位置
+   新建 .py 时**从文件所在目录向上找** `manifest.json`（run.py 在 `<exp>/scripts/` 下，
+   manifest 在 `<exp>/` 根；run.py 在 `<exp>/scripts/` 下)——找不到则平铺区（stage-ablation 根）直接**拦**，其他位置
    **警告**指路 scaffold。hook 在文件落盘前生效。顶层 .py 归 R2 拦，R5 不管。
 2. **存量豁免**：已存在的 .py 修改不拦（只拦新建），存量脚本不追溯改造。
 3. **共享 harness 豁免**：`pfb/scripts/` 放了 `manifest.json`（kind=shared-harness）声明身份，
