@@ -9,7 +9,7 @@ D 补充（12-15）："这套分类是层层嵌套的，因为从大到小包含
 ```
 workspace
 └─ 仓 (pfb / decomp / …)
-   └─ module <M>/                      # 主题容器（pfb: modules/ ；decomp: bench/units/）
+   └─ module <M>/                      # = 一个主猜想（五段，sop/research-unit-spec.md 12-15）
       └─ unit <unit>/                  # 研究单元 = 五段规格（sop/research-unit-spec.md）
          ├─ idea.md                    # ① 猜想
          ├─ research/                  # ② 调研
