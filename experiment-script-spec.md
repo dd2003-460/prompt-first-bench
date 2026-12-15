@@ -59,6 +59,29 @@ workspace
 - 新实验由 `scripts/exp-scaffold.sh <exp-id> <root>` 生成骨架（manifest 模板 + 四层空目录 + run.py 桩）。
 - run.py 桩从 manifest 读 grid，循环遍历，每格落一个 result 文件——脚本不含实验逻辑之外的硬编码。
 
-## 拦截
+## 适用范围（什么算"实验脚本"，什么不算）
 
-- `~/.hermes/agent-hooks/file-placement-gate.py` R3 已拦 stage-ablation 平铺区新建；本规范是其正向指引（hook 指路的"规范落点"即本契约）。
+**必须走本契约**：跑变量组合、产生可对比结果的脚本（臂×题×轮次这类 grid 遍历）。
+**不走本契约**：
+- 共享 harness（judge/runner/解析器）：归模块级 `scripts/`，被实验脚本 import，不复制；
+- 一次性探针/诊断脚本：用完即弃，不落实验目录；
+- 纯分析脚本（消费已有 run 产物，不再跑模型）：归 `analysis/`，不建 manifest。
+判据一句话：**这个脚本会不会产生新的、带变量标签的结果文件？** 会→走契约；不会→不走。
+
+## 保证机制（怎么保证新实验走契约，不是文档承诺）
+
+1. **PreToolUse hook**（`~/.hermes/agent-hooks/file-placement-gate.py` R5）：
+   新建 .py 时检查父目录有无 `manifest.json`——平铺区（stage-ablation 根）无 manifest 直接
+   **拦**，其他位置**警告**提示走 scaffold。hook 在文件落盘前生效。
+2. **存量豁免**：已存在的 .py 修改不拦（只拦新建），存量脚本不追溯改造。
+3. **共享 harness 豁免**：`pfb/scripts/` 放了 `manifest.json`（kind=shared-harness）声明身份，
+   hook 放行；其他 harness 目录同理——放一个 kind 声明文件即可。
+4. **fail-open**：hook 自身异常=放行（继承设计纪律），门禁坏了不卡死工作流——
+   所以 R5 是"提高违规成本"不是"绝对保证"，配合第 5 条兜底。
+5. **提交时自查**：commit 前 `git status --porcelain | grep '\.py$'` 扫新增脚本，
+   逐个确认父目录有 manifest.json（或属豁免类）。hook 拦"写文件"时刻，这条拦"提交"时刻，
+   两层独立。
+
+## 拦截（历史）
+
+- `~/.hermes/agent-hooks/file-placement-gate.py` R3 已拦 stage-ablation 平铺区新建；本规范是其正向指引（hook 指路的"规范落点"即本契约）。R5（12-15 增）把本契约从"正向指引"升级为"机械检查"，见上节。
