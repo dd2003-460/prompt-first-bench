@@ -67,6 +67,7 @@ REPS = sys.argv[1:] or ["1"]
 HOOKS = "--hooks" in REPS
 STRUCTURE = "--structure" in REPS
 LEAF_AUDIT = "--leaf-audit" in REPS
+FACTOR_GATE = "--factor-gate" in REPS
 # --max-nodes N: 覆盖硬顶（验证 gate(h) 需要更高预算让树自然收敛，不撞顶）。
 # 成对删除旗标+值，防值被误当 rep（--rep 11 同源 bug）。
 MAX_NODES = 160
@@ -82,11 +83,12 @@ while _i < len(REPS):
         MAX_NODES = int(_v.split("=", 1)[1]); _i += 1; continue
     _clean.append(_v); _i += 1
 REPS = _clean
-REPS = [r for r in REPS if r not in ("--hooks", "--structure", "--leaf-audit", "--gate-split")]
+REPS = [r for r in REPS if r not in ("--hooks", "--structure", "--leaf-audit", "--gate-split", "--factor-gate")]
 GATE_KW = {"use_formula_gate": HOOKS, "use_closure_gate": HOOKS,
            "use_structure_gate": STRUCTURE,
            "use_leaf_audit": LEAF_AUDIT,
-           "use_gate_split": GATE_SPLIT}
+           "use_gate_split": GATE_SPLIT,
+           "use_factor_gate": FACTOR_GATE}
 for REP in REPS:
     out_fp = f"{AB}/oood-probe/sm-t0-mech8-gs-r{REP}.json"
     if os.path.exists(out_fp):

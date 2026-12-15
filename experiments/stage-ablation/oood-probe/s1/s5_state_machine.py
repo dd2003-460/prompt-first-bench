@@ -473,6 +473,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # 顶层骨架正交+完备(含例外) 检查; 失败带矫正反馈重拆 (最多 2 次)。
         # 只对本次新拆的 L1 动作 (_l1_fresh_this_run), resume 不清旧树。
         self._gate_l1_layer()
+        # ── 因子完备性门禁 (2026-12-14 lead, cfg.use_factor_gate, 默认关) ──
+        # 对照模型自声明 objective 因子检查 L1 覆盖 + 比值型目标分母一等公民化。
+        self._gate_factor_completeness()
         # 定义闸门: 修复额度 (max_nodes 放宽 25%, 只给不完备叶子定向补全)
         self._repair_budget = int(self.cfg.max_nodes * 1.25)
         self._repair_streak = 0

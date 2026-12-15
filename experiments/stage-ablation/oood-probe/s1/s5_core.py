@@ -138,6 +138,9 @@ class ObjectiveConfig:
     merge_workpoint_siblings: bool = False  # 规则 M: per-SKU 兄弟归并（依赖 use_workpoint_rule=True 才有 W 判定；单独开无效，实现时 assert）
     demote_formula_parents: bool = False  # 规则 F（可选加固，默认关）：父节点全部子都是工作点叶子且父自身嵌入单 SKU 计算值（W 的 1+3 条件）→ 父也叶子化
     wp_merge_jac_threshold: float = 0.5  # 规则 M 同轴阈值：骨架化后 3-gram Jaccard ≥ 此值才归并（2 正 2 负标定，暂定，R3）
+    # 因子完备性门禁 (2026-12-14 lead): 对照模型自声明 objective 因子检查 L1 覆盖,
+    # 比值型目标分母须为一等公民维度; 缺失带反馈重拆. 默认关.
+    use_factor_gate: bool = False
     # ── T22 (2026-12-04): 端到端数值合成开关，默认关 = 行为字节级一致（诊断 t22 根因）──
     # 根因：SM 管线跑完只有因子/公式层节点树，P4 综合（synthesize_answer）只在 --synth 下
     # 跑、输出到单独 answer blob 不进树 → 树停在因子层，机判 L3b（扫树节点 claim 找锚点数字）

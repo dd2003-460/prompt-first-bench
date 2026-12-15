@@ -3,6 +3,22 @@
 D 2026-12-01 指令："实验数据等等产生和存放也给我整理盘点一下"。
 本文件 = 数据地图：哪里产生、存哪、什么格式、哪些还活着。
 
+## 顶层平铺区清理（2026-12-15）
+
+D 指令"按模块-idea-design-result-analysis 整理区分所有文件"。stage-ablation 顶层原 142 真实文件 + 41 个 12-09 symlink 兼容层。
+本次把**数据/文档/日志/run 产物**移出平铺区（脚本保留为 design 核心，见下）：
+
+| 类别 | 数量 | 落点 | 兼容 |
+|---|---|---|---|
+| 文档 .md | 27 | `docs/` | 顶层 symlink-back（脚本按 basename 引用不断） |
+| run 产物 .json | 8 | `ablation-runs/` | 被脚本引用者 symlink-back |
+| 原始/中间数据 .json/.txt | 42 | `data/` | 被脚本引用者 symlink-back（17 个） |
+| 日志 .log | 3 | `logs/` | — |
+
+- **脚本（62 个 .py/.sh）留在顶层** = 本实验区的 design 层核心。理由：23 个脚本裸 import 互引、28 个用 HERE 相对数据路径、4 个硬编码 stage-ablation 绝对路径、.sh driver 引用 `s5_state_machine.py`（不在平铺区）。移动会断 live q9/t53 runner + 23 条 import 链，违反最小执行。hook R3 规则本身也只拦"run 产物/散件"，不拦脚本。
+- 顶层现为 62 脚本 + 3 索引（INDEX/DATA-INVENTORY/PREFLIGHT）+ 85 symlink（0 断链）。
+- 回归：50 .py 全编译通过；HERE 相对数据引用经 symlink 全 resolve。
+
 ## 总览（按数据流：跑 → 判 → 汇总）
 
 ```

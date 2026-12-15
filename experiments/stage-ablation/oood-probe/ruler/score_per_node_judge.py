@@ -96,6 +96,35 @@ NODE_PROMPT = """你是严格的学术评审。判断【gold 节点】的核心�
 """
 
 
+# ── 检索式判分 (2026-12-15, dilution 修复) ──────────────────────────────
+# 动机: 全量模型树 (400-1100 节点) 平铺进 prompt → judge 注意力稀释 (实测:
+# 1118 节点合并工件 43 < 320 节点单跑 44; 760 节点 6-pool 42 < 3-pool 47) +
+# thinking 模型在长上下文下烧光 max_tokens → JSON 截断 JUDGE_ERROR。
+# 标准做法 (RAG 式评测): 每个 gold 节点只把 top-K 语义最相关的模型节点放进 prompt。
+# 无泄漏: 检索只选模型节点, 不造节点; 模型真没覆盖 → 检索不到 → 判官照样判 miss。
+def _char_grams(text, n=3):
+    t = re.sub(r"\s+", "", text.lower())
+    return {t[i:i+n] for i in range(max(0, len(t)-n+1))}
+
+
+def retrieve_topk(gold_label, gold_card, nodes, k=24):
+    """按 char-3gram Jaccard 相似度取 top-K 模型节点 (无外部依赖)。"""
+    gset = _char_grams(gold_label + " " + (gold_card or ""))
+    if not gset:
+        return nodes[:k]
+    scored = []
+    for n in nodes:
+        mset = _char_grams(n.get("claim", ""))
+        if not mset:
+            continue
+        inter = len(gset & mset)
+        if inter == 0:
+            continue
+        scored.append((inter / len(gset | mset), n))
+    scored.sort(key=lambda x: -x[0])
+    return [n for _, n in scored[:k]]
+
+
 def judge_call(prompt, tries=3, url=None, model=None):
     # 2026-12-09: url/model 可注入 —— 异族判官交叉验证（qwen4-35b-a3b @8000 omlx）。
     # 默认仍是同族 27b @8787，向后兼容既有 run。
@@ -171,7 +200,7 @@ def align_check(gid, label, card, mid, mclaim, url=None, model=None):
         return {"aligned": -1, "mismatches": [], "why": f"ERR:{type(e).__name__}"}
 
 
-def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None, mech=False, align=False):
+def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, judge_model=None, mech=False, align=False, retrieve_k=0):
     d = json.load(open(run_fp, encoding="utf-8"))
     gold_nodes = parse_gold_nodes(gold_md)
     # 2026-12-03 测量效度修复: r1/r2 跨轮判分 gold 集合 37→44 漂移且无迹可查
@@ -203,8 +232,16 @@ def score(run_fp, out_fp, gold_md=GOLD_TREE_MD, sleep_s=1.0, judge_url=None, jud
             results.append({"gold_id": g["id"], "kind": g["kind"], **v})
             print(f"  [{i+1}/{len(gold_nodes)}] ✓ {g['id']} MECH :: {mp['desc']}", flush=True)
             continue
+        if retrieve_k > 0 and "nodes" in d:
+            topk = retrieve_topk(g["label"], g["card"], d["nodes"], k=retrieve_k)
+            model_sub = "题面: " + d.get("question", "") + "\n" + "\n".join(
+                f"{n['id']} | L{n.get('level')} | {n.get('claim')} | src={n.get('source')}"
+                for n in topk)
+            model_sub += f"\n（注: 以上为该 gold 节点语义最相关的 {len(topk)} 个模型节点, 取自全树 {len(d['nodes'])} 节点）"
+        else:
+            model_sub = model
         prompt = NODE_PROMPT.format(gid=g["id"], kind=g["kind"], label=g["label"],
-                                    card=g["card"] or "（无独立卡片, 以树内标注为准）", model=model)
+                                    card=g["card"] or "（无独立卡片, 以树内标注为准）", model=model_sub)
         v = None
         for p_attempt in range(3):  # 2026-12-01: JSON 解析失败曾无重试直接计 miss (Q1 2/20=10% 污染); 解析层重试 3 次
             try:
@@ -274,9 +311,11 @@ def main():
                     help="P3 落地(2026-12-11): 机械谓词层前置短路, HIT 免 LLM 调用。默认关。")
     ap.add_argument("--align", action="store_true",
                     help="P4 落地(usage-gap-sweep T4): 定义对齐层, 对 hit 节点追加变量对齐检查。默认关。")
+    ap.add_argument("--retrieve-k", type=int, default=0,
+                    help="检索式判分: 每个 gold 节点只把 top-K 语义相关模型节点放进 prompt (0=全量, 默认)。")
     a = ap.parse_args()
     score(a.run, a.out, a.gold, a.sleep, judge_url=a.judge_url, judge_model=a.judge_model,
-          mech=a.mech, align=a.align)
+          mech=a.mech, align=a.align, retrieve_k=a.retrieve_k)
 
 
 if __name__ == "__main__":

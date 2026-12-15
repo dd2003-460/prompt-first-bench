@@ -206,6 +206,39 @@ _FALLBACK_TPL_LAYER_GATE = ('你是分解质量门禁。检查以下一层的分
     '}')
 
 
+_FALLBACK_TPL_FACTOR_GATE = ('你是分解完备性门禁（因子级）。检查两件事：\n'
+'【检查1：自声明因子覆盖】目标函数声明的每个因子是否至少有一个 L1 维度实质承接（展开其机制/构成/角色，仅点名不算）。\n'
+'【检查2：比值型目标分母一等公民化】比值型目标（吞吐/成本等）的分母不得仅作可行性约束，须为与分子同等力度的一等分解维度且构成要素有展开位置。\n\n'
+'目标函数声明：\n@@objective@@\n\nL1 顶层维度（共 @@n_l1@@ 个）：\n@@l1_claims_joined@@\n\n'
+'输出 JSON（只输出 JSON）：{"ok": true/false, "factor_coverage": [{"factor":"..","covered":true/false,"by":"L1编号或null"}], '
+'"denominator_first_class": true/false, "issues": [".."], "fix_hint": ".."}')
+
+
+_FALLBACK_TPL_FACTOR_SUPPLEMENT = ('你是分解补维器。只针对下方"未被承接的因子"清单，提出 1 个新 L1 顶层维度承接它们（清单空则输出空 dimensions）。'
+'新维度为抽象目录级粒度，不下钻具体参数/公式；若未承接因子属比值型目标分母，须为分母侧一等公民维度。'
+'\n\n目标函数声明：\n@@objective@@\n\n已有 L1 顶层维度（共 @@n_l1@@ 个）：\n@@l1_claims_joined@@\n\n'
+'【经检查确认未被承接的因子（必须承接这些）】：\n@@uncovered_factors@@\n\n'
+'输出 JSON（只输出 JSON）：{"dimensions": [{"name": "新维度名", "scope": "一句话说明覆盖范围"}]}')
+
+
+def factor_supplement_prompt(objective_text, l1_claims, uncovered_factors):
+    """增量补维 (2026-12-15 lead): 保留现有 L1, 只为门禁判定的未承接因子补 ≤1 个新维度 (不清树, 低方差)。"""
+    joined = "\n".join(f"  - {c}" for c in l1_claims)
+    unc = "\n".join(f"  - {f}" for f in uncovered_factors) if uncovered_factors else "  （无）"
+    return _render(_load_const("factor_supplement", "factor_supplement.tpl",
+                               _FALLBACK_TPL_FACTOR_SUPPLEMENT),
+                   objective=objective_text, n_l1=len(l1_claims),
+                   l1_claims_joined=joined, uncovered_factors=unc)
+
+
+def factor_gate_prompt(objective_text, n_l1, l1_claims):
+    """因子完备性门禁 (2026-12-14 lead): 对照模型自声明 objective 因子检查 L1 覆盖 +
+    比值型目标分母一等公民化。只用模型自声明因子, 不用 gold 因子 → general 无泄漏。"""
+    joined = "\n".join(f"  - {c}" for c in l1_claims)
+    return _render(_load_const("factor_gate", "factor_gate.tpl", _FALLBACK_TPL_FACTOR_GATE),
+                   objective=objective_text, n_l1=n_l1, l1_claims_joined=joined)
+
+
 def layer_gate_prompt(parent_claim, n_children, child_claims):
     """g-layer 层门禁 (2026-12-13 D 指令): 层分解完成 → 正交+完备(含例外) 判定。
     与 parent_check_prompt 的区别: ① 完备性显式含例外/边界条件承接检查

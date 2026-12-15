@@ -641,6 +641,145 @@ class VerifyReworkMixin:
                   f"(issues: {'; '.join(str(i) for i in v['issues'])[:120]})", flush=True)
         return {"reverted": attempts > 0, "attempts": attempts}
 
+    # ── 因子完备性门禁 (2026-12-14 lead, cfg.use_factor_gate, 默认关) ─────────────
+    # 与 layer-gate 的区别: layer-gate 查"正交+完备"的通用结构质量; 本门禁查
+    # "模型自声明 objective 的每个因子是否被 L1 实质承接 + 比值型目标分母是否
+    # 一等公民维度"。只用模型自声明因子 (self.objective), 不引入任何 gold 因子
+    # → general, 无泄漏。失败带反馈重拆 L1 (仿 _gate_l1_layer, 最多 2 次, fail-open)。
+    _FACTOR_GATE_MAX_REWORK = 2
+
+    def _gate_factor_completeness(self) -> dict:
+        """L1 因子完备性门禁 (_gate_l1_layer 之后)。
+
+        返回 {"reverted": bool, "attempts": int, "skipped": bool}。
+        """
+        if not getattr(self.cfg, "use_factor_gate", False):
+            return {"reverted": False, "attempts": 0, "skipped": True}
+        if not getattr(self, "_l1_fresh_this_run", False):
+            return {"reverted": False, "attempts": 0, "skipped": True}
+        if not isinstance(self.objective, dict):
+            print("    [factor-gate] objective 缺失, skip", flush=True)
+            return {"reverted": False, "attempts": 0, "skipped": True}
+        children = [n for n in self.nodes if str(n.level) == "L1"]
+        if len(children) < 2:
+            return {"reverted": False, "attempts": 0, "skipped": True}
+        v = self._factor_gate_verdict()
+        if v["ok"]:
+            uncov = [fc["factor"] for fc in v.get("factor_coverage", [])
+                     if not fc.get("covered")]
+            print(f"    [factor-gate] L1: 因子覆盖✓ 分母一等公民✓ "
+                  f"({len(children)} 维, {len(v.get('factor_coverage', []))} 因子)", flush=True)
+            return {"reverted": False, "attempts": 0, "skipped": False}
+        # 先增量补维 (保留好维度, 只补缺口); 仍不 ok → 最多 1 次破坏性重拆兜底。
+        uncov = [str(fc.get("factor", "")) for fc in (v.get("factor_coverage") or [])
+                 if not fc.get("covered", True)]
+        if not uncov and not v.get("denominator_first_class", True):
+            uncov = ["比值型目标函数的分母侧（成本/代价侧）因子——需独立成一等公民维度"]
+        if uncov and self._factor_gate_supplement(uncov):
+            v = self._factor_gate_verdict()
+            if v["ok"]:
+                print(f"    [factor-gate] L1: 增量补维后 因子覆盖✓ 分母一等公民✓", flush=True)
+                return {"reverted": False, "attempts": 1, "skipped": False}
+        attempts = 0
+        while not v["ok"] and attempts < self._FACTOR_GATE_MAX_REWORK:
+            attempts += 1
+            issues = v.get("issues") or []
+            fix = v.get("fix_hint") or ""
+            feedback = (f"问题: {'; '.join(str(i) for i in issues)[:300]}"
+                        + (f" 修复建议: {str(fix)[:250]}" if fix else ""))
+            print(f"    [factor-gate] L1: 因子覆盖={'✓' if v.get('factor_ok') else '✗'} "
+                  f"分母一等公民={'✓' if v.get('denominator_first_class') else '✗'} "
+                  f"→ 重拆顶层骨架 第 {attempts}/{self._FACTOR_GATE_MAX_REWORK} 次 "
+                  f"(issues: {'; '.join(str(i) for i in issues)[:120]})", flush=True)
+            self.nodes = []
+            self.objective = None
+            self._decompose_l1(skip_if_seeded=False, feedback=feedback)
+            children = [n for n in self.nodes if str(n.level) == "L1"]
+            if len(children) < 2:
+                break
+            if not isinstance(self.objective, dict):
+                break
+            v = self._factor_gate_verdict()
+        if not v["ok"]:
+            print(f"    [factor-gate] L1: 重拆 {attempts} 次仍失败, 接受现状 "
+                  f"(issues: {'; '.join(str(i) for i in (v.get('issues') or []))[:120]})", flush=True)
+        return {"reverted": attempts > 0, "attempts": attempts, "skipped": False}
+
+    def _factor_gate_supplement(self, uncovered_factors: list) -> bool:
+        """增量补维 (2026-12-15 lead): 保留现有 L1, 只为门禁判定的未承接因子补 1 个新维度。
+
+        与破坏性重拆的区别: 不清 self.nodes, 不重估 objective —— 保住已拆好的
+        好维度, 只补缺口。r25 教训: 整树重拆方差太大 (成本侧 +3 但吞吐侧 -9)。
+        uncovered_factors = 门禁 verdict 里 covered=False 的因子名列表 (定向补, 防 LLM 自行判断"已覆盖"而拒补)。
+        返回 True = 补了新维度。
+        """
+        from prompts import factor_supplement_prompt
+        children = [n for n in self.nodes if str(n.level) == "L1"]
+        obj = self.objective or {}
+        comp = str(obj.get("composition", "") or "")
+        factors = obj.get("factors") or []
+        obj_text = comp + ("\n因子:\n" + "\n".join(f"  - {f}" for f in factors)
+                           if factors else "")
+        try:
+            prompt = factor_supplement_prompt(obj_text, [c.claim for c in children],
+                                              uncovered_factors)
+            out, _ = call_llm(prompt, max_tokens=512, temperature=0.4,
+                              top_p=0.9, retries=2)
+            d = _extract_json(out or "") or {}
+            dims = d.get("dimensions") or []
+            added = 0
+            for dim in dims[:1]:  # 最多补 1 个, 防维度膨胀
+                if not isinstance(dim, dict):
+                    continue
+                name = str(dim.get("name", "")).strip()
+                scope = str(dim.get("scope", "")).strip()
+                if not name:
+                    continue
+                claim = f"{name}：{scope}" if scope else name
+                self._nid += 1
+                rec = NodeRecord(id=f"N{self._nid}", claim=claim, level="L1",
+                                 source="given")
+                self.nodes.append(rec)
+                added += 1
+                print(f"    [factor-gate] 增量补维: [{rec.id}] {claim[:80]}", flush=True)
+            if not added:
+                print("    [factor-gate] 增量补维: LLM 未给出新维度, 接受现状", flush=True)
+            return added > 0
+        except Exception as e:
+            print(f"    [factor-gate] 增量补维故障 fail-open: {e}", flush=True)
+            return False
+
+    def _factor_gate_verdict(self) -> dict:
+        """因子完备性门禁 LLM 判定。fail-open: 故障返回 ok=True。"""
+        from prompts import factor_gate_prompt
+        obj = self.objective or {}
+        comp = str(obj.get("composition", "") or "")
+        factors = obj.get("factors") or []
+        obj_text = comp + ("\n因子:\n" + "\n".join(f"  - {f}" for f in factors)
+                           if factors else "")
+        children = [n for n in self.nodes if str(n.level) == "L1"]
+        try:
+            prompt = factor_gate_prompt(obj_text, len(children),
+                                        [c.claim for c in children])
+            out, _ = call_llm(prompt, max_tokens=1024, temperature=0.0,
+                              top_p=0.9, retries=2)
+            d = _extract_json(out or "") or {}
+            cov = d.get("factor_coverage") or []
+            factor_ok = all(fc.get("covered", True) for fc in cov) if cov else True
+            denom_ok = bool(d.get("denominator_first_class", True))
+            return {
+                "ok": bool(factor_ok and denom_ok),
+                "factor_ok": bool(factor_ok),
+                "denominator_first_class": bool(denom_ok),
+                "factor_coverage": cov,
+                "issues": d.get("issues", []) or [],
+                "fix_hint": str(d.get("fix_hint", "") or ""),
+            }
+        except Exception as e:
+            print(f"    [factor-gate] gate 自身故障 fail-open: {e}", flush=True)
+            return {"ok": True, "factor_ok": True, "denominator_first_class": True,
+                    "factor_coverage": [], "issues": [], "fix_hint": ""}
+
     def _maybe_gate_layer(self, candidates: list[NodeRecord],
                           frontier_parents: list[NodeRecord]) -> set:
         """L2+ 层门禁: 候选池进树前, 逐父检查正交+完备(含例外)。
