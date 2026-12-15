@@ -1,24 +1,31 @@
 # origin: ai · 2026-12-15 · 实验脚本统一规范（forward-only 契约）
 
 D 指令："以后实验脚本能不能做统一一点，生成和存放目录都按照不同设计/变量，声明好再循环遍历。"
+D 补充（12-15）："这套分类是层层嵌套的，因为从大到小包含"——本规范不是平行于五段规格的独立契约，而是**五段规格在 data 段内的下一层**，必须锚定在单元内，不游离。
 本规范 = 新实验的强制格式；存量实验不追溯改造（已按家族/兼容层归位，见 stage-ablation/DATA-INVENTORY.md 2026-12-15 节）。
 
-## 目录契约（每个实验一个自包含目录）
+## 嵌套链（从大到小，每层包含下一层）
 
 ```
-<experiment-root>/<exp-id>/          # exp-id = 臂-题-版本，如 s5-sm-q6-r1
-├── manifest.json                    # ① 声明先行：跑之前写，不是跑完补
-├── design/                          # ② 脚本（本实验专属）
-│   ├── run.py                       # 主脚本，单一职责
-│   └── judge.py                     # 判分（如有）
-├── result/                          # ③ 机器产物（json/jsonl）
-│   └── <arm>-<qid>-r<N>.json
-├── result/logs/                     # ④ 日志
-└── analysis/                        # ⑤ 结论文档（md）
+workspace
+└─ 仓 (pfb / decomp / …)
+   └─ module <M>/                      # 主题容器（pfb: modules/ ；decomp: bench/units/）
+      └─ unit <unit>/                  # 研究单元 = 五段规格（sop/research-unit-spec.md）
+         ├─ idea.md                    # ① 猜想
+         ├─ research/                  # ② 调研
+         ├─ design.md                  # ③ 实验设计
+         ├─ data/                      # ④ 实验产物
+         │  └─ <exp-id>/               # ⑤ 单次实验 = 本规范
+         │     ├─ manifest.json        #    声明先行：跑之前写
+         │     ├─ design/              #    脚本（run.py 按 manifest grid 遍历）
+         │     ├─ result/ (+logs/)     #    机器产物 + 日志
+         │     └─ analysis/            #    单实验小结（md）
+         └─ report.md                  # ⑥ 分析报告（结论指向 data/<exp-id>/ 具体文件）
 ```
 
-- 跨实验共享的 harness 留原处（如 stage-ablation 顶层 s5_state_machine.py / ablation_harness.py），实验目录内脚本 import 它们，**不复制**。
-- 与 `research-unit-spec.md` 五段的关系：五段是研究单元粒度（idea/research/design/data/report）；本规范是**单次实验**粒度，落在五段的 data/ 段内。两者正交，不冲突。
+- **实验根 = `unit/data/`**：`exp-scaffold.sh <exp-id> <unit>/data` 生成。实验不游离在 module 顶层或仓顶层（stage-ablation 顶层 62 脚本是存量特例，hook R3 已封平铺区，新实验不得再落那里）。
+- **段间引用（承接五段 rule 2）**：report.md 的结论必须指向 `data/<exp-id>/result/*.json` 具体文件；design.md 声明本单元要跑哪些 exp-id（实验清单）。
+- **跨实验共享 harness**（如 s5_state_machine.py）留 module 顶层 scripts/，实验目录内脚本 import 不复制——共享层不属于任何单个实验，是 module 级资产。
 
 ## manifest.json 契约（声明先行 = 本规范的核心）
 
