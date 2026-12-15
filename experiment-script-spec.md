@@ -15,12 +15,12 @@ workspace
          ├─ research/                  # ② 调研
          ├─ design.md                  # ③ 实验设计
          ├─ data/                      # ④ 实验产物
-         │  └─ <exp-id>/               # ⑤ 单次实验 = 本规范
+         │  └─ <exp-id>/               #    单次实验 = 本规范（④ 内的下一层）
          │     ├─ manifest.json        #    声明先行：跑之前写
          │     ├─ scripts/             #    执行脚本（run.py 按 manifest grid 遍历）
          │     ├─ result/ (+logs/)     #    机器产物 + 日志
          │     └─ analysis/            #    单实验小结（md）
-         └─ report.md                  # ⑥ 分析报告（结论指向 data/<exp-id>/ 具体文件）
+         └─ report.md                  # ⑤ 分析报告（结论指向 data/<exp-id>/result/*.json）
 ```
 
 - **实验根 = `unit/data/`**：`exp-scaffold.sh <exp-id> <unit>/data` 生成。实验不游离在 module 顶层或仓顶层（stage-ablation 顶层 62 脚本是存量特例，hook R3 已封平铺区，新实验不得再落那里）。
