@@ -40,6 +40,11 @@ workspace
     "round": [1]
   },
   "fixed": {"model": "qwen3.8-27b-mtp", "temp": 0.0, "max_tokens": 32000},
+  "judge": {
+    "type": "mechanical_gt | same_family_relative | cross_family_absolute",
+    "detail": "机械GT: 判据是什么(可执行代码/精确匹配/公式symcheck); 同族相对: 哪个模型判哪个模型, 只主张A>B不主张绝对值; 跨族绝对: ≥3独立家族+kappa≥0.7",
+    "claim_strength": "absolute | relative_only"
+  },
   "grid": "variables 的笛卡尔积 = 本次要跑的全部格子",
   "output_pattern": "result/{arm}-{qid}-r{round}.json",
   "entrypoint": "scripts/run.py",
@@ -53,6 +58,11 @@ workspace
 3. **fixed 与 variables 分离**：不变的写 fixed，变的写 variables——"哪些是控制变量"一眼可见，这就是 D 要的"按不同设计/变量区分"。
 4. **status 流转**：declared→running→done/aborted。aborted 必须写 reason 字段。
 5. **一个实验一个目录**：不同变量组合 = 不同 exp-id 目录，不往同一目录塞第二套变量。
+6. **judge 契约（结论强度不能超过 judge 可靠度）**：
+   - `mechanical_gt`（可执行代码/精确匹配/公式 symcheck）→ 不依赖 LLM judge，可主张绝对数字，`claim_strength: absolute`
+   - `same_family_relative`（27b 判 27b，臂 A vs 臂 B）→ 只主张相对（A>B），报告必须标"仅相对有效"，`claim_strength: relative_only`
+   - `cross_family_absolute`（≥3 独立家族 + kappa≥0.7）→ 可主张绝对数字，但当前外部通道离线时**不可达**
+   - **硬规则**：要绝对数字但没有跨族通道 = 这个实验不该立项（拦在 manifest 阶段，不是跑完再说）。report.md 必须有一行"judge 一致性检查"：本实验 claim_strength 与 judge.type 是否一致。
 
 ## 生成方式
 
