@@ -66,12 +66,12 @@ print("\n[2] (a-prime) r1 arm (structural gate, stop-loss check):")
 r1 = line("(a-prime) 8-run union", "pernode-aprime-8union.json", expect_total=56)
 base = line("baseline fresh8 union", "pernode-fresh8-union.json", expect_total=56)
 if r1 and base:
-    r1hits = {k for k, v in (load('pernode-aprime-8union.json')['verdicts'].items()
-                              if isinstance(load('pernode-aprime-8union.json').get('verdicts'), dict)
-                              else [(x['gold_id'], x) for x in load('pernode-aprime-8union.json')]) if v.get('hit')}
-    basehits = {k for k, v in (load('pernode-fresh8-union.json')['verdicts'].items()
-                               if isinstance(load('pernode-fresh8-union.json').get('verdicts'), dict)
-                               else [(x['gold_id'], x) for x in load('pernode-fresh8-union.json')]) if v.get('hit')}
+    def hitset(fn):
+        vs = load(fn).get('verdicts')
+        items = vs.items() if isinstance(vs, dict) else [(x['gold_id'], x) for x in vs]
+        return {k for k, v in items if v.get('hit')}
+    r1hits = hitset('pernode-aprime-8union.json')
+    basehits = hitset('pernode-fresh8-union.json')
     gained = sorted(r1hits - basehits)
     lost = sorted(basehits - r1hits)
     n2 = 'N-2' in r1hits
