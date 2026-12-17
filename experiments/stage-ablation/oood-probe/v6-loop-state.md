@@ -872,3 +872,16 @@
 - **★ 夜间可靠性确认**：8787 = node proxy.mjs (PID 56785) 转发到远程 GPU 100.112.53.47（tailscale）。
   守护：launchd `com.a1-6.claude-vllm-proxy-watchdog`（StartInterval=120s，每 2 分钟巡检，RunAtLoad）。
   stderr 无重启记录=近期健康。链条过夜跑有 watchdog 兜底，vllm 挂了会自动拉起。
+
+### [11:09 12-17] round 27：arena 交接文档刷新（对齐远端最新状态）
+- **arena-handoff.md 更新**：旧版写 4 问 + commit 3496d81cc（已过时）→ 新版 5 问 + tip 819d193b + 7 文件清单
+  （含 round 24 同步的 leak-audit / cross-arm-blindspot / chain-decision-framework 三份新证据）。
+- **新增注意项**：arena 审查与本地 r1/r2 臂并行，若 arena 先出裁决，链完成后按第 5 问语境补增量说明（不重开审查）。
+- **链条**：r8 479 调用（~45-60%），ETA ~12:00。watchdog 兜底已确认。
+
+### [11:10 12-17] round 28：smoke 门禁逻辑审计（链条最脆弱环节）
+- **验证通过**：smoke_aprime.py:60-61 写 `nodes=` + `product_decomp_candidates=` 与 wait_final.sh 门禁正则精确匹配；
+  smoke 用同一 overlay env（smoke_aprime.py:16，含 a′）→ 测的真是 (a′) 臂非 baseline。
+- **失败方向保守**：check 文件缺失 → gate FAIL(exit 2) → 跳臂（不会误放行坏臂）。
+- **⚠ 运行中脚本纪律**：wait_final.sh 正被 PID 34811 执行，bash 顺序读——只许追加尾部，禁中间插改（本轮不碰）。
+- **链条**：r8 495 调用（~45-65%），ETA ~12:00-12:30。
