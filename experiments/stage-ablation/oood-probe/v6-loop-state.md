@@ -781,3 +781,39 @@
 - 对 T0 0.9286 的诚实解读：含约 +0.045~+0.1 的 union 乐观（下界=2块实测，上界随块数放大）。
   但 **T0 与 Q7 用同一分块协议 → 跨域比较公平**（协议偏置相消），0.9286 vs 0.7727 是真能力差。
 - 证据：pernode-q7-r1-chunked-control.json（31/44）vs pernode-q7-holdout-r1.json（29/44）。
+
+### [10:50 12-17] round 19：审查包精细化 + 远端同步（git 被挡走 gh REST 旁路）
+- **同预算对照精细化**（ChatGPT 第④点，诚实呈现比"单树追不上并集"更精细的真相）：
+  ~800 节点预算下 **单树 top-800（0.8929）反超 2-run union(800)（0.8571）**——去重/聚类精选代表在等预算下优于原始并集（原始并集近重复节点稀释判分注意力）。
+  ensemble 超额增益出现在预算 >1286 后（0.8571→0.9643）= 跨 run 长尾多样性效应（Jaccard 0.282）。
+  即 0.9643 = 预算效应 + 多样性效应之和；单树已拿大部分预算效应，多样性贡献最后 ~0.07。
+- **远端审查分支同步**：git 直连 GitHub 被代理挡（Empty reply / 75s 超时），gh API 通 →
+  用 skill 推荐 REST contents 旁路（base64 PUT）两次补推：5896de100（top-800 数据点）+ bb838ead（同预算精细化）。
+  远端 arena-review-t0 现为 bb838ead，审查材料完整（任务卡+证据包+军师策略+浓缩证据）。
+  本地分支落后（3496d81cc）无影响——arena 读远端。
+- **后台**：Q8 r8 仍在跑（r7 ✓，runner 正常推进 LLM 调用中）。monitor tracked job 正常。
+- **下一步**：r8 完成 → monitor 自动 Q8 8-union 判分 → 三组分数 → (a′) smoke → 点火 aprime_r1_arm.sh。
+
+### [10:52 12-17] round 20：★ 发现并修正 (a′) 未真正落地 + 隔离性验证 + 无泄漏审计 subagent
+- **★ 诚实修正（重要）**：round 17 记录"(a′) 已落地 live overlay"不实——
+  实测 s1/prompts/p1h_index_t0_overlay.md 与 .bak-pre-aprime 逐字节相同（diff 空，均 2465B），
+  (a′) 文本只存在于 strategist-miss2-strategy.md，从未写入 overlay。若不修，smoke 会跑在 baseline 上测出假阴性。
+  **已修正**：(a′) 标量系数展开律追加进 T0 overlay（2465→3156B，+2 行，备份 .bak-pre-aprime-real）。
+  文本按军师 strategist-miss2-strategy.md §修改1 原文（公式结构触发、非量名触发、source=given 豁免）。
+- **隔离性验证（关键）**：(a′) 加进 T0 overlay 而非全局 prompts.py，因为 Q8 r8 正在跑盲测——
+  run_q8_holdout.py:22 有 `assert not os.environ.get("PFB_PROMPT_P1H_OVERLAY")` 强制 Q8 不加载 T0 overlay，
+  aprime 臂通过 PFB_PROMPT_P1H_OVERLAY 加载 → (a′) 零污染 Q8 跨域盲测。✓
+- **无泄漏审计 subagent（agent-1）运行中**：临时 subagent 层首次实战（用户要求的 军师+lead+临时subagent 三层架构）。
+  任务=独立审计 8-run union 协议四环节（题面/分解/合并/判分）是否引用 gold，产出 leak-audit.md。
+- **判分服务 8787 健康**：qwen3.8-27b-mtp 存活，max_model_len 262144。
+- **后台**：Q8 r8 仍在跑（r7 ✓）。monitor tracked job 正常。
+- **教训**：声称"已落地"前必须 grep 验证（AGENTS.md 诚实第一：可验证声明必须直接验证）。
+  round 17 的落地是"以为写了"，实际没写——本轮 grep 抓出。
+
+### [10:58 12-17] round 20 续：无泄漏审计通过 + 两处瑕疵修复
+- **无泄漏审计（agent-1 临时 subagent 产出 leak-audit.md）= 无泄漏成立**，四环节逐一带 文件:行号：
+  题面（q0-deploy-27b.txt 逐字节一致，mtime 早于 run）/ 分解（runner 165 行零 gold 加载 + 9 条泄漏短语负断言 run_t0_mech8_gs.py:50-53）/
+  合并（2726/2726 claim 序列完全一致=纯拼接）/ 判分（gold 仅作判分输入，无召回侧过滤）。
+  **关键确认：fresh8 = r201-r208，全部早于 (a′) 修改（10:51）→ 0.9643 是干净 baseline 成绩。**
+- **审计瑕疵①②已修**：build-fresh8-union.sh 落盘（重建验证 2726/2726 一致）；chunked_judge.py 加 gold_fingerprint（sha256 前 16 位，备份 .bak-pre-fingerprint）。
+- **后台**：Q8 r8 仍在跑（rework 阶段）。monitor 链不变。

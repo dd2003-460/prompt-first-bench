@@ -9,7 +9,7 @@
 用法: python3 chunked_judge.py --run sm-selective-merge.json --out pernode56-selmerge-chunked.json \
         --chunk 150 --align
 """
-import argparse, json, os, subprocess, sys, tempfile
+import argparse, json, os, subprocess, sys, tempfile, hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 JUDGE = os.path.join(HERE, "ruler", "score_per_node_judge.py")
@@ -27,6 +27,11 @@ def main():
 
     d = json.load(open(a.run))
     nodes = d["nodes"]
+    gold_fp = None
+    try:
+        gold_fp = hashlib.sha256(open(a.gold, "rb").read()).hexdigest()[:16]
+    except Exception:
+        pass
     nchunks = (len(nodes) + a.chunk - 1) // a.chunk
     print(f"[chunked] {len(nodes)} nodes -> {nchunks} chunks of <= {a.chunk}", flush=True)
 
@@ -71,6 +76,7 @@ def main():
     n_hit = sum(1 for v in verdicts if v["hit"])
     out = {"run": a.run, "n_nodes_total": len(nodes), "n_chunks": nchunks,
            "chunk_size": a.chunk, "protocol": "chunked-union",
+           "gold_fingerprint": gold_fp,
            "n_hit": n_hit, "coverage": round(n_hit/len(verdicts), 4) if verdicts else 0,
            "verdicts": verdicts}
     json.dump(out, open(a.out, "w"), ensure_ascii=False, indent=1)
