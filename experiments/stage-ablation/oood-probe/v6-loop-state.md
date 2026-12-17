@@ -990,3 +990,10 @@
 - **修复**：抽 hitset(fn) 辅助函数（先取 verdicts 再 dict/list 分支），与 score() 同款正确模式。
 - **验证**：全脚本重跑无崩溃；用真实 list 格式文件（3union）测 hitset → 28 hits 正确。
 - **r8**：814 调用，推进中。
+
+### [11:36 12-17] round 38 续：★ r8 完成，链条进入 Q8 判分阶段
+- r8 DONE: 200 节点（11:31 完成）。Q8 8-run union 构建成功：**1525 节点 / 8 runs 全齐**
+  （r1-r8: 220/160/185/160/220/220/160/200）。
+- Q8 8-union 判分运行中（PID 60376，chunk 150，gold=q8/tree.md 已修版本）。
+  1525 节点 → ~11 chunks × 42 gold 判定，预计 ~30-60 分钟。
+- 链条后续：FINAL SCORES → smoke 门禁 → aprime 臂(8-run+判分+pass1) → ar2 臂 → CHAIN COMPLETE。
