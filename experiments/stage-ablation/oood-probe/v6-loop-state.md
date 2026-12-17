@@ -903,3 +903,42 @@
 - **链条全环节可靠性已逐段验证**：r8 → Q8 8-union → smoke 门禁 → r1 臂 → pass1 → r2 臂。
   整夜无人值守风险已排除（watchdog 兜底 + 各段幂等/重试/止损）。
 - **链条**：r8 599 调用（~55-75%），ETA ~12:00。
+
+### [11:14 12-17] round 31：arena 结论包补三份新证据（"general 非 hack" 弹药库完整化）
+- **external-review-packet.md 更新**（远端 tip b298fffa）：
+  ① 单树 vs union 同预算对照表（单 run 0.63-0.65 / top-400 0.75 / top-800 0.8929 / union 0.9643）
+     ——回应 ChatGPT 缺证据④，钉死"覆盖力来自多样性长尾而非树规模"；
+  ② 无泄漏独立审计指针（leak-audit.md，四环节带 文件:行号）；
+  ③ 单 run 天花板归因（cross-arm-blindspot.md，真盲区仅 D_crit + N-2）。
+- **arena 审查者现在看到的证据链**：5 问任务卡 + 结论包(含同预算对照) + 无泄漏审计 + 盲区归因
+  + 决策框架 + 军师策略 + 关键数字 = 7 文件，"general 非 hack" 的论证弹药库完整。
+- **链条**：r8 619 调用（~55-80%），ETA ~12:00-12:30。
+
+### [11:15 12-17] round 32：general-vs-hack 核心裁决框架落盘（用户核心关切的严谨化）
+- **general-vs-hack.md**：把"是不是 hack"拆成可裁决子问题：
+  - 关键区分：(A) 协议覆盖命题（0.9643 证明的）vs (B) 单状态机能力命题（单 run 0.63-0.65，未证明）。
+  - 三种 hack 指控逐一裁决：①泄漏=不成立（独立审计）②口径伪装=部分成立但已如实标注
+    （ensemble 系统属性非单模型能力，双 LLM 认可）③刀尖选择=块大小 150 否，但"选 8 次"带 T0 域
+    选择偏差嫌疑→Q8 跨域 8-run 盲测裁定。
+  - 诚实立场：方法 general 可复现（Q8 初步支持）但是搜索预算方法非推理能力提升；
+    把 ensemble 覆盖误读成单次能力才是真正的 hack。
+  - 已同步 arena 分支（审查者可直接看到此框架）。
+- **链条**：r8 651 调用（~60-85%），ETA ~12:00-12:30。
+
+### [11:16 12-17] round 33：过夜链健康检查（防静默失败）
+- monitor(wait_final.sh) PID 34811 活 ✓；r8 runner PID 90089 活 ✓；
+  日志 5s 增长 384 字节（活跃写入非卡死）✓；vllm 8787 HTTP 200 ✓。
+- 四要素全绿，链条无静默失败风险。r8 686 调用，ETA ~12:00-12:30。
+
+### [11:17 12-17] round 34：收结果脚本就绪（链条完成后一键收数）
+- **collect_chain_results.py**（纯读+算术，不抢 GPU，只计算不决策）：
+  一键汇总 [1] Q8 8-union 判定（≥0.9/0.7-0.9/<0.7 三档提示）[2] r1 臂 gained/lost/N-2/止损标志
+  [3] r2 臂 [4] pass1 分布。阈值全部预注册于 chain-decision-framework.md，脚本只算数。
+  已测：缺失文件→MISSING，已存在 baseline→54/56=0.9643 正确。
+- **链条完成后动作序列**：python3 collect_chain_results.py → 按框架判定 → 止损回滚(若触发) → 最终汇报。
+- **r8**：~700 调用，ETA ~12:00-12:30。
+
+### [11:17 12-17] round 34 续：止损回滚备份验证
+- live overlay(3156B) 含(a′) count=1；.bak-pre-aprime(2465B) 不含 count=0 ✓
+- 回滚命令：`cp p1h_index_t0_overlay.md.bak-pre-aprime p1h_index_t0_overlay.md`（一步到位）
+- 双备份在位（.bak-pre-aprime + .bak-pre-aprime-real 均 2465B）。止损触发时可立即回滚。
