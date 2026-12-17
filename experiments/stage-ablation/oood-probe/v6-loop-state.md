@@ -942,3 +942,13 @@
 - live overlay(3156B) 含(a′) count=1；.bak-pre-aprime(2465B) 不含 count=0 ✓
 - 回滚命令：`cp p1h_index_t0_overlay.md.bak-pre-aprime p1h_index_t0_overlay.md`（一步到位）
 - 双备份在位（.bak-pre-aprime + .bak-pre-aprime-real 均 2465B）。止损触发时可立即回滚。
+
+### [11:18 12-17] round 35：Q8 完整性 + r2 臂主脚本审计（链条最后两段）
+- **Q8 8-run 完整性**：r1-r7 全存在（220/160/185/160/220/220/160 节点），r8 跑中 →
+  union 将是完整 8-run 规模（判定框架的"同规模盲测"前提成立，不会缩水成 7-run）。
+- **ar2_arm.sh 审计通过**（链条最后一段）：
+  - overlay 指向 .r2-base（含 a′+h 双门禁，line 9）✓；8 runs ar2_1-8 + 重试一次 + 双败中止 ✓；
+  - 判分 chunk 150（line 54）✓；止损 line 73 = N-2 miss 且 lost≥2（与 r1/决策框架一致）✓；
+  - 额外记录 dcrit_hit（N-1.1.2.2.3 是否被 (h) 门禁补上——r2 臂的核心检验点）✓。
+- **链条全 6 段审计完毕**：r8 ✓ Q8 union ✓ smoke 门禁 ✓ r1 臂 ✓ pass1 ✓ r2 臂。
+- **r8**：737 调用（~65-85%），ETA ~12:00-12:30。
