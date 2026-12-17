@@ -894,3 +894,12 @@
 - **链条阻塞点排除**：wait_final.sh:25 等待循环要求 pernode-consensus800.json 存在——已存在（10:41），
   无卡死风险。Phase 1 只等 r8 文件。
 - **链条**：r8 564 调用（~50-70%）。
+
+### [11:13 12-17] round 30：r1 臂主脚本审计（过夜链核心）
+- **aprime_r1_arm.sh 审计通过**（94 行全读）：
+  - 幂等 resume（已存在 run 跳过）+ 失败重试一次 + 双败中止（line 22-27）。
+  - 硬依赖全齐：baseline pernode-fresh8-union.json（0.9643，line 64 依赖）✓；pass1 的 r201-r208 八文件全存在 ✓。
+  - 止损逻辑（line 76）：N-2 miss 且 lost≥2 → 回滚 (a′)，与 chain-decision-framework.md 一致。
+- **链条全环节可靠性已逐段验证**：r8 → Q8 8-union → smoke 门禁 → r1 臂 → pass1 → r2 臂。
+  整夜无人值守风险已排除（watchdog 兜底 + 各段幂等/重试/止损）。
+- **链条**：r8 599 调用（~55-75%），ETA ~12:00。
