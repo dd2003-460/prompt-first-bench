@@ -854,3 +854,21 @@
 - **本地 review-input/ 恢复自 git 历史**（3496d81cc，工作树原本缺失）并 commit。
 - **链条健康**：monitor PID 34811 活、r8 PID 90089 日志实时推进（edge-reclassify 阶段）、8787 UP。
   monitor-final.log 停在 10:22 是正常的（该文件只在阶段切换时写行，r8 内部进度在 q8-holdout-r6-8.log）。
+
+### [11:07 12-17] round 25：Q8 跨域收敛曲线参照落盘
+- **Q8 曲线确认**：单 run r1 = 21/42 = 0.5000 → 3-run union = 28/42 = 0.6667（JUDGE_ERROR=0）。
+- **对照 T0**：单 run 0.63-0.65 → 8-run union 0.9643。Q8 单 run 低 0.13（域更难），但 3-run 增益 +0.167 与 T0 同形（单 run 低 → union 爬升）。
+- **q8-crossdomain-curve.md**：形状参照表 + 决策框架三档预判（8-union ≥0.9 域无关坐实 / 0.7-0.9 部分 / <0.7 降级）。
+- **链条**：r8 仍在跑（LLM 调用活跃，8787 UP），其余里程碑 PENDING。全部已提交 git。
+
+### [11:08 12-17] round 26：r8 进度估算 + r1/r2 臂 overlay 加载正确性验证
+- **r8 进度**：467 调用完成，vs r6(1183)/r7(757) = 39-62%，10:44 启动，ETA ~11:45-12:15。
+  r6=220 nodes/5536s, r7=160 nodes/3798s（Q8 域 run 方差大）。
+- **★ 实验有效性验证（防整臂作废）**：
+  aprime_r1_arm.sh:9 export PFB_PROMPT_P1H_OVERLAY → live overlay（含 (a′)）；
+  run_t0_mech8_gs.py:33-36 尊重显式 env 不自覆盖 → r1 臂真跑 (a′) 非 baseline 重跑。
+  r2 overlay（.r2-base）双门禁齐全（标量系数展开律 + 统计参数机制生成律 各 1 处）→ r2 臂真跑 (a′)+(h)。
+- **链条 ETA**：r8(~12:00) → Q8 8-union 判分(~1h) → smoke(~10min) → r1 臂 8-run(~6-8h) → pass1(~1h) → r2 臂(~6-8h) → 明晨完成。
+- **★ 夜间可靠性确认**：8787 = node proxy.mjs (PID 56785) 转发到远程 GPU 100.112.53.47（tailscale）。
+  守护：launchd `com.a1-6.claude-vllm-proxy-watchdog`（StartInterval=120s，每 2 分钟巡检，RunAtLoad）。
+  stderr 无重启记录=近期健康。链条过夜跑有 watchdog 兜底，vllm 挂了会自动拉起。
