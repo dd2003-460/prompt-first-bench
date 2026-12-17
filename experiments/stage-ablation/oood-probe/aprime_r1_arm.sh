@@ -87,3 +87,8 @@ echo "[aprime-arm] ALL DONE $(date '+%H:%M:%S') — see aprime-arm-verdict.txt"
 echo "[aprime-arm] launching per-run Pass@1 distribution (8 single-run judges)..."
 bash per-run-pass1.sh
 echo "[aprime-arm] PASS1 DONE $(date '+%H:%M:%S')"
+
+# Phase 6: (a-prime + h) r2 arm (军师修改2, 组合臂, 独立止损判定)
+echo "[aprime-arm] launching (a-prime + h) r2 arm (8-run + judge)..."
+bash ar2_arm.sh
+echo "[aprime-arm] AR2 DONE $(date '+%H:%M:%S')"
