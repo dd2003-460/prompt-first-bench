@@ -1040,3 +1040,14 @@
 - aprime1(13:18 smoke 产物) / aprime2(13:50) / aprime3(15:10) 完成；aprime4 运行中(15:10 启动)。
 - 每 run ~30-80min。剩余 aprime4-8(5 run) + 判分 + pass1 + ar2 臂(8 run) ≈ 明早完成。
 - 链条健康：monitor(56206) + runner 活，无异常。
+
+### [20:37 12-17] ★ (a′) r1 臂 8-union 结果：51/56 = 0.9107（N-2 hit！但 lost 4）
+- **gained=['N-2']**（结构性修改确实命中了最难节点 N-2 复合系数）
+- **lost=['N-1.1.2','N-1.1.2.3','N-1.1.2.4','N-1.2.1']**（全是资本寿命 cluster A 家族）
+- **net = -3**（54→51）：N-2 命中但 4 个 cluster A 节点回归——与 mech patch(d) 的
+  cluster A 回归模式同构（结构性修改耗散了 cluster A 的分解深度）。
+- **stoploss=False**（框架止损线=N-2 miss 且 lost≥2；此处 N-2 hit）但 lost=4 超出
+  "1-2 边际"档 → 诚实定性：(a′) 非净正收益，但 **N-2 机制验证成功**。
+- **关键推断**：(h) 修改正是针对 cluster A（D_crit=N-1.1.2.2.3 资本寿命机制链）→
+  ar2 臂 (a′+h) 可能恰好救回 (a′) 弄丢的 cluster A 节点 → **ar2 是决定性测试**。
+- pass1 正在跑（8 单 run 判分，测单 run 天花板是否移动）。
