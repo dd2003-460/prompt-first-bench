@@ -983,3 +983,10 @@
   ② 修运行中脚本有 bash 字节偏移风险（顺序读），杀/重启 monitor 收益不抵风险；
   ③ 缓解=每轮巡检：门禁 ~1h 后才执行到，若 FAIL 当场手动补跑 per-run-pass1.sh（只判已有文件）。
 - **r8**：794+ 调用，接近完成。
+
+### [11:24 12-17] round 38：收结果脚本 gained/lost 分支 bug 修复（预测试抓到的）
+- **bug**：hitset 原实现迭代顶层 dict（load(file)）而非 load(file)['verdicts']，
+  list 格式 pernode 文件会抛 TypeError: string indices must be integers → 链条完成后脚本崩溃。
+- **修复**：抽 hitset(fn) 辅助函数（先取 verdicts 再 dict/list 分支），与 score() 同款正确模式。
+- **验证**：全脚本重跑无崩溃；用真实 list 格式文件（3union）测 hitset → 28 hits 正确。
+- **r8**：814 调用，推进中。
