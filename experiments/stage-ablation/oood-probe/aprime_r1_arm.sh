@@ -81,3 +81,9 @@ with open('aprime-arm-verdict.txt','w') as f:
     f.write(f'gained={gained}\nlost={lost}\nn2_hit={n2}\nstoploss={stoploss}\n')
 PYEOF
 echo "[aprime-arm] ALL DONE $(date '+%H:%M:%S') — see aprime-arm-verdict.txt"
+
+# Phase 5: per-run Pass@1 distribution (fresh8 r201-r208, 串行在 aprime 臂之后避免抢 GPU)
+# 注: per-run-pass1.sh 开头的等待条件此时已满足（q8-8union + smoke 均已完成），直接进入判分
+echo "[aprime-arm] launching per-run Pass@1 distribution (8 single-run judges)..."
+bash per-run-pass1.sh
+echo "[aprime-arm] PASS1 DONE $(date '+%H:%M:%S')"
