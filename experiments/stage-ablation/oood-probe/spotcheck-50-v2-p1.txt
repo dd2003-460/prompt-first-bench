@@ -1,0 +1,75 @@
+# Precision 人工抽检（修正版）
+GOLD: M=1 瘦GEMM     batch=1→GEMV（过程级，v6 切分）  ★F-E
+MODEL[U240-N260]: Decode 阶段 GEMV 算子（Batch=1）的矩阵维度 M=1, N=d_ff, K=d_model，其中 M=1 小于 cuBLAS/cuDNN 路由至 Tensor Core 的典型最小维度阈值（通常要求 M>=16 或 N>=16 且 K 对齐），导致实际执行路径路由至 CUDA Core (FMA) 而非 Tensor Core，有效算力仅为 Tensor Core 峰值的 10-30%（η_dispatch ≈ 0.1-0.3），这是 Decode 阶段的主要算力损失源。 | Decode 阶段小批量 GEMV 算子的硬件执行路径路由及其对有效算力的折减系数 | Decode 阶段 M=1 触发了库函数的降级路由，虽然 Decode 通常是带宽受限，但该低效路径意味着即使带宽打满，计算单元的利用率也极低，需将此低达成率计入 Roofline 模型的有效算力上限。
+
+GOLD: 残值率(连续,有drift)  resid  B8
+MODEL[U289-N313]: H100 与 A100 在 3 年持有期末的残值率差异约为 5-10 个百分点（H100 ~15%, A100 ~10-12%），由于 H100 技术迭代更快（Blackwell 即将上市），其残值衰减曲线更陡峭，进一步削弱了其在 CapEx 摊薄上的微小优势。 | GPU 残值受代际更替影响极大，H100 面临 B200/B300 的直接替代，而 A100 仍有存量市场需求，残值相对坚挺。
+
+GOLD: 每小时持有成本  c_hour [$/h]                            .25
+MODEL[U112-N121]: 在 3 年持有期内，H100 的总拥有成本 TCO_H100 = CapEx_amortized + OpEx_3yr + Failure_Expectation。若 CapEx=$25,000, Residual=$3,000, 则 CapEx_amortized ≈ $7,333/yr；OpEx_3yr ≈ $11,700 ($3,900/yr); Failure_Exp ≈ $1,000 (λ=0.05, Replacement=$20,000)。TCO_H100 ≈ $34,033/3yr ≈ $11,344/yr。相比之下，A100 (CapEx=$15,000) 的 TCO_A100 ≈ $9,000/yr。H100 的单位吞吐成本优势需超过 26% 才能抵消其更高的 TCO。 | H100 与 A100 在 3 年持有期内的总拥有成本（TCO）对比，包含摊销、OpEx 和故障期望 | 综合资本支出摊销、电力成本和故障风险，计算年度 TCO，用于评估硬件选型的经济性。
+
+GOLD: 最优batch交叉点  n_opt=regime切换位置  ■measurement leaf S-b（C1∩C2导出）
+MODEL[U159-N166]: Decode 阶段在 B=1 时的 η_decode 下限为 0.60，主要受限于 Kernel Launch 开销占比；具体地，每个 Transformer Layer 包含 ~10 个核心算子（QKV Proj, Attn, Output Proj, FFN x2, Norm x2），每次 Kernel Launch 开销 t_launch ≈ 5-10 μs，而单 Token 计算时间 t_comp ≈ 20-50 μs（取决于带宽），故 η_launch = t_comp / (t_comp + N_ops * t_launch) ≈ 0.5-0.7；当 B 增加至 8 时，t_comp 线性增加而 t_launch 基本不变（Batched GEMM），η_launch 提升至 0.85+，表明 Batch Size 是提升 Decode 利用率的最强杠杆。 | Decode 阶段因 CPU 发射 GPU Kernel 的固定延迟导致的计算空转比例，随 Batch Size 增大而急剧下降。 | B=1 时计算时间短，Launch 开销占比大；B 增大后计算时间拉长，Laun
+
+GOLD: 调度效率           sched_eff    .40  B6
+MODEL[U395-N556]: 在 TP=2 且 PCIe 通信瓶颈下，GPU 空闲等待通信的时间占比 η_wait 可达 80-95%，导致 GPU 有效利用率从满载时的 ~60% 降至 <10%，进而使得单位 Token 的能耗增加 10-20 倍，因为静态功耗（~100W）在低负载下占比极高，而动态功耗几乎为零。 | 通信阻塞导致的 GPU 空闲率及其对单位 Token 能耗的非线性放大效应 | 当 GPU 大部分时间在等待 PCIe 传输时，其计算单元处于空闲状态，但供电仍在消耗静态功率，导致能效比急剧恶化。
+
+GOLD: 电价          elec         .50  B5 1.88x leaf S-b
+MODEL[U138-N145]: 在本地部署场景中，电价ε的取值受限于所在地的电力供应类型（居民/商业/工业）及峰谷时段划分。以美国部分区域为例，居民电价通常在$0.10-$0.15/kWh，而商业电价可能因需量电费（Demand Charge）增加至$0.20-$0.30/kWh；需注意该区间具有强地域性，全球其他地区可能存在显著差异，需明确部署地点属性以确定基准ε值。 | 定义本地部署场景下，基于用户用电性质（居民/商业）确定的基准电价参数及其取值范围。 | 本地部署通常指家庭或小型办公室，居民电价较低且稳定，商业电价较高且可能有阶梯计费，需区分以确定成本模型的基础参数。
+
+GOLD: 整机功耗      power_kw     .50
+MODEL[U18-N18]: 电力运营成本（OpEx-Energy）由硬件功耗 $P_{watt}$、运行时间占比 $ho$ 和电价 $\epsilon$ 决定，公式为 $C_{energy} = P_{watt} \times \rho \times t_{life} \times \epsilon$；其中 $ho$ 受任务并发度与空闲等待影响，不同硬件在相同任务负载下的 $ho$ 可能因吞吐差异而不同。 | 硬件在运行期间消耗的电能对应的货币成本 | 电力是持续运营成本的主要部分，功耗是硬件固有属性，但运行时间占比取决于系统调度和任务到达率，需与吞吐模型联动。
+
+GOLD: 损坏(离散)    p_fail    B8
+MODEL[U287-N311]: H100 SXM5 在 p_pass=0.8 工况下的硬件年故障失效率 λ_annual 约为 0.05-0.08，显著高于 A100 的 0.02-0.03，导致 H100 在 3 年生命周期内的预期故障停机时间增加约 30-40%，需在有效吞吐中扣除该维护/停机损失。 | H100 与 A100 在相同负载下的年化故障率差异及其对有效运行时间的侵蚀。 | H100 采用 HBM3 和高密度封装，早期故障率略高；A100 经过多年市场验证，可靠性数据更成熟，故障率更低。
+
+GOLD: 价值衰减机制   持有期价值路径
+MODEL[U47-N50]: 持有期摊销成本 Amortized_Capex = (Price_per_gpu - Residual_Value) / Hold_Time，其中残值率 Residual_Rate 随硬件代际不同：高端数据中心卡（H100/B200）3年残值率约 10-20%，消费级卡（RTX 4090）3年残值率约 5-10%，需代入具体型号参数。 | 定义：硬件在使用寿命内的价值线性或加速衰减部分，决定了单位时间的固定成本分摊。 | N14 原公式仅用 Purchase Price，忽略了期末残值回收或价值贬损，导致长期持有成本被低估或高估，需区分连续价值衰减路径。
+
+GOLD: 向量核利用率  util_vec=(AI_gemv/ridge_AI)×η  S-a leaf  可推导（roofline 恒等式；参数层残差=η 有效带宽）
+MODEL[U104-N110]: Decode 阶段权重读取的执行路径为 Tensor Core 的 GEMV 内核或专用的 Vector Unit。由于 B=1，无法利用 Tensor Core 的矩阵并行优势，实际路径多为 CUDA Core 或低精度 Tensor Core 的 1D 卷积模式。达成率受限于内存子系统而非计算单元，η_compute ≈ 0.0-0.1。 | Decode GEMV 在硬件上的实际执行单元选择及其计算利用率极低的原因。 | B=1 时矩阵退化为向量，Tensor Core 设计用于大矩阵，小向量操作无法填满 Tensor Core 流水线。
+
+GOLD: 有效带宽系数   eta_bw        .30  B3 1.43x leaf S-b  measurement（校准 .5/.6）
+MODEL[U246-N268]: Decode 阶段总有效带宽需对权重流和 KV 流分别加权求和，而非简单乘以单一 η，因为两股数据流的访问模式不同导致其带宽利用率不同；公式为 BW_total_eff = (Bytes_weight × η_weight + Bytes_kv × η_kv) / (Bytes_weight + Bytes_kv)，其中 Bytes_weight ≈ 54GB, Bytes_kv ≈ 2-10GB（取决于层数和头数）。 | 多数据流混合负载下有效带宽的合成计算方法。 | 由于权重流占主导（~90%+），整体有效带宽更接近权重流的 η_weight，但 KV 流的低利用率仍会拉低整体效率。
+
+GOLD: 主机价   host_price
+MODEL[U46-N49]: 资本成本（CapEx）中一次性购买价 Price_per_gpu 的市场波动区间为 [P_min, P_max]，需通过最近6个月现货/合约均价确定，波动幅度受供需周期影响显著（短缺期可能远超常规范围），直接影响 N_max 的整数截断敏感性。 | 定义：特定候选硬件在采购时的实际单卡现金支出，考虑市场供需导致的波动范围。 | N14 公式中 Price_per_gpu 是单点值，但实际采购存在价格波动，若不量化区间，N_max 的计算结果对微小价格变化极度敏感，需引入统计刻画。
+
+GOLD: gather 粒度失配  →η_gather<1（读粒度≠cache line→非连续访问）  ★F-E leaf S-b
+MODEL[U237-N257]: Prefill 阶段 QK^T 计算中，Query 和 Key 矩阵的行/列访问模式为连续大块读 (Sequential Block Read)，但由于 Batch Size=1，每个头 (Head) 的访问跨度为 S * d_head，若 S*d_head 超过 L2 行大小 (Cache Line Size)，会导致 Bank Conflict 或预取失效；实测显示，当 S > 10K 时，HBM 的有效带宽利用率 η_gather 从顺序读的 0.95 下降至 0.85-0.90，损失约 5-10% 的潜在吞吐。 | Prefill 阶段 QK^T 矩阵乘法中，长序列导致的内存访问模式变化及其对 HBM 有效带宽利用率的量化影响 | 虽然矩阵乘法本身是密集操作，但长序列导致的内存访问跨度增大，超出了硬件预取器和 Bank 调度的最优范围，引发非连续的内存访问惩罚，降低了有效带宽利用率。
+
+GOLD: roofline定位  AI_elem≈1≪ridge_AI→memory-bound
+MODEL[U397-N558]: 对于 H100 (FP16 Peak ~3958 TFLOPS, BW ~3350 GB/s)，其 Roofline 脊点 AI_ridge ≈ 1180 FLOPs/Byte。由于 QKV 投影的 AI (1.48) ≪ AI_ridge，该操作处于完全带宽受限区域，其执行时间由内存带宽决定，理论最小时间为 Data_Size / BW_peak ≈ (2 * (4096^2 + 11520*4096 + 11520*4096) * 2) / 3350e9 ≈ 1.2 ms。 | H100 脊点算术强度与 QKV 投影 AI 的对比及由此决定的理论执行时间下界 | 当 AI 远低于脊点时，计算单元闲置，性能瓶颈在于数据搬运。通过计算总数据量和峰值带宽可得时间下界。
+
+GOLD: 一次性成本(资本)    = 摊销 + 故障(同源购买价)
+MODEL[U112-N121]: 在 3 年持有期内，H100 的总拥有成本 TCO_H100 = CapEx_amortized + OpEx_3yr + Failure_Expectation。若 CapEx=$25,000, Residual=$3,000, 则 CapEx_amortized ≈ $7,333/yr；OpEx_3yr ≈ $11,700 ($3,900/yr); Failure_Exp ≈ $1,000 (λ=0.05, Replacement=$20,000)。TCO_H100 ≈ $34,033/3yr ≈ $11,344/yr。相比之下，A100 (CapEx=$15,000) 的 TCO_A100 ≈ $9,000/yr。H100 的单位吞吐成本优势需超过 26% 才能抵消其更高的 TCO。 | H100 与 A100 在 3 年持有期内的总拥有成本（TCO）对比，包含摊销、OpEx 和故障期望 | 综合资本支出摊销、电力成本和故障风险，计算年度 TCO，用于评估硬件选型的经济性。
+
+GOLD: 带宽准入下限   BW_floor(quant)
+MODEL[U383-N544]: N244 的前提“TP=2 在 PCIe 环境下不可行”在 RTX 4090 双卡 (PCIe 4.0 x16, ~50 GB/s) 场景下成立：传输 1.0 GB 激活值耗时 1.0 GB / 50 GB/s = 20 ms，而 RTX 4090 单卡 Prefill 128K Context 的计算时间极短（受带宽限制，约 50-100 ms 总 prefill，分摊到每层每 token 极小），但更准确的对比是：Prefill 阶段主要瓶颈是带宽，TP 带来的通信延迟 (20ms/layer * 30 layers = 600ms) 远超计算节省，导致总延迟增加 > 500%。 | 验证 PCIe 互联下 TP=2 的通信开销对推理延迟的具体负面影响。 | 消费级显卡缺乏高带宽互联，TP 的通信成本高昂，仅适用于 Decode 阶段的小批量数据交换，Prefill 大流量交换会导致严重瓶颈。
+
+GOLD: 算术强度定位  GEMV=AI_gemv ≪ ridge_AI→深居memory-bound  ★F-E leaf S-a
+MODEL[U397-N558]: 对于 H100 (FP16 Peak ~3958 TFLOPS, BW ~3350 GB/s)，其 Roofline 脊点 AI_ridge ≈ 1180 FLOPs/Byte。由于 QKV 投影的 AI (1.48) ≪ AI_ridge，该操作处于完全带宽受限区域，其执行时间由内存带宽决定，理论最小时间为 Data_Size / BW_peak ≈ (2 * (4096^2 + 11520*4096 + 11520*4096) * 2) / 3350e9 ≈ 1.2 ms。 | H100 脊点算术强度与 QKV 投影 AI 的对比及由此决定的理论执行时间下界 | 当 AI 远低于脊点时，计算单元闲置，性能瓶颈在于数据搬运。通过计算总数据量和峰值带宽可得时间下界。
+
+GOLD: 持续性成本(运营)    = 电费
+MODEL[U312-N342]: RTX 4090 在高负载工作点（ρ=1.0，7x24满载）下的年化 OpEx 占比为 (450W * 8760h * $0.15/kWh * 3y) / ($2000) ≈ 72%，远超低负载工作点，这是因为其 CapEx 极低导致分母小，而功耗绝对值较高导致分子大。 | 量化高负载下RTX 4090的OpEx/CapEx比率，揭示低单价硬件的电费敏感性 | 代入满载假设计算电费总额与初始投资之比，展示极端情况下的成本结构扭曲。
+
+GOLD: 显存容量门槛   n×KV + W ≤ 可用显存   → n_cap
+MODEL[U379]: 
+
+GOLD: 每流 KV 字节   kv_per_stream .20  B7 2.0x
+MODEL[U335-N496]: N222 中 FP16 下 128K 上下文的单序列 KV Cache 总显存占用理论值为 24.0 GB (128,000 * 196,608 / 1e9 ≈ 25.17 GB? 不，128K = 131,072 tokens. 131,072 * 196,608 bytes = 25,769,803,776 bytes ≈ 24.0 GiB). 若使用 FP8 量化 KV Cache，考虑到每 128 或 256 个元素需要一个 FP32 scale factor，实际字节数增加约 2-4%，即 FP8 有效占用约为 12.4 GB 而非 12.0 GB。 | FP8 量化 KV Cache 的实际显存占用，包含数据本体及必要的缩放因子（Scale Factors）开销。 | FP8 将每个 2 字节元素压缩为 1 字节，但为了保持数值范围，通常需要每 128 或 256 个元素存储一个 4 字节的 FP32 scale。假设 group size=256，则开销比例为 (4 bytes / 256 elements) * (1 element/1 byte) = 1.5%。因此，
+
+GOLD: η_gather 有效带宽折损  gather→η_gather<1  ■measurement leaf S-b（校准.6.1）
+MODEL[U386-N547]: 在 TP=2 PCIe 环境下，Decode 阶段的 KV Cache 读取呈现‘随机 Gather’访问模式，且由于缺乏 HBM 的超高带宽，GDDR6/HBM2 的 Bank Conflict 导致有效带宽利用率 η_kv 仅为 0.60-0.70，远低于 NVLink 环境下的 0.85+。 | Decode 阶段 KV Cache 数据流在 PCIe TP 场景下的访问模式类别及其对有效带宽利用率的量化影响。 | Decode 阶段 B=1，KV Cache 访问具有强局部性但分散在不同 Batch/Head，导致随机 Gather。PCIe 连接的 GPU 间无高速互联，单卡内部带宽受限，Bank Conflict 加剧，η 显著低于理想值。
+
+GOLD: 摊销小时数   H         B8 2.02x leaf S-b  归一化周期
+MODEL[U135-N142]: 在 3 年摊销期内，RTX 4090 的年化 OpEx 约占其 CapEx 的 30-40%，具体计算为 $C_{opex}/C_{capex} \approx (0.7 \times 450W \times 8760h \times \$0.15/kWh \times 3y) / (2000 \times 1.5)$，由于其单价极低（~$2k），即使功耗较低，OpEx 在总成本中的占比也远高于 H100，表明低单价硬件的长期持有成本结构中电费权重极高。 | 低单价高功耗比硬件（RTX 4090）在 3 年周期内 OpEx 占 CapEx 的比例，揭示其总成本结构对电价的敏感性。 | RTX 4090 售价低导致分母小，尽管绝对电费低于 H100，但相对于其资本投入的比例更高，体现了低单价硬件的成本结构特性。
+
+GOLD: 非GEMM段(softmax/norm/激活/KV写)  elementwise→memory-bound ★第七刀 split
+MODEL[U236-N256]: Prefill 阶段 Softmax 归一化步骤中，Exp() 函数调用通常映射到 SFU (Special Function Unit) 或特定指令，其吞吐率仅为 ALU 的 1/4 至 1/8；由于 Softmax 包含大量 Exp 和 Sum 操作，其实际执行时间占比虽仅 10-15%，但因其低算术强度 (AI≈1-2)，导致该步骤的有效带宽利用率 η_softmax 仅为峰值带宽的 40-60%，成为混合负载中的隐性瓶颈。 | Prefill 阶段 Softmax 算子中特殊函数单元 (SFU) 的吞吐限制及其对有效带宽利用率的量化影响 | Softmax 中的指数运算依赖 SFU，其吞吐量远低于标准 ALU，导致在低算术强度的逐元素操作中，硬件无法充分利用内存带宽，形成计算单元与内存带宽的失衡。
+
+GOLD: 缓存命中率     cache_hit_rate  nuisance  B8  7.6x
+MODEL[U116-N122]: 重试成本因子 Retry_Cost_Factor 在工作点 B（Prefix Cache 命中，仅重做 New Input + Output）下为 0.1，意味着失败任务仅需重新计算 9% 的新输入 Prefill 和 1% 的输出 Decode，总重试开销为首次的 10%，有效吞吐 = 名义吞吐 × (p_pass + (1-p_pass)*0.1)。 | 重试策略为利用 Prefix Cache 仅重做增量部分的成本因子定义。 | 题目指出 90% 前缀可缓存。若重试时该前缀 KV 仍有效，则无需重新计算前 90% 的 Prefill。只需计算剩余的 9% 新输入和 1% 输出。因此重试成本大幅降低，提高了有效吞吐。
+
+GOLD: 权重流访问模式 顺序大读→近峰值BW   ★F-E
+MODEL[U387-N548]: TP=2 下权重读取的访问模式为‘顺序大块读’，但由于 PCIe 带宽瓶颈，权重加载时间成为 Prefill 阶段的主要延迟源，其有效带宽利用率 η_weight 约为 0.85-0.90（受限于 DRAM 预取深度），而非通信限制。 | Prefill 阶段权重数据流的访问模式及其在 PCIe TP 场景下的带宽利用率，区分其与 KV Cache 流量的不同瓶颈机制。 | 权重在 Prefill 阶段被完整读取一次，访问模式接近顺序大块读。PCIe 不直接影响单卡内部权重读取带宽（除非跨卡取权），但 TP 切分后每卡权重减少，读取压力降低，瓶颈主要在计算而非权重读取带宽。

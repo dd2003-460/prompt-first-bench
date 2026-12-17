@@ -1,0 +1,129 @@
+# Precision 人工抽检 50 节点（Gemini 条件③）
+seed=42, 从 54 个 hit 中抽 50。判定标准：模型节点文本是否真的承载 gold 节点的核心主张。
+
+
+（第 26-50 节点）
+## 26. N-3
+GOLD: 原始产出速率  λ_raw [task/h]                            .25
+MODEL[U62-N66]: 统一吞吐量指标 RPS_success 的计算必须包含时间归一化：RPS_success = (Success_Count / Total_Wall_Clock_Time)。Total_Wall_Clock_Time 包括计算时间、重试等待时间和调度空闲时间。在单任务串行执行下，Time_per_Successful_Task = Time_per_Attempt / P_pass。若引入并发，Time_per_Successful_Task 变为 (Time_per_Batch / (Batch_Size * P_pass_batch))。对于 27B 模型，Avg_Tokens_Per_Task = 129,000，若 Raw_Token_Throughput = 1000 tokens/s，则 Raw_RPS = 1000/129000 ≈ 0.0077 RPS。若 P_pass =
+JUDGE: U62明确计算Raw_RPS=token吞吐/每任务token数，等价于3600/t_task，覆盖λ_raw定义
+
+## 27. N-3.2.9.2
+GOLD: memory方向   n↑→KV总量=n×kv_per_stream→HBM压力↑  ★F-E leaf S-b
+MODEL[U379-N540]: INT8/FP8 量化后，27B 模型在 L40S (TP=1, 48GB) 上的最大并发会话数 N_conc 从 18 提升至 36，计算式为 floor((48GB - 27GB_weights_INT4 - 5.76GB_prefix_KV_FP8) / 0.5GB_per_session_KV_FP8) = 36。
+JUDGE: U379节点明确表达KV总量=n×kv_per_stream关系，与gold因子机制一致
+
+## 28. N-3.1.4.2
+GOLD: 利用率+损失  util≈MFU(高)  损失=kernel launch/尾块/反量化
+MODEL[U159-N164]: 
+JUDGE: U159-N164 详述 kernel launch 开销机制及 batch size 影响，U179-N186 覆盖反量化损失，尾块隐含于 kernel launch 分析中，方向一致。
+
+## 29. N-0
+GOLD: 每个通过任务的成本  c_pass [¢/task]
+MODEL[U192-N210]: 对于固定任务流，'单位成本吞吐' (Throughput per Dollar) 的计算基准应排除一次性 CapEx，仅关注运营期间的 OpEx 和机会成本，除非进行 3 年以上摊销。若以 $/task 为基准，公式为 Cost_per_task = (P_watt * T_task * epsilon + C_infra_fixed_hourly * T_task) / (p_pass * (1 + (1-p_pass)*Retry_Cost))。
+JUDGE: U192-N210 给出 Cost_per_task 公式，分子含每小时成本与任务时间，分母含通过率与重试成本，实质分解了 c_pass 的四个因子。
+
+## 30. N-3.1.4.1
+GOLD: roofline定位  M_seq≫ridge_AI→compute-bound
+MODEL[U234-N254]: Prefill 阶段 GEMM 算子在 S=128K 时，由于序列长度极大，算术强度 AI 随 S 线性增长（AI ≈ S * d_model / (d_model + S * d_qkv + S * d_out)），当 S > 1000 时 AI > 100，远超 H100 脊点 (~300 FLOP/Byte 的 1/3)，进入 Compute-Bound 区域，此时瓶颈转移至 Tensor Core 峰值算力，带宽不再是限制因素。
+JUDGE: U234明确指出长序列Prefill阶段AI超脊点进入Compute-Bound，与gold主张一致
+
+## 31. N-3.2.8.1
+GOLD: 路由架构事实  vec_route: M=1→cuBLAS向量核, 不走TC  ★F-E leaf S-a
+MODEL[U240-N260]: Decode 阶段 GEMV 算子（Batch=1）的矩阵维度 M=1, N=d_ff, K=d_model，其中 M=1 小于 cuBLAS/cuDNN 路由至 Tensor Core 的典型最小维度阈值（通常要求 M>=16 或 N>=16 且 K 对齐），导致实际执行路径路由至 CUDA Core (FMA) 而非 Tensor Core，有效算力仅为 Tensor Core 峰值的 10-30%（η_dispatch ≈ 0.1-0.3），这是 Decode 阶段的主要算力损失源。
+JUDGE: U240明确指出M=1低于cuBLAS TC路由阈值，转向CUDA Core，与gold主张一致
+
+## 32. N-3.1.3
+GOLD: MFU            mfu           .45  B2 1.20x leaf S-b
+MODEL[U398-N559]: 在 B=1 且 S>4096 的场景下，cuBLAS 库通常会启用 Split-K 或 Stream-K 策略以充分利用 Tensor Cores，但受限于 PCIe 或 HBM 带宽，实际达到的 FLOPS 仅为峰值的 10-20%（即 ~400-800 TFLOPS），远低于峰值算力，证实了带宽受限的判断。
+JUDGE: U398-N559指出实际FLOPS仅为峰值10-20%，实质刻画MFU低因带宽受限，方向一致
+
+## 33. N-3.2.6
+GOLD: KV流访问模式   gather stride读（过程级，v6 切分）  ★F-E
+MODEL[U386-N547]: 在 TP=2 PCIe 环境下，Decode 阶段的 KV Cache 读取呈现‘随机 Gather’访问模式，且由于缺乏 HBM 的超高带宽，GDDR6/HBM2 的 Bank Conflict 导致有效带宽利用率 η_kv 仅为 0.60-0.70，远低于 NVLink 环境下的 0.85+。
+JUDGE: U386明确识别KV读取为随机Gather模式并量化η_kv，实质覆盖gather stride读的分解逻辑
+
+## 34. N-1.1.2.2.2
+GOLD: 磨损段失效率  λ_wear  ■measurement leaf S-b  热循环疲劳驱动, 悬崖结构
+MODEL[U152-N159]: 硬件故障率的'浴缸曲线'中，磨损期（Wear-out）的起始点随使用强度（Duty Cycle）增加而提前，但具体缩短比例取决于温度、电压应力等非线性因素（如阿伦尼乌斯方程），并非固定的线性关系或统一百分比。
+JUDGE: U152明确刻画磨损期起始点受温度/电压应力非线性驱动，对应热循环疲劳致悬崖结构
+
+## 35. N-5.4
+GOLD: 热节流约束     thermal_ok      constraint  ★第八刀
+MODEL[U255-N286]: H100 的 Boost 频率-功耗-温度控制环路参数：当温度 > 85°C 或 功耗接近/超过 TDP（SXM5 约 700W，PCIe 约 350W）时，GPU 控制器通过降低 SM 频率来维持功率/温度在安全范围内；降频系数 F_boost = f(T, P) 是单调递减函数，典型降频幅度随散热条件变化，无固定通用值，具体取决于散热器效能和机箱风道。
+JUDGE: U255-N286 实质刻画热节流机制：温度/功耗超阈值触发降频，与 gold 约束角色一致
+
+## 36. N-1.1.1.1
+GOLD: 卡价     gpu_price  B4 2.2x leaf S-b  SHARED→N-1.1.2.2(损坏)
+MODEL[U307]: 
+JUDGE: U307明确通过预算/单价计算可购卡数，实质刻画gpu_price=单价×数量的分解机制
+
+## 37. N-3.2.9.1
+GOLD: compute方向  n↑→M↑→GEMM加厚→TC利用率↑  ★F-E leaf S-b
+MODEL[U248-N270]: 若将 Batch Size 提升至 B=8，执行路径切换至 Tensor Core 矩阵乘法模式，算术强度提升至 AI_batch ≈ 8-16 FLOP/Byte，虽仍低于脊点但计算利用率 η_compute 提升至 0.2-0.3；此时瓶颈开始从纯内存转向内存与计算的平衡区，总吞吐增益主要来源于权重复用而非计算单元激活。
+JUDGE: U248明确描述Batch Size提升致GEMM切换Tensor Core路径，计算利用率提升，与gold的n↑→M↑→TC利用率↑机制一致。
+
+## 38. N-3.1.1
+GOLD: prefill 计算量 prefill_FLOPs .30
+MODEL[U181-N199]: 在 90:9:1 负载下，Prefill 阶段处理 9K 新输入 token（假设 90% 为缓存命中，实际仅处理未命中部分，此处按题面'新输入'理解为需计算的增量），其 FLOPs 约为 2 * N_params * 9000；Decode 阶段处理 1K 输出 token，其 FLOPs 约为 2 * N_params * 1000；因此 Prefill 算力需求确实是 Decode 的 9 倍，但 Prefill 耗时受算力限制，Decode 耗时受带宽限制，两者时间比不等于算力比。
+JUDGE: U181明确给出prefill_FLOPs=2×参数量×序列长公式，并刻画其算力受限角色，与gold核心主张一致。
+
+## 39. N-1.1.1
+GOLD: 购买价        资本基数
+MODEL[U17-N17]: 硬件购置成本（CapEx）在 3 年摊销周期下的单位 token 成本贡献，取决于所选硬件的初始购买价 $P_{hw}$ 与预期寿命内总有效 token 产出 $N_{eff}$，公式为 $C_{capex} = P_{hw} / N_{eff}$；对于 27B 模型，需结合显存准入筛选后的候选集合确定 $P_{hw}$ 区间。
+JUDGE: U17-N17明确将P_hw作为购买价因子，定义其在CapEx摊销公式中的角色，与gold节点分解逻辑一致。
+
+## 40. N-3.2.3
+GOLD: 峰值带宽       bw            .25
+MODEL[U397-N558]: 对于 H100 (FP16 Peak ~3958 TFLOPS, BW ~3350 GB/s)，其 Roofline 脊点 AI_ridge ≈ 1180 FLOPs/Byte。由于 QKV 投影的 AI (1.48) ≪ AI_ridge，该操作处于完全带宽受限区域，其执行时间由内存带宽决定，理论最小时间为 Data_Size / BW_peak ≈ (2 * (4096^2 + 11520*4096 + 11520*4096) * 2) / 3350e9 ≈ 1.2 ms。
+JUDGE: U397-N558明确使用H100峰值带宽3350GB/s计算带宽受限场景的执行时间，实质刻画了峰值带宽作为关键约束因子的角色，与gold节点核心主张一致。
+
+## 41. N-5
+GOLD: 可行域  feasible_set          constraint            —
+MODEL[U85-N88]: 在 128K 上下文长度下，MHA (512 KB/token) 单请求 KV Cache 总量为 128,000 * 512 KB = 64 GB，远超单张 80GB GPU 扣除权重后的剩余显存（~26GB），因此 MHA 架构下无法在单卡上支持 128K 上下文的单请求，必须使用多卡张量并行或降低上下文长度。
+JUDGE: U85-N88 等节点通过显存约束判定 MHA/GQA/MQA 架构可行性，实质刻画了可行域 pass/fail 分解逻辑
+
+## 42. N-3.1.6
+GOLD: 算子优化潜力  融合非GEMM→省HBM往返  ■measurement
+MODEL[U235-N255]: Prefill 阶段 GEMM 算子在 B=1 且 S 较大时，若未启用 FlashAttention 或类似分块技术，中间激活值 (Intermediate Activations) 的大小为 O(S * d_model)，对于 128K 序列约为 128K * 4096 * 2 bytes ≈ 1 GB，远超 L2 Cache，导致频繁的 Global Memory 读写；若启用分块，可将工作集控制在 L2 内，使 η_l2_hit 从 ~0 提升至 0.6-0.8，从而将有效算力利用率提升 20-30%。
+JUDGE: U235指出FlashAttention分块融合非GEMM操作，减少HBM读写，提升L2命中率，实质覆盖融合省HBM往返机制。
+
+## 43. N-3.1.4
+GOLD: GEMM段(QKV/O/FFN投影)  大M→compute-bound  ★第七刀 split
+MODEL[U234-N254]: Prefill 阶段 GEMM 算子在 S=128K 时，由于序列长度极大，算术强度 AI 随 S 线性增长（AI ≈ S * d_model / (d_model + S * d_qkv + S * d_out)），当 S > 1000 时 AI > 100，远超 H100 脊点 (~300 FLOP/Byte 的 1/3)，进入 Compute-Bound 区域，此时瓶颈转移至 Tensor Core 峰值算力，带宽不再是限制因素。
+JUDGE: U234明确指出S=128K时GEMM进入Compute-Bound区域，瓶颈转移至Tensor Core算力，与gold主张一致。
+
+## 44. N-1.1.2.3
+GOLD: 价值波动差(强drift) σ_price ■measurement leaf S-b  区间宽度可达点值数倍,符号可翻转;非确定性项不入加法
+MODEL[U306-N336]: H100 SXM5 2024年现货价格波动的共享随机源定义为月度平均成交价 P_m，其统计特征为均值 μ ≈ $28,000，标准差 σ ≈ $2,000，下限 P_min 由 NVIDIA MSRP ($26,500) 及渠道最低限价锁定，上限 P_max 由供需缺口导致的溢价驱动，服从截断正态分布。
+JUDGE: U306定义价格波动σ_price的统计特征，U308/U309刻画其对吞吐的机制影响，符合非确定性项处理要求
+
+## 45. N-1.1.2.2.1
+GOLD: 随机段失效率  λ_0  ■measurement leaf S-b  芯片固有失效, 与工况无关
+MODEL[U297-N328]: 数据中心级 GPU (H100) 的基础失效率 λ_dc_base 约为 0.05-0.10 次/卡/年，该数值来源于大型云服务商（如 AWS/Azure）公开的 SRE 报告，反映在恒定工况下芯片固有的随机故障率（恒定期）。
+JUDGE: U297-N328明确刻画芯片固有随机故障率（恒定期），与gold核心主张一致
+
+## 46. N-3.1.5.2
+GOLD: 利用率+损失  util_elem=(AI_elem/ridge_AI)×η_bw≈极低  损失=GEMM外死时间(HBM往返)
+MODEL[U108-N114]: KV Cache 读取的执行路径为 Memory Subsystem 的直接 DMA 传输至寄存器或 Shared Memory，不经过 Tensor Core 计算流水线。其瓶颈完全位于 HBM 接口和 NoC 网络，计算单元在此阶段空闲。有效算力贡献为 0，纯带宽消耗。
+JUDGE: U108-N114 明确描述 KV Cache 读取时计算单元空闲，瓶颈在 HBM 接口，对应 GEMM 外死时间导致利用率极低，与 gold 核心主张一致。
+
+## 47. N-3.2.1
+GOLD: 权重字节       W_bytes       .25
+MODEL[U376-N537]: 在 TP=2 策略下，L40S 48GB 的单卡显存需求 V_req = W_total/2 + KV_share + Activations + Overhead。若 W=54GB(FP16)，则 W/2=27GB；若 KV 采用切分（KV/2=2.58GB）或复制（KV=5.15GB），加上激活值 ~2-4GB 和框架开销 ~1-2GB，总需求 V_req ≈ 32.7-34.3GB < 48GB，表明 TP=2 在显存上是可行的。
+JUDGE: U376明确将权重字节(W_total/2=27GB)作为显存需求核心组成，与gold因子角色一致
+
+## 48. N-2.1
+GOLD: 业务需求占空比     duty_demand  .60  B6  8.00x leaf S-b  ■瓶颈#1
+MODEL[U137-N144]: 在本地部署且存在显著空闲期（如夜间或非工作时间）的场景下，硬件运行时间占比 $\rho$ 主要由业务忙闲比决定，若业务仅在白天 12 小时活跃，则 $\rho \approx 0.5$；此时，高功耗硬件（H100）的日均电费支出是低功耗硬件（L40S）的 2 倍以上，使得 $\rho$ 成为决定总拥有成本（TCO）的关键敏感因子，其取值区间 [0.3, 0.8] 需根据实际日志动态校准。
+JUDGE: U137明确将硬件运行时间占比ρ定义为业务忙闲比决定，需日志校准，与gold的duty_demand核心主张一致
+
+## 49. N-4
+GOLD: 任务通过率  G_pass [—]        nuisance              .25  B1 1.57x  stopped S-b  ■瓶颈#2
+MODEL[U279]: 
+JUDGE: U279 明确将 p_pass 作为变量分析其对有效吞吐的影响，实质刻画了任务通过率作为干扰因子的角色，与 gold 核心主张一致。
+
+## 50. N-3.1
+GOLD: prefill 时间        t_prefill                 ★F-A
+MODEL[U266-N297]: 在 C=C_opt 工作点，Prefill 阶段（9K token）的有效算力达成率 η_compute_prefill ≈ 0.85-0.90，主要损耗源于 Tensor Core 流水线填充/排空及 Kernel 启动开销；其执行路径为标准大矩阵乘（M=9000, K=N_params），完全命中高性能 Tensor Core 单元，无降级。
+JUDGE: U266-N297 明确刻画 prefill 有效算力达成率（MFU/TP_eff）及其损耗机制，实质覆盖 gold 分解公式核心逻辑。

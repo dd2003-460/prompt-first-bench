@@ -1,0 +1,116 @@
+The user wants me to act as a strict adversarial reviewer, evaluating 4 specific challenges, giving clear positions (confirm/deny/uncertain) with reasons, and then assessing overall credibility of the claim given the Q7 holdout update and the chunked-judging control experiment.
+
+Let me think carefully about each.
+
+**Challenge 1: Is "0.9286 is general" valid? Does diversity merging + chunked judging constitute hidden fitting (were merge pool size 8, cap 900, chunk 150 tuned on gold feedback)?**
+
+Key facts from the package:
+- Single run: 15–44/56, mean ~35 (≈0.63)
+- Best-of-N union with 8 runs: 52/56 = 0.9286
+- 15-run full union: 53/56 (capability ceiling)
+- Half-contaminated route: keyword table was tuned referencing gold-miss analysis (declared)
+- The general route claims zero gold vocabulary, pure semantic dedup + DFS
+
+Analysis:
+- The "general" claim conflates two things: (a) no gold leakage in the pipeline, (b) the method transfers to new problem statements. The Q7 holdout shows (b) fails: 0.7727. So the "general" claim as originally stated is NOT supported. Confirm the challenge.
+- On hidden fitting: the crucial issue is that the union is a *selection* operation whose benefit grows monotonically with N. The fact that 8 runs → 52 and 15 runs → 53 means the curve is nearly saturated at 8. But there's no evidence that 8 was chosen a priori. If the authors ran N=1,2,4,8,15 and reported the first N that crossed 0.9, that's a form of "N-hacking" / early stopping — a selection on the test metric. The package doesn't provide a pre-registered N or a learning curve. This is a real methodological gap. Confirm: the hyperparameters (pool size, cap, chunk size) are not shown to be frozen a priori; the package gives no ablation showing 0.9 is robust to N ∈ {4,...,15} or chunk ∈ {100, 150, 200}.
+- Actually, we can partially infer: 15-run union = 53, 8-run union = 52. So the marginal gain from 8→15 is +1. That suggests saturation. But saturation at 8 doesn't prove 8 wasn't chosen after seeing the result. Also, "cap 900" — the merged tree is 1220 nodes for T0 (8 runs) and 1100 for Q7. Wait, cap 900 but 1220 nodes? Inconsistent — maybe cap applies per-run or per-something. That's an unexplained inconsistency worth flagging. Actually the package says "全 general 路线（零 gold 词表，纯语义去重+深度优先，1220 节点，8 个独立 run 池）". And the challenge mentions "cap 900". So there's a discrepancy: is cap 900 per run? 8 runs × 900 = 7200 raw, dedup to 1220. Plausible. But the reviewer should note the ambiguity.
+- Also important: the "general route" vs "half-contaminated route" — the difference is 52 vs 53, i.e., +1 node. This is actually evidence that the contamination contributed almost nothing (only 1 node). That's a point in favor of the general route's integrity. But it also means the contaminated route's advantage is within noise, so the "semi-contaminated" arm is not informative.
+- Another hidden-fitting vector: the *dedup* semantic similarity threshold. "纯语义去重" — the dedup threshold determines how many nodes survive. A looser threshold → fewer nodes → less chance to hit; a tighter threshold → more nodes → more hits. If the threshold was tuned to maximize hits, that's fitting. Not documented. Confirm as a concern.
+- Also: "深度优先" DFS ordering — if the tree is truncated at cap, DFS order determines which nodes survive. Order-dependent selection is a hidden degree of freedom.
+
+Verdict on Q1: **Confirm** (the "general" claim fails; and the hyperparameter provenance is undocumented, so hidden fitting cannot be ruled out — and given the Q7 result, the claim is empirically falsified for transfer).
+
+Actually, I should split: the "general" claim — confirm it's false (Q7 evidence). The "hidden fitting" sub-question — uncertain-to-confirm: I'd say "confirm the concern is legitimate and unresolved" because no pre-registration/ablation is provided. Let me be decisive: I'll say the general claim is **confirmed as not holding** (falsified by their own Q7 data), and the hidden-fitting concern is **confirmed as a real, unresolved threat** (not necessarily proven to have happened, but the burden of proof is unmet and there are at least 3 undocumented degrees of freedom).
+
+**Challenge 2: Is chunked-union fair? Does it systematically overestimate (9 chances to hit the same gold node)?**
+
+Their control experiment: 200-node small tree, full judging 29/44 = 0.6591 vs chunked (2 chunks, union) 31/44 = 0.7045 → +0.045.
+
+Critical analysis:
+- The control is weak. 2 chunks vs 1 chunk measures the *minimum* effect. For T0's 1220 nodes at 150/chunk = ~9 chunks. The effect is likely non-linear and larger with more chunks. They acknowledge "+0.1 (9 块上界)" but that's an *assumed upper bound*, not measured. So the correction is not measured, it's assumed.
+- More importantly: the control experiment is confounded. Full judging on 200 nodes vs chunked on 200 nodes — but the *prompt content* differs. Actually the bigger issue: the control compares two judging protocols on the *same* tree, which is the right design. Good. But n=2 nodes difference out of 44 — that's a tiny sample. 29 vs 31: the difference is 2 nodes. Binomially, this is well within noise (95% CI on the difference is huge). So "+0.045" is not a statistically reliable estimate. With 44 gold nodes and only 2 discordant, the CI on the delta spans roughly 0 to +0.11 or so. Actually for paired binary data with 2 discordant pairs, McNemar exact p ≈ 0.031 (two-sided binomial with k=2, n=2, p=0.5 → p = 2*(0.5)^2 = 0.5... wait). McNemar: b=2, c=0 (assuming chunked only adds, never removes). Exact two-sided p = 2 * P(X ≤ 2 | n=2, p=0.5) = 2 * (1/4) = 0.5. Not significant at all. Hmm, but if we assume chunked ⊇ full (union is monotone), then all discordant are b=2, c=0, one-sided p = P(X=2|n=2,p=0.5) = 0.25. Still not significant. So the +0.045 estimate is statistically fragile.
+- Wait — but is union monotone? Chunked union should be a superset of full judging IF full judging is a single pass over the whole tree and chunked is per-chunk. But full judging might miss things due to attention dilution, so chunked could find more. Chunked shouldn't find fewer unless chunking loses cross-node context. So roughly monotone. OK.
+- The key structural point: **the union operation is not "9 chances to hit the same gold node" in the sense of independent retries — it's 9 different candidate nodes each being judged once.** The inflation mechanism is different: it's not that the same node gets 9 chances; it's that (a) each chunk's judge sees a smaller context and may apply a looser/stricter matching criterion, and (b) the *definition alignment layer* may resolve differently per chunk. So the bias is a **judge-criterion drift** bias, not a multiple-tries bias. Actually, the user's framing "9 次机会命中同一 gold 节点" is slightly off — but the conclusion (systematic overestimate) is right. I should correct the mechanism while confirming the direction.
+
+Hmm, actually there IS a multiple-chance mechanism: a gold node might be *approximately* represented by several different candidate nodes in the 1220-node pool (near-duplicates that survived dedup). Under full judging, the judge sees all of them and might judge the best one as "partial, not hit". Under chunked judging, the judge in chunk 3 sees only one weak candidate and might call it a hit because it lacks the comparison context. That IS effectively "multiple chances" — the union across chunks picks the most generous per-candidate judgment. This is a real and important mechanism. Confirm.
+
+- Also: chunked judging with 150 nodes/chunk on a *tree* — does chunking respect tree boundaries? If a chunk cuts mid-subtree, the judge loses parent context, which typically makes it *stricter* (can't see the node's role) or *looser* (can't see it's redundant). Direction unclear. But the empirical control says looser.
+- The claim "T0 与 Q7 用同一分块协议 → 跨域比较中协议偏置相消" — this is **not established**. Bias cancellation requires the bias to be equal in magnitude across domains. T0 has 1220 nodes / 9 chunks; Q7 has 1100 nodes / ~8 chunks. Similar chunk counts, so similar bias magnitude is *plausible*. But the bias depends on gold node difficulty distribution and candidate pool redundancy, which differ. So "相消" is an assumption, not a measurement. I'd mark this sub-claim as **uncertain / not established**.
+- Their honest re-reading: "若扣偏置约 0.83-0.88（仍 ≥0.8 量级，<0.9 严格线）". This is a self-admission that the headline number fails the original ≥0.9 criterion under a bias-corrected reading. That's honest but it means **the original goal is not met**. I should emphasize this.
+
+Verdict on Q2: **Confirm** (systematic overestimate exists; direction confirmed by their own control; magnitude uncertain; the "bias cancels across domains" claim is not established).
+
+**Challenge 3: Same-family judge (27B judging 27B) — systematic bias?**
+
+- This is a well-known issue: self-preference / self-recognition bias in LLM-as-judge. Same-family models share tokenization, stylistic priors, and often shared training corpora → they rate their own outputs higher.
+- The package itself provides evidence: cross-family judge (qwen4 judging 27B) gives 0.3846 vs same-family presumably ~0.63-0.93. That's a massive gap. But they attribute it to 8/56 JUDGE_ERROR (14% failure rate) — which alone can't explain 0.63 → 0.38. If 8 nodes are errors and counted as misses, that's 8/56 = 0.143 loss. 0.63 - 0.14 = 0.49, still above 0.38. So there's ~0.11 unexplained. Hmm, but the cross-family number 0.3846 — is it on single run or merged tree? Not stated. If it's on the merged tree (52/56 = 0.9286 same-family), then 0.3846 vs 0.9286 is a catastrophic gap that errors alone can't explain. This is a **major unresolved threat**: the headline number may be substantially judge-family-dependent.
+- Actually, the package says "跨族判官（qwen4 判 27B）= 0.3846 不可靠（8/56 JUDGE_ERROR），未解决". 0.3846 = 21.5/56? Let's see: 0.3846 * 56 = 21.54. Hmm, that's not an integer. Maybe it's 0.3846 of something else. 20/52 = 0.3846! Yes — 20/52 = 0.3846. So it's likely "of the 52 nodes hit by the same-family judge, the cross-family judge confirms only 20" — i.e., a **conditional agreement rate**. That's a devastating number: only 38% of the same-family "hits" are confirmed by a different model family. If that's the right reading, then the true hit rate could be as low as 20/56 = 0.357.
+
+Hmm, I should be careful — I don't know the exact denominator. But I should flag this: the number 0.3846 = 20/52 exactly, which suggests it's a conditional agreement on the 52 hits. If so, this is the single most damaging number in the package and it's been dismissed as "unreliable" without a proper investigation. I should raise this. Let me flag it as an ambiguity that must be resolved, and note that under the most damaging reading, the headline collapses.
+
+Actually let me double check other possibilities: 0.3846 could be 5/13, 10/26, 15/39, 20/52, 25/65, 30/78. With 56 nodes, 20/52 is the most plausible if the denominator is the hit count. Or it could be a mean over something. I'll present it as: "0.3846 恰好 = 20/52，强烈暗示这是在 52 个同族命中节点上的条件一致率" — and demand clarification.
+
+- Also: the "定义对齐层" (definition alignment layer) — this is a custom component in the judging pipeline. Custom judging components are a huge degree of freedom. If it was iterated on gold feedback, it's fitting. Not documented.
+- Also: "temp=0" doesn't remove bias, it just makes it deterministic. Deterministic ≠ unbiased.
+- Also: the judge is asked for per-node binary judgment on a 1220-node tree — the judge is effectively doing retrieval + matching. Same-family models may share the same "concept granularity" priors, so they may agree on what counts as a "node" being covered.
+
+Verdict on Q3: **Confirm** (systematic bias is highly likely and, more importantly, unquantified; the cross-family experiment as reported is not a valid rebuttal because it's confounded by 14% judge errors AND shows a catastrophic agreement rate that has been dismissed rather than investigated).
+
+**Challenge 4: Transferability to a new problem statement — what's my estimate?**
+
+Their Q7 data point: single run 0.6335 (matches T0's ~0.63), merged 0.7727 (vs T0's 0.9286). Gain +0.14 vs +0.30.
+
+My assessment:
+- One holdout is n=1. The 95% CI on 34/44 is roughly [0.63, 0.88] (Wilson). So Q7's true value could be anywhere in that range. Combined with T0's 52/56 CI [0.82, 0.98], the two are not even clearly distinguishable statistically! Let me check: 34/44 = 0.7727, Wilson 95% CI ≈ [0.631, 0.875]. 52/56 = 0.9286, Wilson CI ≈ [0.824, 0.977]. These barely overlap. A two-proportion test: p1=0.9286 (n=56), p2=0.7727 (n=44). Difference = 0.156. SE = sqrt(0.9286*0.0714/56 + 0.7727*0.2273/44) = sqrt(0.001184 + 0.003991) = sqrt(0.005175) = 0.0719. z = 0.156/0.0719 = 2.17. p ≈ 0.03. So marginally significant. But these are not independent samples in the usual sense (same pipeline, correlated), and the gold trees differ in structure. Still, the difference is only ~2 sigma. So "T0 vs Q7 是真能力差" is **overstated** — it's a marginal, single-sample difference.
+- Also confounded: T0 gold = 56 nodes, Q7 gold = 44 nodes. Different granularity, different domain (engineering decomposition vs laptop domain). The Q7 miss analysis (6/10 misses are "题面显式现状信号未展开") suggests a *fixable* structural defect. If fixed, Q7 might go up. So the transferability estimate isn't a fixed constant — it depends on whether the C5-C9 defect is fixed.
+- My estimate: for a *new, structurally similar* problem statement with the same frozen pipeline: **0.70–0.80**, point estimate ~0.75. For a structurally different problem (different decomposition axis, e.g., pure software/architecture vs physical reliability): could drop to 0.5–0.65. For a problem in the same domain family as T0 (reliability engineering): could be 0.85+.
+- Basis: (a) single-run capability is stable across domains (0.63 both) — this is the strongest evidence in the package and it's genuinely reassuring; (b) merge gain is domain-dependent and shrinks by half; (c) the merge gain is driven by pool diversity, which depends on how much "hittable" material the generator can produce that isn't already in a single run — this saturates when the single run already covers most of the gold; (d) with n=1 holdout, the estimate has huge uncertainty.
+- Important: the fact that single-run is 0.63 in both domains but merged differs (0.93 vs 0.77) means the *variance across runs* differs. In T0, the 15 runs presumably cover complementary parts of the gold (low overlap, high complementarity). In Q7, runs may be more redundant (all runs miss the same C5-C9 nodes). This is a **coverage-complementarity** property of the domain, not a property of the method. So "merge gain" is not a method property at all — it's a domain × generator interaction. That's a deep point: the method's headline metric is not a method invariant.
+
+Let me also compute: T0 single run mean 35/56 = 0.625. Q7 single run 0.6335. Remarkably close. But T0 union of 8 = 0.9286 while Q7 union of 8 = 0.7727. If we model: union ≈ 1 - (1-p)^k_eff where k_eff is effective independent coverage. T0: 1-(1-0.625)^k = 0.9286 → (0.375)^k = 0.0714 → k = ln(0.0714)/ln(0.375) = (-2.64)/(-0.98) = 2.69. Q7: 1-(1-0.6335)^k = 0.7727 → (0.3665)^k = 0.2273 → k = ln(0.2273)/ln(0.3665) = (-1.481)/(-1.004) = 1.475. So effective independent "tries" per run: T0 ≈ 2.7, Q7 ≈ 1.5. That's a big difference in complementarity. This supports my point: the merge gain is a complementarity property.
+
+Hmm, but this model is crude (nodes aren't independent, and per-node difficulty varies). Still, it's a useful diagnostic. I'll present it as a rough diagnostic, clearly labeled as such.
+
+Also: the 15-run union for T0 = 53, 8-run = 52. So going from 8 to 15 runs (+87% compute) gains +1 node. That means T0 is essentially saturated at 8. For Q7, we only have 8 runs — we don't know if 15 would give 38/44 or 36/44. **The Q7 experiment is not run-matched to T0's saturation point.** Actually wait — T0's headline 0.9286 is from 8 runs, and 15 runs gives 53. So 8 is the reported number. OK so they are matched at 8. Fine. But the point stands that Q7 at 8 runs may not be saturated.
+
+Another critical issue: **the Q7 holdout was run after seeing T0's results.** Is the pipeline truly frozen? They claim "同一冻结管线（零 T0 overlay、零 q7 特化）". But the C5-C9 finding came *from* Q7 — so Q7 is now a *development* set, not a holdout. Any future claim based on Q7 is contaminated. Also, the "下一步改进方向" (C5-C9 expansion) will be validated on Q7 → Q7 becomes train. This is a classic holdout-burn issue. I should flag it: **Q7 is now burned as a holdout.** A second, fresh holdout is required.
+
+Also: was the Q7 gold (44 nodes) available during the Q7 run? The judging requires gold. Yes, judging always requires gold — that's fine, it's the *generation* side that must be clean. But the *decision to run Q7* and the *interpretation* were informed by T0. That's meta-level leakage, mild.
+
+Let me also check the "半污染词表路线" — 53/56 vs general 52/56. The keyword table was tuned on gold-miss analysis. If the general route is only 1 node worse, then the contamination bought almost nothing → good news for integrity. But it also means the "semi-contaminated" arm provides no evidence of value. And critically: **if the keyword table was tuned on gold-miss analysis, and the general route was developed in parallel, was the general route's dedup threshold / DFS order also informed by gold-miss analysis?** The package says "合并侧 dedup 模式不引用 gold 结构" — but "不引用" is a claim about the code, not about the development history. The reviewer should note: the audit is a *statement*, not an *artifact*. No pre-registration, no git history, no timestamped config freeze is cited.
+
+Now, overall credibility assessment.
+
+Key verdicts:
+- The original goal (≥0.9 per-node hit, general method) is **NOT met**. 
+  - "≥0.9" holds only under: (a) best-of-8 union, (b) chunked-union judging with known optimistic bias, (c) same-family judge, (d) T0 domain only.
+  - "general" is falsified by their own Q7 data (0.77).
+  - Under bias correction, T0 ≈ 0.83–0.88 < 0.9.
+- What IS credible:
+  - Single-run capability ~0.63 replicates across two domains. This is a genuine, useful finding.
+  - The leak audit on the generation side (q-t0.txt only) is plausible and the general/semi-contaminated gap of 1 node is consistent with it.
+  - The honest self-downgrade in the update is a positive signal for research integrity.
+  - The C5-C9 finding is a real, actionable structural insight.
+- What is NOT credible / unresolved:
+  - Judge validity (same-family bias, 0.3846 cross-family agreement dismissed).
+  - Hyperparameter provenance (N=8, cap, chunk=150, dedup threshold, DFS order).
+  - Q7 holdout is now burned.
+  - The "bias cancels across domains" claim is unmeasured.
+  - No confidence intervals, no seed variance on the union metric, no pre-registration.
+
+Recommendations:
+1. Pre-register N and report the full N-curve (1,2,4,8,15) with CIs.
+2. Fix chunk size and report sensitivity (100/150/200/300) on T0.
+3. Run a proper cross-family judge with error handling (retry on JUDGE_ERROR, report agreement on the non-error subset, compute Cohen's kappa).
+4. Human-verify a stratified sample of ~30 nodes (15 hits, 15 misses) to calibrate the judge. This is the single highest-value experiment.
+5. Get a fresh holdout (Q8) that has never been inspected, run before any C5-C9 fix.
+6. Report the union metric under a "single-judge-pass, no union" protocol as the primary metric, chunked-union as secondary.
+7. Freeze and publish configs with timestamps.
+
+Let me also think about whether there's anything I should *deny* — the instruction says don't be wishy-washy. Let me make sure I take clear positions:
+
+Q1: Confirm (both parts). The "general" claim is falsified. Hidden fitting cannot be excluded and the burden is unmet.
+Q2: Confirm (direction). Deny the specific mechanism framing ("9 chances at the same node") as imprecise — the real mechanism is per-chunk criterion leniency + loss of cross-candidate comparison context. Deny the "bias cancels across domains" claim as unestablished.
+Q3: Confirm. And escalate: the 0.3846 number is more damning than the package admits.
+Q4: Give a number: ~0.75 [
