@@ -1035,3 +1035,8 @@
 - aprime 臂已启动（aprime2 运行中 PID 94999；aprime1=smoke 产物复用）。
   剩余：aprime2-8（7 run）+ 判分 + pass1 + ar2 臂（8 run）≈ 10-12h。
 - **关键悬念**：这 3 类乘积分解节点能否被判官判为 N-2 hit（r1 臂 8-union 揭晓）。
+
+### [15:32 12-17] aprime 臂进度：aprime1-3 完成，aprime4 运行中
+- aprime1(13:18 smoke 产物) / aprime2(13:50) / aprime3(15:10) 完成；aprime4 运行中(15:10 启动)。
+- 每 run ~30-80min。剩余 aprime4-8(5 run) + 判分 + pass1 + ar2 臂(8 run) ≈ 明早完成。
+- 链条健康：monitor(56206) + runner 活，无异常。
