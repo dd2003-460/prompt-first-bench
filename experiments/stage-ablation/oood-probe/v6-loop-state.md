@@ -1024,3 +1024,14 @@
 - smoke LLM 调用推进中（~1.1-19s/次）。链条自主跑 ~14-15h 过夜链。
 - **本轮已产出**：Q8 8-union=29/42=0.6905（头号盲测，<0.7 预注册档→general 降级）
   + 汇报骨架 Q8 节填数 + collect 脚本 hitset bug 修复 + 全编排追踪。
+
+### [13:23 12-17] ★ smoke 门禁 PASS + aprime 臂启动
+- **gate 结果**：nodes=160 (<600 ✓) + product_decomp_candidates=3 (≥1 ✓) → PASS。
+- **★ (a′) 结构性修改确实触发了 N-2 模式**（乘积分解节点自发出现）：
+  - N36: η_mem = η_access × η_parallelism（KV Gather 非连续访问效率损失）
+  - N39: η_compute = η_tensorcore × η_fusion（Tensor Core 峰值达成率）
+  - N61: η_compute = η_tensor_core_efficiency * η_memory_latency_hiding
+  - duty_sched_factors=0（占空比/调度效率另一模式未触发，gate 不要求）
+- aprime 臂已启动（aprime2 运行中 PID 94999；aprime1=smoke 产物复用）。
+  剩余：aprime2-8（7 run）+ 判分 + pass1 + ar2 臂（8 run）≈ 10-12h。
+- **关键悬念**：这 3 类乘积分解节点能否被判官判为 N-2 hit（r1 臂 8-union 揭晓）。
