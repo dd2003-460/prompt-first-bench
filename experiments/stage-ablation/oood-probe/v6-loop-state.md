@@ -963,3 +963,23 @@
   ② 杀旧 monitor(34811)；③ line 53 补 `--gold .../q8/tree.md`；④ 重启 monitor(56206)。
 - **其余判分核验**：aprime/ar2/pass1 三 T0 臂用默认 T0 gold = 正确（它们判 T0 树）。仅 Q8 需 q8 gold。
 - **教训**：跨域判分必须显式传 --gold；默认值(T0 gold)只对 T0 域安全。
+
+### [11:21 12-17] round 36：汇报骨架预搭 + 阈值一致性核验
+- **collect_chain_results.py 阈值与 chain-decision-framework.md 逐条核对一致**
+  （Q8 三档 0.9/0.7；r1 止损 N-2 miss 且 lost≥2；r2 D_crit 检验点）。
+- **回滚备份一致性**：.bak-pre-aprime 与 .bak-pre-aprime-real MD5 相同（3126422e...）→
+  框架写 -real、我验证的无后缀，两者等价，回滚安全。
+- **final-report-skeleton.md 预搭**（结构依据框架 §4）：一句话结论 / Q8 盲测 / 单 run 能力
+  / 6 项目标达成表 / 诚实边界 / 遗留。CHAIN COMPLETE 后直接填数出终稿。
+- **r8**：774 调用，ETA ~12:00-12:30。
+
+### [11:23 12-17] round 37：wait_final.sh 全编排追踪（98 行完整读）
+- **链条完整**：Phase1 等待(r7/r8+consensus800, 含 runner 死亡自愈重启 line 13-21) → Q8 8-union 构建
+  (line 32-50, 缺 run 只 WARN 不中断) → Q8 判分(已修 gold, line 53) → FINAL SCORES → smoke 门禁
+  (line 72-97) → aprime_r1_arm.sh(内含 pass1 Phase5 + ar2 Phase6) → CHAIN COMPLETE。
+- **ar2 启动链确认**：ar2_arm.sh 由 aprime_r1_arm.sh 尾部 Phase 6 调用（唯一引用处），无孤儿脚本。
+- **残余风险（不修，理由）**：smoke 门禁 FAIL 时 pass1（纯基线测量）被连带跳过。
+  ① 门禁 FAIL 概率低（此前 overlay 臂 candidates≥1 且 120 节点 ≪ 600 上限）；
+  ② 修运行中脚本有 bash 字节偏移风险（顺序读），杀/重启 monitor 收益不抵风险；
+  ③ 缓解=每轮巡检：门禁 ~1h 后才执行到，若 FAIL 当场手动补跑 per-run-pass1.sh（只判已有文件）。
+- **r8**：794+ 调用，接近完成。
