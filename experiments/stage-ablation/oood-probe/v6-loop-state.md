@@ -817,3 +817,40 @@
   **关键确认：fresh8 = r201-r208，全部早于 (a′) 修改（10:51）→ 0.9643 是干净 baseline 成绩。**
 - **审计瑕疵①②已修**：build-fresh8-union.sh 落盘（重建验证 2726/2726 一致）；chunked_judge.py 加 gold_fingerprint（sha256 前 16 位，备份 .bak-pre-fingerprint）。
 - **后台**：Q8 r8 仍在跑（rework 阶段）。monitor 链不变。
+
+### [11:00 12-17] round 21：全自动链闭环（smoke 门禁 → aprime 臂 → Pass@1 分布）
+- **全自动链已闭环**（追加进 wait_final.sh 尾部，tracked job 增量读取安全）：
+  Q8 r8 → Q8 8-union 判分 → 三组分数 → (a′) smoke → **门禁评估**（nodes<600 且 product_decomp_candidates≥1 → PASS）
+  → aprime_r1_arm.sh（8-run + union + judge + 止损检查 + **Phase 5 Pass@1 分布**）→ CHAIN COMPLETE。
+  门禁 FAIL（无触发或节点爆炸）→ 臂跳过，不浪费 4h+33h。
+- **per-run-pass1.sh 新增**：判 fresh8 r201-r208 八个单 run（chunk150），产出 pass1-distribution.txt：
+  Pass@1 分布（mean/std/min/max，把"单 run 天花板 0.63-0.65"从断言变 8 点实测）+
+  每 gold 节点 8-run 命中频率（stable≥5/8 vs stochastic 1-4/8 vs blind 0/8）= 压方差主杠杆的靶子图。
+  回应 ChatGPT 缺证据③（Pass@1/2/4/8 曲线）的 Pass@1 列。
+- **后台**：Q8 r8 仍在跑（rework 阶段）。整条链无人值守，CHAIN COMPLETE 后通知我。
+- **预计**：r8 ~1h → Q8 union 判分 ~1-2h → smoke ~30min → 门禁 → aprime 臂 8-run ~4h + judge ~数小时 + pass1 8 judge ~2h。
+  全部过夜跑完，明日可收全部结果。
+
+### [11:03 12-17] round 22：(a′)+(h) r2 组合臂上线，全自动链扩到双臂
+- **r2 overlay**：s1/prompts/p1h_index_t0_overlay.md.r2-base（3898B）= 当前 live overlay（含 (a′)）+ (h) 统计参数机制生成律（军师 strategist-miss2-strategy.md §修改2 原文，通道数上限 3）。
+- **ar2_arm.sh**：ar2_1..8 八 i.i.d. run → union → chunked_judge(150) → 止损检查（N-2 仍 miss 且 lost≥2 → 弃用）+ D_crit(N-1.1.2.2.3) 命中判定。接进 aprime_r1_arm.sh Phase 6（r1 臂 + pass1 之后）。
+- **实验矩阵定型**（全部无人值守）：
+  baseline fresh8 = 54/56 (0.9643) → r1 臂 (a′) 单变量 → r2 臂 (a′)+(h) 组合 → 单变量归因 = r2−r1 差集。
+  (h) 针对 8/8 run 全盲的 D_crit 真盲区，军师先验 40-60% 命中；(a′) 针对 N-2 复合系数折叠，风险低。
+- **隔离性**：r2 臂用独立 overlay 文件（.r2-base），live overlay 保持 (a′)-only 供 r1 臂用，两臂不互相污染。
+- **后台链**：Q8 r8 → Q8 8-union 判分 → 三组分数 → smoke → 门禁 → r1 臂(8run+judge) → pass1(8 judge) → r2 臂(8run+judge) → CHAIN COMPLETE。
+
+### [11:04 12-17] round 23：决策框架预注册 + 单 run 早期分布确认
+- **chain-decision-framework.md**（预注册，防临场偏袒）：Q8 同规模盲测三档判定（≥0.9 域无关坐实 / 0.7-0.9 部分 / <0.7 general 声明降级）+ r1/r2 止损执行规则 + 单变量归因（r2−r1 差集）+ 汇报模板 + 红线（止损必回滚不许再试、Q8<0.7 禁称域无关、JUDGE_ERROR>5% 标存疑）。
+- **单 run 早期分布**（5 个已有判分）：v6-bare 0.6154 / v6-deep 0.6731 / v6-mech 0.6731（52 标尺）/ overlay 0.6429 / overlay200 0.6250（56 标尺）→ 单 run 天花板 0.63-0.65 坐实，pass1-distribution.txt（链上）将给 8 点分布。
+- **Q8 基线参照**：q8-r1 单 run = 21/42 = 0.5000（42 节点标尺，Q8 域比 T0 难）；3-run union 0.667。r8 仍在跑（LLM 调用活跃，代理不健康自动降级 KB+本地通道=正常行为）。
+- **后台链**：无变化，Q8 r8 进行中。
+
+### [11:06 12-17] round 24：arena 审查分支同步三份新证据 + 第 5 问
+- **远端 arena-review-t0 更新**（bb838ead → 819d193b，gh REST 旁路 4 文件）：
+  REVIEW-TASK.md（追加第 5 问"单 run 天花板：ensemble 预算是能力还是掩盖缺陷" + 材料清单加 3 份新证据）
+  + leak-audit.md（无泄漏审计）+ cross-arm-blindspot.md（跨臂盲区）+ chain-decision-framework.md（决策框架）。
+  用户登录后挂载该分支即可看到完整证据链（含今天的独立审计）。
+- **本地 review-input/ 恢复自 git 历史**（3496d81cc，工作树原本缺失）并 commit。
+- **链条健康**：monitor PID 34811 活、r8 PID 90089 日志实时推进（edge-reclassify 阶段）、8787 UP。
+  monitor-final.log 停在 10:22 是正常的（该文件只在阶段切换时写行，r8 内部进度在 q8-holdout-r6-8.log）。
