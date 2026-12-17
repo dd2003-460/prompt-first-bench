@@ -952,3 +952,14 @@
   - 额外记录 dcrit_hit（N-1.1.2.2.3 是否被 (h) 门禁补上——r2 臂的核心检验点）✓。
 - **链条全 6 段审计完毕**：r8 ✓ Q8 union ✓ smoke 门禁 ✓ r1 臂 ✓ pass1 ✓ r2 臂。
 - **r8**：737 调用（~65-85%），ETA ~12:00-12:30。
+
+### [11:20 12-17] round 35 续：★ CRITICAL BUG 发现并修复（Q8 跨域盲测 gold 错配）
+- **发现**：wait_final.sh:53 判 Q8 8-union 时**没传 --gold**，而 chunked_judge.py:16 默认 GOLD=T0 56 节点树
+  → 会用 T0 硬件 gold 判手机域节点，头号跨域盲测数字全废（≈全 miss），决策框架会误判"不可泛化"。
+- **provenance 铁证**：3-union(28/42) 的 42 个 gold_id 与 bench/personal/gold/q8/tree.md 的 42 节点完全相等
+  → 手机 gold 文件存在且正确，3union 当时手动传对了，8union 漏传。
+- **修复**（L1 可逆，备份 wait_final.sh.bak-pre-goldfix）：
+  ① 确认 r8 runner ppid=1（launchd，nohup 独立）→ 杀 monitor 不影响 r8；
+  ② 杀旧 monitor(34811)；③ line 53 补 `--gold .../q8/tree.md`；④ 重启 monitor(56206)。
+- **其余判分核验**：aprime/ar2/pass1 三 T0 臂用默认 T0 gold = 正确（它们判 T0 树）。仅 Q8 需 q8 gold。
+- **教训**：跨域判分必须显式传 --gold；默认值(T0 gold)只对 T0 域安全。
