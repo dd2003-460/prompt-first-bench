@@ -50,7 +50,7 @@ print(f'wrote sm-q8-8union.json: {len(alln)} nodes from {len(runs)} runs')
 PYEOF
 
 echo "[monitor] judging Q8 8-run union (chunk 150)..."
-nohup python3 -u chunked_judge.py --run sm-q8-8union.json --out pernode-q8-8union.json --chunk 150 > judge-q8-8union.log 2>&1 &
+nohup python3 -u chunked_judge.py --run sm-q8-8union.json --out pernode-q8-8union.json --chunk 150 --gold /Users/a1-6/Desktop/workspace/pfb/bench/personal/gold/q8/tree.md > judge-q8-8union.log 2>&1 &
 JPID=$!
 echo "[monitor] q8-8union judge pid $JPID"
 wait $JPID
