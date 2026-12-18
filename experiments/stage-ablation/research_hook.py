@@ -317,7 +317,9 @@ def _bing_search(query, max_results=3):
     if not _probe_network():
         return []
     try:
-        url = ("https://www.bing.com/search?q=" + quote_plus(query) + "&setlang=en&count=" + str(max_results))
+        # 2026-12-18: 域名从 www.bing.com 换 cn.bing.com（CN 实测 200/0.3s，
+        # www.bing.com 在 CN 偶发慢/被重定向）。u=a1 解码逻辑不变。
+        url = ("https://cn.bing.com/search?q=" + quote_plus(query) + "&setlang=en&count=" + str(max_results))
         html_txt = _http_get(url, timeout=15)
         if html_txt is None:
             return []
@@ -328,7 +330,10 @@ def _bing_search(query, max_results=3):
             # 标题
             title_m = re.search(r'<h2[^>]*>.*?<a[^>]*>(.*?)</a>', block, re.DOTALL)
             title = re.sub(r'<[^>]+>', '', title_m.group(1)).strip() if title_m else ""
-            # 真实 URL：从 u=a1 参数解码
+            # 真实 URL：优先 u=a1 base64 解码（www.bing 重定向链接）；
+            # cn.bing 无 u=a1（实测 0 个），直接给明文 href → 回落取 href。
+            # 2026-12-18 根因：老代码只认 u=a1，cn.bing 上 real_url 恒空 →
+            # `if title and real_url` 恒假 → 整通道空手（死代码第二次死亡原因）。
             real_url = ""
             u_m = re.search(r'u=a1([A-Za-z0-9+/=]+)', block)
             if u_m:
@@ -338,6 +343,13 @@ def _bing_search(query, max_results=3):
                     real_url = base64.b64decode(b64).decode('utf-8', errors='replace')
                 except Exception:
                     pass
+            if not real_url and title_m:
+                # href 在 <a> 开标签属性里，不在 group(1)（标签间文本）——
+                # 2026-12-18 二次修正：取块内第一个绝对 href（b_algo 首个
+                # 绝对链接即结果页，实测 nvidia.cn 等）。
+                am = re.search(r'<a\b[^>]*href="(https?://[^"]+)"', block)
+                if am:
+                    real_url = _html.unescape(am.group(1))
             # snippet
             snip_m = re.search(r'<p[^>]*>(.*?)</p>', block, re.DOTALL)
             snippet = re.sub(r'<[^>]+>', '', snip_m.group(1)).strip()[:400] if snip_m else ""
@@ -499,16 +511,26 @@ def _probe_network():
     if now - _network_probe_at < _NETWORK_PROBE_TTL:
         return _network_healthy
     _network_probe_at = now
-    try:
-        r = subprocess.run(
-            ["curl", "-s", "-m", "8", "-o", "/dev/null", "-w", "%{http_code}",
-             "https://en.wikipedia.org"],
-            capture_output=True, text=True, timeout=10,
-        )
-        code = r.stdout.strip()
-        _network_healthy = code.startswith(("2", "3"))
-    except Exception:
-        _network_healthy = False
+    # 2026-12-18 修正：金丝雀从 en.wikipedia.org 换成 cn.bing.com。
+    # 根因：wikipedia 在 CN 被 GFW 直连超时（curl -m 8 → 000），探针一失败就置
+    # _network_healthy=False，把 wikipedia/DDG/Bing/WebFetch/深抓 5 个公网通道整体
+    # 判死刑——"all 5 failed" 是假象，实际是 1 个死金丝雀拖死全体。
+    # cn.bing 实测 200/0.3s（CN 最快公网），arxiv 200/0.6s 作二级金丝雀。
+    # 任一金丝雀活 → 网络健康（各通道自身仍有独立失败处理，这里只判"公网可达"）。
+    for canary in ("https://cn.bing.com", "https://arxiv.org"):
+        try:
+            r = subprocess.run(
+                ["curl", "-s", "-m", "8", "-o", "/dev/null", "-w", "%{http_code}",
+                 canary],
+                capture_output=True, text=True, timeout=10,
+            )
+            code = r.stdout.strip()
+            if code.startswith(("2", "3")):
+                _network_healthy = True
+                break
+            _network_healthy = False
+        except Exception:
+            _network_healthy = False
     if not _network_healthy:
         print("  [NET-PROBE] 代理不健康，跳过公网检索通道（降级 KB+本地）", file=sys.stderr)
     return _network_healthy
@@ -1112,6 +1134,18 @@ def research_hook(qid, question, max_results=8, enable_local=True):
         try:
             for r in _ddg_search(question, max_results=min(3, remaining)):
                 _add(r, "ddg")
+        except Exception:
+            pass
+
+    # ── 2.6 Bing（cn.bing，~0.3s，2026-12-18 接线）──
+    # _bing_search 此前是死代码（定义了从未被调用）。cn.bing 是 CN 最快公网通道
+    # （实测 200/0.3s），DDG lite 在 CN 常死（TLS 拒连 rc=35），所以 bing 排在
+    # DDG 之后补位：DDG 死时 bing 顶上，两者都活时 bing 提供第二独立源。
+    remaining = max_results - len(sources)
+    if remaining > 0:
+        try:
+            for r in _bing_search(question, max_results=min(3, remaining)):
+                _add(r, "bing")
         except Exception:
             pass
 
