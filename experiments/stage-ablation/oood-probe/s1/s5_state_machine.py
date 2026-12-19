@@ -98,6 +98,13 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # 2026-12-11: 跨阶段回退信号累积（verify 阶段模型可选 return_to="decompose"，
         # 主循环每轮 drain 模块级缓冲到这里，_decompose_layer 下一轮喂回分解 prompt）。
         self._pending_returns: list[dict] = []
+        # 2026-12-19: g-tier strict 模式的题面值豁免集——run 开始时从题面解析
+        # 数值常量，等式里的题面给定常数不需 param_table 声明。
+        if getattr(self.cfg, "use_evidence_tier", False):
+            import evidence_tier as _et
+            _qv = _et.register_question_values(question)
+            if _qv:
+                print(f"  [SM] tier: 题面值注册 {len(_qv)} 个: {_qv[:12]}", flush=True)
         # 防御：模块级缓冲跨实例共享，开关关时清掉残留，防上个开着的实例留下的
         # return 信号被无关实例意外消费（开关是实例级，缓冲是模块级）。
         if not getattr(self.cfg, "use_general_stages", False):
@@ -265,6 +272,43 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         # 从根节点开始写
         for root_id in roots:
             write_node_tree(root_id, base)
+
+    # 2026-12-19 D 指令"流式记录，checkpoint 多做点"：轮内流式快照。
+    # 轮末 _save_checkpoint 之外，每 SM_MID_CKPT_EVERY(默认 100) 个新节点写一份
+    # 扁平快照 sm-{qid}-r{rnd}.mid.json 到 ckpt 目录根。崩溃时 resume 优先读它
+    # （mtime 新于轮末 ckpt 即用），最坏损失从"一整轮(~5h)"降到 ~100 节点。
+    # 轮末正常落盘后轮 ckpt 更新 → resume 自动忽略 mid（mtime 旧），无需清理。
+    def _save_mid_checkpoint(self, rnd: int):
+        import os, time
+        ckpt_dir = os.environ.get("SM_CKPT_DIR", "checkpoints")
+        mid_path = os.path.join(ckpt_dir, f"sm-{self.qid}-r{rnd}.mid.json")
+        # meta 字段与轮末 ckpt 对齐（resume 时 mid 可完整替代轮末 ckpt）
+        payload = {
+            "mid": True,
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "qid": self.qid,
+            "question": self.question,
+            "round": rnd,
+            "state": self.state.value,
+            "dropped_redundant": self.dropped_redundant,
+            "leak_hits_total": self.leak_hits_total,
+            "network_degraded": self.network_degraded,
+            "objective": self.objective,
+            "objective_mode": self.objective_mode,
+            "challenge_log": self.challenge_log,
+            "rework_events": self.rework_events,
+            "contradiction_events": self.contradiction_events,
+            "n_nodes": len(self.nodes),
+            "nodes": [vars(n) for n in self.nodes],
+        }
+        tmp = mid_path + ".tmp"
+        os.makedirs(ckpt_dir, exist_ok=True)
+        with open(tmp, "w") as f:
+            json.dump(payload, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, mid_path)
+        print(f"  [SM] mid-ckpt r{rnd}: {len(self.nodes)} nodes → {mid_path}", flush=True)
 
     def _load_checkpoint(self, path: str):
         """从树形目录结构加载 checkpoint。兼容旧单文件 JSON 和旧 nodes/ 格式。
@@ -968,6 +1012,24 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
 
             self.nodes.extend(deduped)
 
+            # ── 2026-12-19 D 指令"流式记录，checkpoint 多做点"：轮内流式快照 ──
+            # 每跨过 SM_MID_CKPT_EVERY(默认100) 个节点边界写一份扁平 mid ckpt。
+            # 崩溃时 resume 优先读 mid（mtime 新于轮末 ckpt），最坏损失 ~100 节点。
+            import os as _os_mid
+            try:
+                _mid_every = int(_os_mid.environ.get("SM_MID_CKPT_EVERY", "100"))
+            except ValueError:
+                _mid_every = 100
+            if _mid_every > 0 and deduped and \
+                    (len(self.nodes) - len(deduped)) // _mid_every != len(self.nodes) // _mid_every:
+                self._save_mid_checkpoint(rnd)
+            # SIGUSR1 手动快照（2026-12-19 D 指令"不打断就存"）：
+            # kill -USR1 <pid> 置位，这里消费 → 落一份 mid 快照，进程不停。
+            if getattr(self, "_sigusr1_save", False):
+                self._sigusr1_save = False
+                self._save_mid_checkpoint(rnd)
+                print("  [SM] SIGUSR1 manual snapshot done", flush=True)
+
             # ── J_decomp: 边际信息增益（记录用）──
             gain = marginal_gain(
                 [n.claim for n in deduped],
@@ -1024,7 +1086,25 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # ── VERIFY ──
             self.state = State.VERIFY
             if deduped:
-                self._verify_batch(deduped)
+                # 2026-12-19 D 指令"流式记录"：verify 是分块耗时大头（一轮数小时），
+                # 整轮一次 _verify_batch 期间崩溃 = 全轮丢失。分块核验（每块
+                # SM_MID_CKPT_EVERY 个），每块后写 mid 快照。verify_node 逐节点独立，
+                # 分块与整批语义等价（confirmed/status 均为节点级/追加式）。
+                try:
+                    _vchunk = int(os.environ.get("SM_MID_CKPT_EVERY", "100"))
+                except ValueError:
+                    _vchunk = 100
+                if _vchunk > 0 and len(deduped) > _vchunk:
+                    for _i in range(0, len(deduped), _vchunk):
+                        self._verify_batch(deduped[_i:_i + _vchunk])
+                        self._save_mid_checkpoint(rnd)
+                        # SIGUSR1 手动快照：verify 是耗时大头，信号常在这里等消费
+                        if getattr(self, "_sigusr1_save", False):
+                            self._sigusr1_save = False
+                            self._save_mid_checkpoint(rnd)
+                            print("  [SM] SIGUSR1 manual snapshot done (verify chunk)", flush=True)
+                else:
+                    self._verify_batch(deduped)
 
             # ── 父节点级核验（2026-11-18 D提议）──
             # 一个父节点下所有子节点都 verify 完 + 正交/完备/冗余检查通过后，
@@ -1079,6 +1159,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 树内节点互相打架（N22 带宽 3.35TB/s vs N89 通信量差 1000 倍这类）没人抓。
             # 度量：contradiction_rate + fix_success_rate（定向修复后转 verified 比例）。
             self._scan_contradictions(rnd)
+            # 2026-12-19: 证据层 gate g-tier (cfg.use_evidence_tier 开时，默认关)。
+            # 放矛盾扫描之后：CAP/PROMOTE 需要未消解矛盾集合做豁免输入。
+            # 纯机械（evidence_tier.py），零 LLM。
+            self._maybe_tier_gate(rnd)
 
             # ── 记录 ──
             sa = S_alpha_corrected(
@@ -1271,6 +1355,15 @@ if __name__ == "__main__":
     # ckpt/final json 落 stage-ablation/（与 gpu run 同目录），不再依赖进程 cwd。
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     sm = DecompStateMachine(q, qid=qid)
+    # SIGUSR2 手动快照（2026-12-19 D 指令"不打断就存"）：
+    # kill -USR2 <pid> → 主循环在下一个节点边界落 mid 快照，进程不停。
+    # 注：SIGUSR1 已被 faulthandler 占用（stale-dump 诊断），故用 USR2。
+    # handler 只置布尔标志（信号安全），落盘在主循环消费点做。
+    import signal as _sig
+    def _sigusr2_handler(signum, frame):
+        sm._sigusr1_save = True
+    _sig.signal(_sig.SIGUSR2, _sigusr2_handler)
+    print("[SM] SIGUSR2 registered: kill -USR2 <pid> = 手动落盘不停进程", flush=True)
     # --anchor-file PATH: 意图锚点探针 (OBJHACK H1 机制升级, 2026-11-27)。
     # 把锚点文本追加到 sm.question → 每轮 prompt 可见 (L1 + 下游分解/verify 都用 self.question)。
     # 关键: sm 已用原题 q 构造, self.entities 基于原题 (不含锚点) → 锚点不污染 leak_check。
@@ -1305,6 +1398,16 @@ if __name__ == "__main__":
         elif v.startswith("--beta="):
             sm.cfg.redundancy_penalty_beta = float(v.split("=", 1)[1])
     verify_only = "--verify-only" in flags
+    # --use_<field>: 通用 cfg 布尔开关透传（2026-12-19: 反枚举 A/B 重启用）。
+    # 例 --use_inst_layer_sep --use_workpoint_rule --merge_workpoint_siblings。
+    # 只认 ObjectiveConfig 上已存在的 bool 字段，未知字段忽略（防 typo 静默）。
+    import dataclasses as _dc
+    _bool_fields = {f.name for f in _dc.fields(sm.cfg)
+                    if f.type is bool or f.type == "bool"}
+    for f in list(flags):
+        if f.startswith("--") and f[2:] in _bool_fields:
+            setattr(sm.cfg, f[2:], True)
+            print(f"[SM] cfg flag on: {f[2:]}", flush=True)
     obj_mode_flag = next((f.split("=", 1)[1] for f in flags if f.startswith("--obj-mode=")), "formula")
     sm.objective_mode = obj_mode_flag  # #31 消融臂: formula(默认) / text
     if resume_from:
@@ -1363,6 +1466,37 @@ if __name__ == "__main__":
         # 跳过 L1 后主循环从 frontier 继续核验/重拆。这里只校验 ckpt 合法性。
         if meta.get("state") not in (None, "rework", "done", "decompose", "verify"):
             print(f"[SM] WARNING: unexpected state in ckpt: {meta.get('state')!r}", flush=True)
+        # 2026-12-19 D 指令"流式记录"：mid 快照优先恢复。
+        # 崩溃时轮末 ckpt 是上一轮的，mid（轮内每 100 节点一份）更新 → 用它恢复，
+        # 最坏损失 ~100 节点。崩溃轮号可能 ≠ resume ckpt 轮号（崩溃发生在 r{base+1}
+        # 轮内，resume 传的是 r{base}），所以 glob 全部 mid 取 mtime 最新且新于
+        # ckpt 的那份（轮末正常落盘后 mid 变旧，自动被忽略，无需清理）。
+        import glob as _glob_mid
+        _best_mid = None
+        for _mp in _glob_mid.glob(f"checkpoints/sm-{qid}-r*.mid.json"):
+            if os.path.getmtime(_mp) > os.path.getmtime(resume_from):
+                if _best_mid is None or os.path.getmtime(_mp) > os.path.getmtime(_best_mid):
+                    _best_mid = _mp
+        if _best_mid:
+            _mid = json.load(open(_best_mid))
+            _mid_nodes = _mid.get("nodes", [])
+            _before = {n.id: n for n in sm.nodes}
+            _added = 0
+            for nd in _mid_nodes:
+                if nd["id"] in _before:
+                    _before[nd["id"]].__dict__.update(nd)
+                else:
+                    sm.nodes.append(NodeRecord(**nd))
+                    _added += 1
+            # 计数器/事件以 mid 为准（比 ckpt 新）
+            sm.dropped_redundant = _as_int(_mid.get("dropped_redundant", sm.dropped_redundant))
+            sm.leak_hits_total = _as_int(_mid.get("leak_hits_total", sm.leak_hits_total))
+            sm.contradiction_events = _mid.get("contradiction_events", sm.contradiction_events)
+            sm.rework_events = _mid.get("rework_events", sm.rework_events)
+            _mnid = max((int(str(n.id).lstrip("N")) for n in sm.nodes if str(n.id).lstrip("N").isdigit()), default=0)
+            sm._nid = max(getattr(sm, "_nid", 0), _mnid)
+            print(f"[SM] mid-ckpt resume: {len(_mid_nodes)} nodes @ r{_mid.get('round')} "
+                  f"(+{_added} since round-end ckpt) from {_best_mid}", flush=True)
         print(f"[SM] resumed from {resume_from}: {len(sm.nodes)} nodes @ r{meta['round']}", flush=True)
     if no_verify:
         # Monkey-patch: 跳过联网检索，但所有节点仍过 LLM 核验（AC3 需要真实 evidence）

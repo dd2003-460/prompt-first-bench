@@ -17,12 +17,14 @@ def main():
     out = subprocess.run(["git", "status", "--porcelain", "-z"],
                          capture_output=True).stdout.split(b"\0")
     pys, mds = set(), set()
+    staged = []
     for item in out:
         if len(item) <= 3:
             continue
         p = item[3:].decode(errors="replace")
         if not os.path.exists(p):  # 被删的文件没有可检查内容，跳过
             continue
+        staged.append(p)
         if p.endswith(".py"):
             pys.add(p)
         elif p.endswith(".md") and p.startswith("tasks/"):
@@ -35,6 +37,19 @@ def main():
             return 1
     if pys:
         print(f"[precommit] OK ({len(pys)} .py compiled)")
+    # 4. 通用 prompt 层域污染扫描（2026-12-19 通电：此前 pollution_scan 只在
+    #    report 模式跑，pre-commit 不拦——gate 设计存在但从未生效，域词一路焊进
+    #    通用层）。staged 文件碰 s1/prompts/ 即跑 strict：allowlist/域包外命中 = 拒。
+    prompt_files = [p for p in staged if "/s1/prompts/" in p and p.endswith((".md", ".tpl"))]
+    if prompt_files:
+        scan = "experiments/stage-ablation/oood-probe/s1/pollution_scan.py"
+        if os.path.exists(scan):
+            r = subprocess.run([sys.executable, scan, "--strict"], capture_output=True)
+            if r.returncode != 0:
+                print(f"[precommit] REJECT pollution-scan (strict):\n{r.stdout.decode()[:2000]}")
+                print("[precommit] 修复：域词迁域包（*_t0_overlay.md / domain-lexicon），或误报走 ALLOWLIST 登记+注释")
+                return 1
+            print(f"[precommit] OK (pollution-scan strict, staged prompts: {len(prompt_files)})")
     mds = sorted(mds)
     if mds:
         r = subprocess.run([sys.executable, "scripts/claim-gate.py"] + mds,

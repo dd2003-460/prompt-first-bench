@@ -458,6 +458,36 @@ class VerifyReworkMixin:
             self.confirmed.append((node.id, node.corrected_claim, status))
         return batch
 
+    def _maybe_tier_gate(self, rnd: int):
+        """证据层 gate (cfg.use_evidence_tier 开时，默认关 = 行为不变)。
+
+        每轮 verify 之后调一次（紧跟矛盾扫描之后）：
+          1. CAP: tier 2/3 的 verified → degraded（自标注后门堵死）
+          2. PROMOTE: tier 0（机械闭合）的 degraded 且无未消解矛盾 → verified
+        纯机械（evidence_tier.py 单源），零 LLM。
+        """
+        if not getattr(self.cfg, "use_evidence_tier", False):
+            return
+        import evidence_tier as _et
+        contra_ids = frozenset(
+            k for ev in self.contradiction_events if not ev.get("fixed")
+            for k in ("a", "b"))
+        strict = getattr(self.cfg, "use_evidence_tier_strict", True)
+        caps = _et.apply_tier_cap(self.nodes, strict=strict)
+        ups = _et.promote_tier0(self.nodes, contra_ids, strict=strict)
+        if caps:
+            print(f"  [SM] r{rnd} tier-cap: {len(caps)} verified→degraded "
+                  f"(tier2/3): {[c[0] for c in caps][:10]}", flush=True)
+        if ups:
+            print(f"  [SM] r{rnd} tier-promote: {len(ups)} degraded→verified "
+                  f"(tier0 机械闭合): {[u[0] for u in ups][:10]}", flush=True)
+        for c in caps:
+            self.rework_events.append({"type": "gate_tier_cap", "node_id": c[0],
+                                       "ok": True, "detail": f"t{c[3]}"})
+        for u in ups:
+            self.rework_events.append({"type": "gate_tier_promote", "node_id": u[0],
+                                       "ok": True, "detail": "t0"})
+
 
     def _verify_parent_nodes(self):
         """父节点级核验（2026-11-18 D提议）。
@@ -913,6 +943,7 @@ class VerifyReworkMixin:
     def _rework_directed(self, node: "NodeRecord", events: list[dict]) -> bool:
         """D34: 定向矛盾修正——拿双方 evidence 让 LLM 裁决，产出修正 claim + 新检索词。"""
         from harness_backend import call_llm as _cll  # 2026-12-11: 可插拔后端 (默认 Local, 零行为变化)
+        import evidence_tier as evidence_tier_mod  # 2026-12-19: g-tier 裁决输入
         by_id = {n.id: n for n in self.nodes}
         blocks = []
         for ev in events[:3]:
@@ -921,9 +952,15 @@ class VerifyReworkMixin:
             if not other:
                 continue
             a_node = by_id.get(ev["a"])
+            # 2026-12-19: 证据层 tier 行（g-tier 开时）——裁决输入从自由文本换成
+            # 机械 tier 字段，全序 0<1<2<3 在此作可信度输入。
+            a_tier = f"\n  {evidence_tier_mod.tier_line(a_node)}" if (
+                getattr(self.cfg, "use_evidence_tier", False) and a_node) else ""
+            b_tier = f"\n  {evidence_tier_mod.tier_line(other)}" if (
+                getattr(self.cfg, "use_evidence_tier", False)) else ""
             blocks.append(
-                f"节点A {ev['a']}: {ev['a_claim']}\n  evidence: {(a_node.evidence[:200] if a_node else '（缺失）')}\n"
-                f"节点B {ev['b']}: {ev['b_claim']}\n  evidence: {other.evidence[:200]}\n"
+                f"节点A {ev['a']}: {ev['a_claim']}\n  evidence: {(a_node.evidence[:200] if a_node else '（缺失）')}{a_tier}\n"
+                f"节点B {ev['b']}: {ev['b_claim']}\n  evidence: {other.evidence[:200]}{b_tier}\n"
                 f"矛盾描述: {ev['desc']}"
             )
         prompt = prompts.contradiction_adjudication_prompt(blocks, node.id, node.claim)

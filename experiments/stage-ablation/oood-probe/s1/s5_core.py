@@ -243,6 +243,20 @@ class ObjectiveConfig:
     # 集合节点: 代表节点改集合 claim + 冗余兄弟 wpoint=True (叶子化, 不再生子)。
     # 幂等: gate_enum 计数 + wpoint 标记。默认关 = 既有臂行为字节级不变。
     use_anti_enumeration: bool = False
+    # ── 证据层 g-tier (2026-12-19 D 指令: "来源排序可以，并且真实推理只能用 0/1") ──
+    # 12-19 实证：source 由模型自填（87% 自标 knowledge），经验事实排除条款被
+    # knowledge 豁免绕穿——671MB 阵营（漏乘 32 层）全 verified 零检索，唯一真检索
+    # 的 N358（16GB 正确值）反被误降。本开关把 source 判定从模型手里收走
+    # (evidence_tier.py, 零 LLM 单源)：
+    #   tier 0 = 机械闭合 (mech_closure 通过, 算术闭合=实测)
+    #   tier 1 = 权威来源 (题面给定 / arXiv / 官方规格页, 域名表可域包注入)
+    #   tier 2 = 转述/来源无关;  tier 3 = 含数值零来源 (自标注后门)
+    # 规则：verified 资格二值化——只有 tier 0/1 能支撑 verified，tier 2/3 上限
+    # degraded (CAP)；tier 0 的 degraded 且无未消解矛盾 → verified (PROMOTE)。
+    # tier 1 不自动晋升（来源相关性机械层裁定不了，留给 LLM verify）。
+    # 裁决 prompt 注入双方 tier 行（全序 0<1<2<3 只在裁决时作可信度输入）。
+    # 默认关 = 既有臂行为字节级不变。
+    use_evidence_tier: bool = False
     # 层门禁 g-layer (2026-12-13 D 指令: "每一次的层分解完成后都调用 gate,
     # 检查包括完备性(例外)、正交性, 保证每一层正确性")。
     # 每轮 DECOMPOSE 产出子节点后, 对每个刚展开的父节点 LLM 判
@@ -934,6 +948,10 @@ class NodeRecord:
     # 生成端结构化契约 (design §1.3, D 12-10): LLM 只吐语义字段, 机械层直接读 formula (零 NLP)。
     # 三者皆默认空 → 旧 run / 未升级的臂不受影响 (字段缺失时机械层 fallback 到 claim 正则)。
     formula: str = ""        # 定量结论的公式形式 `量 = 表达式` (机械层判, 零 NLP)
+    # 2026-12-19: 参数表 (D 12-19 "候选 gpu 应该只是作为函数的索引" 的落点)——
+    # 节点引用的常数声明 [{name, value, unit, source}]。evidence_tier tier 0
+    # 要求等式里的非常面常数在此表内且 source 权威/题面，否则只算闭合不算实测。
+    param_table: list = field(default_factory=list)
     description: str = ""    # 一句话文字描述 (语义层判)
     reasoning: str = ""      # 推理链: 依据什么/怎么算的 (语义层判)
     retrieval_sources: list = field(default_factory=list)  # D32: 该节点实际拿到的来源 [{url,type,title}]——信息获取度量的原料

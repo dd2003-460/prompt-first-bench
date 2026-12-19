@@ -38,12 +38,21 @@ def synthesize_answer(question: str, nodes: list, qid: str) -> dict:
     by_lv = defaultdict(list)
     for n in nodes:
         by_lv[n.level].append(n)
+    # 2026-12-19: g-tier 开时 fact table 每行带机械 tier 行——
+    # P4 综合时 LLM 能看到"这个数值是机械闭合/权威/转述/无来源"，
+    # 而不是只看到 status 标签（status 已被自标注后门污染过）。
+    _tier_on = _os.environ.get("SM_EVIDENCE_TIER", "") == "1"
     parts = []
     for lv in sorted(by_lv, key=lambda x: str(x).lstrip("L")):
+        _tier_lines = []
+        if _tier_on:
+            import evidence_tier as _et
+            _tier_lines = [f"    {_et.tier_line(n)}" for n in by_lv[lv]]
         seg = "\n".join(
             f"{n.id} ({lv}): {n.corrected_claim or n.claim}  "
             f"[status={n.status}; evidence: {(n.evidence or '')[:80]}]"
-            for n in by_lv[lv])
+            + (f"\n{_tl}" if _tier_lines else "")
+            for n, _tl in zip(by_lv[lv], _tier_lines or [""] * len(by_lv[lv])))
         # 2026-11-16 fix: 截断时保头不保尾——公式/数值集中在前段，
         # 尾部多为检索来源列表和重复性节点。旧逻辑 seg[:6000] 保头，
         # 但 L4 有 97 节点 24K chars，截断后丢失的恰是后半段的

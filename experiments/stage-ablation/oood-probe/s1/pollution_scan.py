@@ -18,6 +18,7 @@
 改为"pack 文件含四轴"，否则分层做完 smoke 直接挂。
 """
 import sys
+import re
 from pathlib import Path
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -28,6 +29,11 @@ ALLOWLIST = {
     "p1h_index.md",   # 缺口 #5：mech6 七门禁域词汇，待 r9 元门禁+域包分层
     "p1_decompose.md",  # 误报：T26 通用规则里"单卡80GB显存"仅作举例，非域门禁内容
 }
+
+# 域包文件（12-19 修）：命中域词是合法的（它们就是域内容本体），
+# strict 模式下不算 offender。此前 overlay 文件既不在 allowlist 也不排除，
+# strict 模式永远红灯——这是 strict 从没翻开的结构性原因之一。
+OVERLAY_RE = re.compile(r"(?:_t0_|_t\d+_overlay|axes_t\d|domain-lexicon)")
 
 
 def load_lexicon():
@@ -64,9 +70,11 @@ def main():
     offenders = []
     for fname, fh in hits.items():
         total = sum(fh.values())
-        tag = "allowlist" if fname in ALLOWLIST else "OFFEND"
+        is_allow = fname in ALLOWLIST
+        is_overlay = bool(OVERLAY_RE.search(fname))
+        tag = "allowlist" if is_allow else ("domain-pack" if is_overlay else "OFFEND")
         print(f"  [{tag}] {fname}: {total} 命中 — {fh}")
-        if fname not in ALLOWLIST:
+        if not is_allow and not is_overlay:
             offenders.append(fname)
     if strict and offenders:
         print(f"[pollution] STRICT FAIL: {offenders} 在 allowlist 外命中域词")
