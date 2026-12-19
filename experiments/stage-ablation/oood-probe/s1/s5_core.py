@@ -117,6 +117,14 @@ class ObjectiveConfig:
     # 开时：lv_max >= max_depth 不再 break；frontier 中增益 < gain_threshold 的节点
     # 自然退出（不再生子），增益高的继续深挖。默认关 = 行为字节级不变。
     use_gain_depth_gate: bool = False
+    # TASK-SM-GOLD-FULL-DESIGN #3 (D 2026-12-20): 分支均衡 frontier 选择。
+    # 开时正常路径 frontier 不再取"最大层全展开"，改用 balanced_frontier_select
+    # （分支深度 deficit + 公式变量缺口排序取 top-k）。治 anti-r4 实测病灶：
+    # 厚分支正反馈霸占算力、薄分支（可靠性/热/算子链）饿死。
+    # 默认关 = 行为字节级不变。
+    use_balanced_frontier: bool = False
+    balanced_frontier_k: int = 12      # 每轮最多展开多少个候选（>0 才生效）
+    balanced_gap_weight: float = 0.5   # 公式变量缺口在 score 里的权重
     max_kids_per_parent: int = 8      # 单父节点子节点上限（正交维度数；2026-11-11 D 指出 18-21 是扁平化，正常应 ~6×6×6）
     redundancy_penalty_beta: float = 3.0   # 2026-11-11 标定：full-pair mean Jaccard≈0.015 @n=117，β=3 使罚项≈5（structural 的 5%）；旧值 0.3 罚项仅 0.5，形同虚设
     # ── T-PR-15 修法（2610.33512 F_β 证据）：recall 型 S_α → recall×precision 型 ──
@@ -933,6 +941,96 @@ class State(Enum):
     VERIFY = "verify"
     REWORK = "rework"
     STOP = "stop"
+
+
+# ── TASK-SM-GOLD-FULL-DESIGN #3 (D 2026-12-20): 分支均衡 frontier 选择（0 LLM）──
+# 病灶（anti-r4 实测）："最大层全展开"正反馈——节点多的分支每轮贡献最多可展开
+# 节点，越挖越多（N1 物理容量 258 节点/平均深 6.7），薄分支饿死（N4 可靠性 9 节点/
+# 平均深 3.4）。20 个 gold miss 全落在饿死的分支上。
+# 修法：开放候选（未展开叶子）按 "分支深度 deficit + 公式变量缺口" 排序取 top-k。
+# deficit = 最深分支深度 - 本分支平均深度（deficit 大 = 分支浅 = 优先吃算力）。
+# 纯机械：只读 level/parent_ids/formula/param_table/status，0 LLM。
+_BAL_PROSE_VARS = frozenset({
+    "Actually", "But", "Given", "Assuming", "The", "If", "When", "Where",
+    "where", "Due", "However", "So", "Note", "Since", "With", "As", "For",
+    "and", "or", "in", "of", "to", "a", "the", "is", "are", "be", "its",
+    "this", "that", "than", "then", "else", "via", "per", "about",
+})
+
+
+def _bal_formula_gap(node, defined_syms: set) -> int:
+    """公式自由变量缺口：RHS 符号 - 树内已定义符号 - 散文词。0 = 闭合/无公式。"""
+    f = (node.formula or "").strip()
+    if not f or "=" not in f:
+        return 0
+    syms = {s for s in re.findall(r"[A-Za-z][A-Za-z0-9_]*", f.split("=", 1)[1])
+            if not re.fullmatch(r"[0-9.eE+-]+", s)}
+    return len(syms - defined_syms - _BAL_PROSE_VARS)
+
+
+def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
+    """分支均衡 frontier：返回按优先级排序的 top-k 开放节点（未展开叶子）。
+
+    候选 = 无子节点 且 非 degraded/wpoint 的节点；
+    score = 分支 deficit + gap_weight * 公式变量缺口。
+    单节点分支不参与 deficit（无兄弟可比，deficit=0）。
+    调用方沿用既有 T20/gate 管线（INST 叶子化等在后面照常过滤。
+    """
+    by_id = {n.id: n for n in nodes}
+    children = {}
+    for n in nodes:
+        for p in (n.parent_ids or []):
+            children.setdefault(p, []).append(n.id)
+
+    def branch_of(nid):
+        cur, seen = nid, set()
+        while cur and cur in by_id and cur not in seen:
+            seen.add(cur)
+            nn = by_id[cur]
+            if str(nn.level) == "L1":
+                return cur
+            ps = nn.parent_ids or []
+            cur = ps[0] if ps else None
+        return None
+
+    def depth_of(nid):
+        d, cur, seen = 0, nid, set()
+        while cur and cur in by_id and cur not in seen:
+            seen.add(cur)
+            d += 1
+            ps = by_id[cur].parent_ids or []
+            cur = ps[0] if ps else None
+        return d
+
+    branch_depths = {}
+    for n in nodes:
+        b = branch_of(n.id)
+        if b:
+            branch_depths.setdefault(b, []).append(depth_of(n.id))
+    ref_depth = max((max(v) for v in branch_depths.values()), default=0)
+
+    defined = set()
+    for n in nodes:
+        f = (n.formula or "").strip()
+        if "=" in f:
+            defined.add(f.split("=", 1)[0].strip())
+        for pt in (n.param_table or []):
+            if isinstance(pt, dict) and pt.get("name"):
+                defined.add(pt["name"])
+
+    cands = []
+    for n in nodes:
+        if children.get(n.id):
+            continue  # 已展开过
+        if n.status == "degraded" or getattr(n, "wpoint", False):
+            continue
+        b = branch_of(n.id)
+        ds = branch_depths.get(b, [])
+        deficit = (ref_depth - sum(ds) / len(ds)) if len(ds) >= 2 else 0.0
+        score = deficit + gap_weight * _bal_formula_gap(n, defined)
+        cands.append((score, n.id, n))
+    cands.sort(key=lambda t: (-t[0], t[1]))
+    return [n for _, _, n in cands[:k]]
 
 
 @dataclass

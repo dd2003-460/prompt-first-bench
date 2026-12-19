@@ -51,7 +51,7 @@ from s5_core import (  # noqa: F401
     _wp_head, is_workpoint, _skeleton, _wp_quant_tier,
     find_wp_merge_groups, make_wp_table_record,
     judge_necessary_batch, judge_necessary, classify_edge, classify_edge_var,
-    redundancy_score, S_alpha_corrected,
+    redundancy_score, S_alpha_corrected, balanced_frontier_select,
     State, NodeRecord, SMResult,
     _gate_h_audit_reason, GATE_H_ASSIGNED_RE,
 )
@@ -636,8 +636,19 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
 
             # 正常路径 frontier (修复模式未强制时)
             if not self._frontier_forced:
-                frontier = [n for n in self.nodes
-                            if int(str(n.level).lstrip("L")) == lv_max]
+                if (getattr(self.cfg, "use_balanced_frontier", False)
+                        and getattr(self.cfg, "balanced_frontier_k", 0) > 0):
+                    # TASK-SM-GOLD-FULL-DESIGN #3: 分支均衡选择替代"最大层全展开"。
+                    # 候选不限于最大层（薄分支的开放叶子往往在浅层），
+                    # 后续 T20 INST/工作点过滤照常生效。
+                    frontier = balanced_frontier_select(
+                        self.nodes, self.cfg.balanced_frontier_k,
+                        getattr(self.cfg, "balanced_gap_weight", 0.5))
+                    print(f"  [SM] balanced-frontier r{rnd}: top-{len(frontier)} "
+                          f"{[(n.id, n.level) for n in frontier][:12]}", flush=True)
+                else:
+                    frontier = [n for n in self.nodes
+                                if int(str(n.level).lstrip("L")) == lv_max]
             self._frontier_forced = False
 
             # ── T20b 改动2-ii: 实例化层分离（"实例化是叶子不是分支"）──
