@@ -1242,6 +1242,14 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         except Exception as _ve:
             print(f"  [SM] final-verify-drain failed (ignored): {_ve}", flush=True)
 
+        # 12-19 修: drain 在主循环 STOP 后又 verify 了一批积压 pending，
+        # 这批新 verified 节点此前没经过 tier gate（探针实测 25 个
+        # strict tier>=2 的 verified 漏网全来自这里）。drain 后补跑一次。
+        try:
+            self._maybe_tier_gate(rnd=-1)
+        except Exception as _tg:
+            print(f"  [SM] post-drain tier-gate failed (ignored): {_tg}", flush=True)
+
         # 值传播一致性 (咨询级, 2026-12-13): 终态树全扫, 覆盖所有 STOP 出口。
         # 只报告不改停止判定/不加节点 (未校准不硬拦, K3 教训; 治好=rework 触发,
         # 待校准后另开)。失败静默降级, 不影响主流程。
