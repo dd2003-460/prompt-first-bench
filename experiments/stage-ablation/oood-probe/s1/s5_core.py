@@ -113,6 +113,10 @@ class ObjectiveConfig:
     max_rework: int = 3  # D 12-10: rework 要多，3 次；每次必须广泛搜索（≥5 角度）
     max_nodes: int = 150              # 硬顶（安全阀；v17 是无限→1930）
     max_depth: int = 4                # 最大层级深度（3-4 层 × 6-10 节点 ≈ 几十~百级）
+    # TASK-SM-GOLD-FULL-DESIGN #1 (D 2026-12-20): 深度只由边际增益门控制，删 max_depth 硬墙。
+    # 开时：lv_max >= max_depth 不再 break；frontier 中增益 < gain_threshold 的节点
+    # 自然退出（不再生子），增益高的继续深挖。默认关 = 行为字节级不变。
+    use_gain_depth_gate: bool = False
     max_kids_per_parent: int = 8      # 单父节点子节点上限（正交维度数；2026-11-11 D 指出 18-21 是扁平化，正常应 ~6×6×6）
     redundancy_penalty_beta: float = 3.0   # 2026-11-11 标定：full-pair mean Jaccard≈0.015 @n=117，β=3 使罚项≈5（structural 的 5%）；旧值 0.3 罚项仅 0.5，形同虚设
     # ── T-PR-15 修法（2610.33512 F_β 证据）：recall 型 S_α → recall×precision 型 ──

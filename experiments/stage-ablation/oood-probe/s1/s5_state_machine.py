@@ -622,8 +622,17 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
 
             lv_max = max(int(str(n.level).lstrip("L")) for n in self.nodes)
             if lv_max >= self.cfg.max_depth:
-                print(f"  [SM] max_depth={self.cfg.max_depth} hit", flush=True)
-                break
+                if getattr(self.cfg, "use_gain_depth_gate", False):
+                    # TASK-SM-GOLD-FULL-DESIGN #1: 深度墙关闭。
+                    # 不再 break；深层节点的去留由内生机制裁决：
+                    # Q4 压缩判据（子集增益 < 0.3 丢弃）+ no_ness_streak（连续
+                    # 低增益轮）+ saturation（无新节点）——增益低的自然退出，
+                    # 增益高的继续深挖。
+                    print(f"  [SM] gain-depth-gate: lv_max={lv_max} >= max_depth="
+                          f"{self.cfg.max_depth}, 墙关闭, 由边际增益裁决", flush=True)
+                else:
+                    print(f"  [SM] max_depth={self.cfg.max_depth} hit", flush=True)
+                    break
 
             # 正常路径 frontier (修复模式未强制时)
             if not self._frontier_forced:
@@ -678,8 +687,10 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 # node_map 非实例属性 → 直接按 id 从 self.nodes 找
                 _fid_set = set(self._layer_gate_forced)
                 _forced_nodes = [n for n in self.nodes if n.id in _fid_set]
-                _forced_nodes = [n for n in _forced_nodes
-                                 if int(str(n.level).lstrip("L")) < self.cfg.max_depth]
+                # gain-depth-gate 开时不按 max_depth 过滤（墙已关闭，深层父也可重拆）
+                if not getattr(self.cfg, "use_gain_depth_gate", False):
+                    _forced_nodes = [n for n in _forced_nodes
+                                     if int(str(n.level).lstrip("L")) < self.cfg.max_depth]
                 if _forced_nodes:
                     _audit_batches.extend([_forced_nodes[i:i+3]
                                            for i in range(0, len(_forced_nodes), 3)])
