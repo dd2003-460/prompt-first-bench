@@ -29,6 +29,8 @@ from s5_pipeline import (
 
 # AC7 可复现（2026-11-16）：SM_SEED 环境变量固定随机采样（默认 -1 = 不固定，向后兼容）。
 # random 是单例模块，这里 seed 后 line 355 局部 `import random` 拿到的也是同一全局状态。
+import os  # 2026-12-20: 模块级 os——1116/222/339/494 等处裸 os.environ/os.path 依赖它
+# (12-19 fd261246f 只加了 `import os as _os`, verify 分块路径首次执行即 NameError)
 import os as _os
 import random as _random
 _SM_SEED = int(_os.environ.get("SM_SEED", "-1"))
@@ -1113,7 +1115,7 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                 # SM_MID_CKPT_EVERY 个），每块后写 mid 快照。verify_node 逐节点独立，
                 # 分块与整批语义等价（confirmed/status 均为节点级/追加式）。
                 try:
-                    _vchunk = int(os.environ.get("SM_MID_CKPT_EVERY", "100"))
+                    _vchunk = int(_os.environ.get("SM_MID_CKPT_EVERY", "100"))
                 except ValueError:
                     _vchunk = 100
                 if _vchunk > 0 and len(deduped) > _vchunk:
