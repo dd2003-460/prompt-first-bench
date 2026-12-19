@@ -238,19 +238,32 @@ class DecomposeMixin:
             prompt += DECOMP_FRAGMENT
         # T37 (2026-12-12): 结构门禁——分解 prompt 追加运算关系标注（op_relation）。
         # 开关默认关（cfg.use_structure_gate=False）= 行为字节级一致。
-        if getattr(self.cfg, "use_structure_gate", False):
-            from general_stages import STRUCTURE_FRAGMENT
-            prompt += STRUCTURE_FRAGMENT
-            # r9 修 (2026-12-12): r8 实证 op_relation 覆盖率 0%——STRUCTURE_FRAGMENT 的
-            # "加个字段"指令被【格式】段的固定 JSON 示例压掉（LLM 严格照 schema 输出）。
-            # 机械修: gate 开时把 op_relation 直接写进格式段的字段清单和 JSON 示例。
+        # g-tier (2026-12-19): 生成端 param_table 声明——strict tier 0 要求等式常数
+        # 在 param_table 或题面值里声明, 否则 tier 2。
+        # r9 先例 (2026-12-12): 字段必须写进格式段字段清单 + JSON 示例, 尾部追加
+        # 会被固定 schema 压掉。两个字段共用同一组锚点 → 合并成一个组合 replace,
+        # 避免第二个 replace 因第一个的结果而失配 (12-19 漂移事故: op_relation
+        # 的 JSON 示例注入曾被 param_table 注入冲掉)。
+        _sg = getattr(self.cfg, "use_structure_gate", False)
+        _et = getattr(self.cfg, "use_evidence_tier", False)
+        if _sg or _et:
+            if _sg:
+                from general_stages import STRUCTURE_FRAGMENT
+                prompt += STRUCTURE_FRAGMENT
+            _fields, _exf = [], []
+            if _sg:
+                _fields.append("op_relation（父=f(子们) 的运算表达式，S1/S2 按输出顺序占位；非纯运算组合留空字符串）")
+                _exf.append('"op_relation": ""')
+            if _et:
+                _fields.append("param_table（该节点用到的每个常数/参数的声明列表，每项 {\"name\": 符号, \"value\": 数值, \"unit\": 单位, \"source\": 来源(given=题面给定/authoritative=官方规格或论文/other), \"ref\": 若值来自已确认事实则填该事实的节点 id，否则空串；定性节点留空数组 []）")
+                _exf.append('"param_table": []')
             prompt = prompt.replace(
                 "reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）。只输出 JSON",
                 "reasoning（得出该结论的推理链：依据什么、怎么算的，一句话，供语义核验）、"
-                "op_relation（父=f(子们) 的运算表达式，S1/S2 按输出顺序占位；非纯运算组合留空字符串）。只输出 JSON",
+                + "、".join(_fields) + "。只输出 JSON",
             ).replace(
-                '"description": "...", "formula": "", "reasoning": "..."}, ...]',
-                '"description": "...", "formula": "", "reasoning": "...", "op_relation": ""}, ...]',
+                '"reasoning": "..."}, ...]',
+                '"reasoning": "...", ' + ", ".join(_exf) + '}, ...]',
             )
         # 2026-12-11: 候选族侦察（首次分解触发，缓存；空串=不注入，行为与改动前一致）。
         # 模板不含 recon 占位符（保持与生产版逐字一致），渲染后插入 question 与已确认事实之间。
@@ -268,10 +281,13 @@ class DecomposeMixin:
             )
             # 2026-12-13 修 (同 r9 op_relation 先例): 仅尾部追加指令会被固定 JSON 示例
             # 压掉 (模型严格照 schema 输出) → parent 字段直接写进示例, 漏吐率才降得下去。
-            prompt = prompt.replace(
-                '"reasoning": "..."}, ...]',
-                '"reasoning": "...", "parent": "<上述父节点 id 之一>"}}, ...]',
-            )
+            # 12-19 修: 原锚点 '"reasoning": "..."}, ...]' 在 gate 注入后已被替换 →
+            # 静默失效。改尾锚点定位 (JSON 示例恒以 '}, ...]' 结尾, 与 gate 无关)。
+            _tail = '"}, ...]'
+            _i = prompt.rfind(_tail)
+            if _i >= 0:
+                prompt = (prompt[:_i] + '"parent": "<上述父节点 id 之一>"'
+                          + prompt[_i:])
         out, _ = call_llm(prompt, max_tokens=8000, temperature=0.7, top_p=0.95, retries=4)
         d = _extract_json(out or "")
         d = d if isinstance(d, dict) else {}
@@ -357,6 +373,20 @@ class DecomposeMixin:
                 # T37: 运算关系标注（S1/S2 占位符, 组装时按同父兄弟顺序解析）。
                 # 缺失/空 = 未标注, 树级闭合跳过该父节点（兼容旧臂）。
                 op_relation=(rn.get("op_relation") or "").strip(),
+                # g-tier (2026-12-19): 常数声明表。形状校验: 每项须是 dict 且
+                # 有 name/value; source 白名单外归 "other"; ref 必须是字符串。
+                # 畸形项机械丢弃 (0 LLM)——evidence_tier.strict 只认合法项。
+                param_table=[
+                    {"name": str(p.get("name", "")).strip(),
+                     "value": p.get("value"),
+                     "unit": str(p.get("unit", "")).strip(),
+                     "source": (str(p.get("source", "other")).strip()
+                                if str(p.get("source", "other")).strip()
+                                in ("given", "authoritative", "other") else "other"),
+                     "ref": str(p.get("ref", "")).strip()}
+                    for p in (rn.get("param_table") or [])
+                    if isinstance(p, dict) and str(p.get("name", "")).strip()
+                ],
             )
             new_recs.append(rec)
         return new_recs
@@ -473,8 +503,11 @@ class VerifyReworkMixin:
             k for ev in self.contradiction_events if not ev.get("fixed")
             for k in ("a", "b"))
         strict = getattr(self.cfg, "use_evidence_tier_strict", True)
-        caps = _et.apply_tier_cap(self.nodes, strict=strict)
-        ups = _et.promote_tier0(self.nodes, contra_ids, strict=strict)
+        # ref 声明的消费需要节点注册表（上游 verified 状态查询）
+        registry = {n.id: n for n in self.nodes}
+        caps = _et.apply_tier_cap(self.nodes, strict=strict, registry=registry)
+        ups = _et.promote_tier0(self.nodes, contra_ids, strict=strict,
+                                registry=registry)
         if caps:
             print(f"  [SM] r{rnd} tier-cap: {len(caps)} verified→degraded "
                   f"(tier2/3): {[c[0] for c in caps][:10]}", flush=True)

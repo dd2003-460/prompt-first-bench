@@ -423,11 +423,11 @@ def search_node(node, qid="gpu"):
     """P2: 对该节点做真实联网检索。失败降级为空。
     given/knowledge 节点不触发检索（逻辑核验即可）；search 节点全部真实联网（无预算上限）。
 
-    2026-11-18 自适应检索（D提议）：
-    1. 跑 research_hook（固定通道）
-    2. LLM 检查相关性：来源是否真的支持 claim
-    3. 不相关 → LLM 生成新 query → 再跑 research_hook
-    4. 还不相关 → 返回空（让 verify 阶段判 degraded）
+    2026-12-19 D 指令：去掉相关性闸门（原 2026-11-18 自适应检索）。
+    旧逻辑（已移除）：1. 跑 research_hook 2. LLM 判相关性 3. 不相关→换 query 重试
+    4. 再 ego-direct。问题：自指环（同 27B 自己生成 claim 又自己判相关性）+ 只烧
+    额外 LLM 调用不省来源（每条分支都返回来源）。
+    新逻辑：固定通道检索 → 空则 ego-direct 兜底 → 全量返回，无 LLM 相关性裁决。
 
     local_corpus 通道按题域启用：_LOCAL_CORPUS_DIRS 目前只有 D1-gpu-research 语料，
     对 nat/soc 题 grep 出的"命中"全是无关 GPU 文档，会污染 P3 核验。
@@ -440,43 +440,19 @@ def search_node(node, qid="gpu"):
     import re as _re
     has_chinese = bool(_re.search(r'[\u4e00-\u9fff]', claim))
 
-    # ── 第一轮：固定通道 ──
+    # 2026-12-19 D 指令：去掉相关性闸门（_check_relevance 自指环 + 条件重试链）。
+    # 旧逻辑：LLM 判来源相不相关 → 不相关就换 query 重试 → 再 ego-direct。
+    # 问题：同一 27B 自己生成 claim、自己检索、再自己判相关性（自指环），
+    #       且只拿前 4 条 title[:80]+snippet[:100] 截断片段裁决；不省来源（每条路都返回），
+    #       只烧额外 LLM 调用。改为：固定通道检索，空则 ego-direct 兜底，全量返回，不做 LLM 相关性裁决。
     srcs, err = _run_research(q, claim, qid, has_chinese)
-    if not srcs:
-        return [], err
-
-    # ── 相关性检查：LLM 判断来源是否支持 claim ──
-    relevant = _check_relevance(claim, srcs)
-    if relevant:
-        return srcs, None
-
-    # ── 不相关 → LLM 生成新 query → 第二轮 ──
-    print(f"  [ADAPTIVE-SEARCH] {node.get('id','?')}: sources not relevant, retrying with new query", flush=True)
-    new_query = _generate_new_query(claim, q, srcs)
-    if new_query and new_query != q:
-        srcs2, err2 = _run_research(new_query, claim, qid, has_chinese)
-        if srcs2:
-            relevant2 = _check_relevance(claim, srcs2)
-            if relevant2:
-                print(f"  [ADAPTIVE-SEARCH] {node.get('id','?')}: retry succeeded with query: {new_query[:60]}", flush=True)
-                return srcs2, None
-            # 第二轮也不相关 → 第三层：ego-browser 直接去权威网站
-            print(f"  [ADAPTIVE-SEARCH] {node.get('id','?')}: retry still not relevant, trying ego-direct", flush=True)
-            ego_srcs = _ego_direct_fetch(claim, qid)
-            if ego_srcs:
-                # ego-direct 成功 → 合并（ego 来源优先）
-                merged = ego_srcs + [s for s in srcs2 if s["url"] not in {x["url"] for x in ego_srcs}]
-                return merged[:SEARCH_PER_NODE], None
-            # ego-direct 也失败 → 合并两轮结果
-            merged = srcs + [s for s in srcs2 if s["url"] not in {x["url"] for x in srcs}]
-            return merged[:SEARCH_PER_NODE], None
-        return srcs, None  # 第二轮空 → 返回第一轮
-    # 没有新 query → 直接 ego-direct
+    if srcs:
+        return srcs[:SEARCH_PER_NODE], None
+    # 固定通道空 → ego-direct 兜底
     ego_srcs = _ego_direct_fetch(claim, qid)
     if ego_srcs:
-        merged = ego_srcs + [s for s in srcs if s["url"] not in {x["url"] for x in ego_srcs}]
-        return merged[:SEARCH_PER_NODE], None
-    return srcs, None
+        return ego_srcs[:SEARCH_PER_NODE], None
+    return [], err
 
 
 def _run_research(query, claim, qid, has_chinese):
