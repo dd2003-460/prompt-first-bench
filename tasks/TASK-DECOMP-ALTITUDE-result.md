@@ -156,7 +156,7 @@
 - 本文件内容提交：见下方 `content_commit` 行（由紧随其后的回执补录提交写入）
 - 基线 HEAD：`aaafd08447bd6e285fb09d3abdc2a65c2e9fbd4c`
 
-content_commit: 《见下一次提交补录》
+content_commit: 321c472284f67525eafe8b0b92fcf603c67861f4（本文件内容提交；其后的回执补录提交仅改本行）
 
 **③ 每 Q 的 verdict + conf**
 
