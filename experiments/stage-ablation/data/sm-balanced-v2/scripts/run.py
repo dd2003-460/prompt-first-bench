@@ -1,0 +1,86 @@
+"""sm-balanced-frontier: 分支均衡 frontier 验证 run (TASK-SM-GOLD-FULL-DESIGN #3).
+
+与 anti-r4 同题面、同节点预算, 唯一差异 = use_balanced_frontier=True +
+use_gain_depth_gate=True。按 manifest grid 遍历 (1 格: t0-bal/t0/r1)。
+"""
+import itertools, json, os, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+EXP_ROOT = os.path.dirname(HERE)
+MANIFEST = json.load(open(os.path.join(EXP_ROOT, "manifest.json")))
+
+S1 = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/oood-probe/s1"
+AB = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation"
+sys.path.insert(0, AB)
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/D-decomp-state-machine/scripts")
+sys.path.insert(0, "/Users/a1-6/Desktop/workspace/pfb/modules/A-eval-infra/scripts")
+sys.path.insert(0, S1)
+os.chdir(AB)
+import s5_state_machine, prompts, s5_pipeline
+assert s5_state_machine.__file__.startswith(S1), f"WRONG SM: {s5_state_machine.__file__}"
+assert prompts.__file__.startswith(S1), f"WRONG prompts: {prompts.__file__}"
+assert s5_pipeline.__file__.startswith(S1), f"WRONG pipeline: {s5_pipeline.__file__}"
+import research_hook
+research_hook._WEBLLM_BROKEN["flag"] = True
+from s5_state_machine import DecompStateMachine, ObjectiveConfig
+
+# 与 anti-r4 同题面 (从 anti run 产物取, 防漂移)
+_QUESTION = json.load(open(f"{S1}/runs-s5-sm-t0-anti.json"))["question"]
+
+
+def run_cell(arm: str, qid: str, rnd: int) -> dict:
+    FIXED = MANIFEST["fixed"]
+    cfg = ObjectiveConfig(
+        max_nodes=FIXED["max_nodes"],
+        max_depth=FIXED["max_depth"],
+        use_balanced_frontier=FIXED["use_balanced_frontier"],
+        balanced_frontier_k=FIXED["balanced_frontier_k"],
+        use_gain_depth_gate=FIXED["use_gain_depth_gate"],
+    )
+    print(f"[start] {arm} {qid} r{rnd} {time.strftime('%H:%M:%S')} "
+          f"(balanced_frontier k={cfg.balanced_frontier_k} + gain_depth_gate)",
+          flush=True)
+    sm = DecompStateMachine(_QUESTION, qid=f"{arm}-{qid}-r{rnd}", cfg=cfg)
+    t0 = time.time()
+    res = sm.run()
+    from collections import Counter
+    nodes = [{"id": n.id, "claim": n.claim, "level": n.level,
+              "source": n.source, "status": n.status,
+              "edge_type": n.edge_type, "parent_ids": n.parent_ids,
+              "formula": n.formula, "param_table": n.param_table,
+              "reasoning": n.reasoning}
+             for n in res.nodes]
+    lv = dict(sorted(Counter(n["level"] for n in nodes).items()))
+    print(f"[done] {arm} r{rnd}: {len(nodes)} nodes {lv}, "
+          f"{round(time.time() - t0, 1)}s, state={res.final_state} "
+          f"{time.strftime('%H:%M:%S')}", flush=True)
+    return {"qid": f"{arm}-{qid}-r{rnd}", "arm": arm,
+            "cfg": {k: getattr(cfg, k) for k in
+                    ("max_nodes", "max_depth", "use_balanced_frontier",
+                     "balanced_frontier_k", "use_gain_depth_gate")},
+            "question": _QUESTION,
+            "wall_sec": round(time.time() - t0, 1),
+            "final_state": res.final_state, "n_nodes": len(nodes),
+            "nodes": nodes,
+            "objective": getattr(sm, "objective", None),
+            "rounds_log": getattr(res, "rounds_log", [])[-30:]}
+
+
+def main():
+    v = MANIFEST["variables"]
+    cells = list(itertools.product(*[v[k] for k in ("arm", "question", "round")]))
+    print(f"[{MANIFEST['exp_id']}] grid = {len(cells)} 格: {cells}")
+    MANIFEST["status"] = "running"
+    json.dump(MANIFEST, open(os.path.join(EXP_ROOT, "manifest.json"), "w"),
+              ensure_ascii=False, indent=2)
+    for arm, qid, rnd in cells:
+        out = os.path.join(EXP_ROOT, f"result/{arm}-{qid}-r{rnd}.json")
+        if os.path.exists(out):
+            print(f"  [skip] {arm}-{qid}-r{rnd} exists")
+            continue
+        data = run_cell(arm, qid, rnd)
+        json.dump(data, open(out, "w"), ensure_ascii=False, indent=1)
+        print(f"  done {arm}-{qid}-r{rnd} -> {out}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
