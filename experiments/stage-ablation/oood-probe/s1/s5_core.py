@@ -972,8 +972,13 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
     """分支均衡 frontier：返回按优先级排序的 top-k 开放节点（未展开叶子）。
 
     候选 = 无子节点 且 非 degraded/wpoint 的节点；
-    score = 分支 deficit + gap_weight * 公式变量缺口。
-    单节点分支不参与 deficit（无兄弟可比，deficit=0）。
+    score = deficit + gap_weight * 公式变量缺口。
+    deficit = max(L1 分支亏缺, L2 子分支亏缺)：
+      L1 亏缺 = 全树最深分支 - 本 L1 分支平均深度（治 N1 独大/N4 饿死）；
+      L2 亏缺 = 同 L1 内最深 L2 子分支 - 本 L2 子分支平均深度
+      （治 12-20 实测的 L2 子分支饥饿：可靠性链在 Cost 分支内输给 PUE/电价，
+        gold 命中 3/4→1/4，见 data/sm-balanced-frontier/result/gold-coverage-comparison.md）。
+    单节点组不参与 deficit（无兄弟可比，deficit=0）。
     调用方沿用既有 T20/gate 管线（INST 叶子化等在后面照常过滤。
     """
     by_id = {n.id: n for n in nodes}
@@ -982,16 +987,26 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
         for p in (n.parent_ids or []):
             children.setdefault(p, []).append(n.id)
 
-    def branch_of(nid):
-        cur, seen = nid, set()
+    def l1_l2_of(nid):
+        """沿路径回溯返回 (L1 id, L2 id)；无 L2 祖先时 L2 退化为 L1。"""
+        cur, seen, l1, l2 = nid, set(), None, None
         while cur and cur in by_id and cur not in seen:
             seen.add(cur)
             nn = by_id[cur]
-            if str(nn.level) == "L1":
-                return cur
+            lv = str(nn.level)
+            if lv == "L2" and l2 is None:
+                l2 = cur
+            if lv == "L1":
+                l1 = cur
+                break
             ps = nn.parent_ids or []
             cur = ps[0] if ps else None
-        return None
+        if l1 is None:
+            return None, None
+        return l1, (l2 or l1)
+
+    def branch_of(nid):
+        return l1_l2_of(nid)[0]
 
     def depth_of(nid):
         d, cur, seen = 0, nid, set()
@@ -1002,12 +1017,24 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
             cur = ps[0] if ps else None
         return d
 
-    branch_depths = {}
+    branch_depths = {}   # L1 -> [depths]
+    l2_depths = {}       # (L1, L2) -> [depths]
     for n in nodes:
-        b = branch_of(n.id)
-        if b:
-            branch_depths.setdefault(b, []).append(depth_of(n.id))
+        l1, l2 = l1_l2_of(n.id)
+        if not l1:
+            continue
+        d = depth_of(n.id)
+        branch_depths.setdefault(l1, []).append(d)
+        l2_depths.setdefault((l1, l2), []).append(d)
     ref_depth = max((max(v) for v in branch_depths.values()), default=0)
+    # 每个 L1 内最深的 L2 子分支深度（L2 亏缺的参照系）
+    l2_ref = {}
+    for (l1, _l2), ds in l2_depths.items():
+        l2_ref[l1] = max(l2_ref.get(l1, 0), max(ds))
+    # 只有单个 L2 组的 L1 不参与 L2 deficit（无兄弟可比）
+    l1_groups = {}
+    for (l1, _l2) in l2_depths:
+        l1_groups.setdefault(l1, set()).add(_l2)
 
     defined = set()
     for n in nodes:
@@ -1024,10 +1051,13 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
             continue  # 已展开过
         if n.status == "degraded" or getattr(n, "wpoint", False):
             continue
-        b = branch_of(n.id)
-        ds = branch_depths.get(b, [])
-        deficit = (ref_depth - sum(ds) / len(ds)) if len(ds) >= 2 else 0.0
-        score = deficit + gap_weight * _bal_formula_gap(n, defined)
+        l1, l2 = l1_l2_of(n.id)
+        ds = branch_depths.get(l1, [])
+        deficit_l1 = (ref_depth - sum(ds) / len(ds)) if len(ds) >= 2 else 0.0
+        gds = l2_depths.get((l1, l2), [])
+        deficit_l2 = (l2_ref.get(l1, 0) - sum(gds) / len(gds)) \
+            if len(gds) >= 1 and len(l1_groups.get(l1, ())) >= 2 else 0.0
+        score = max(deficit_l1, deficit_l2) + gap_weight * _bal_formula_gap(n, defined)
         cands.append((score, n.id, n))
     cands.sort(key=lambda t: (-t[0], t[1]))
     return [n for _, _, n in cands[:k]]
