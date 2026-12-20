@@ -54,6 +54,7 @@ from s5_core import (  # noqa: F401
     find_wp_merge_groups, make_wp_table_record,
     judge_necessary_batch, judge_necessary, classify_edge, classify_edge_var,
     redundancy_score, S_alpha_corrected, balanced_frontier_select,
+    formula_has_threshold_structure,
     State, NodeRecord, SMResult,
     _gate_h_audit_reason, GATE_H_ASSIGNED_RE,
 )
@@ -902,9 +903,15 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     gain = marginal_gain([s.claim for s in siblings], [parent_claim])
                     if gain < 0.3:
                         for s in siblings:
+                            # TASK-SM-LEVERAGE: 公式含阈值/量化/条件结构的节点
+                            # 是杠杆层 (决策可达域内有悬崖), 局部增益低 ≠ 不敏感,
+                            # 豁免 Q4 压缩丢弃。
+                            if (getattr(self.cfg, "use_leverage_protection", False)
+                                    and formula_has_threshold_structure(s.formula)):
+                                continue
                             comp_drop_ids.add(s.id)
-                        n_compression_dropped += len(siblings)
-                        print(f"  [SM] Q4 compression: parent {pid} gain={gain:.3f} < 0.3 — dropped {len(siblings)} kids (inflation)", flush=True)
+                        n_compression_dropped += len(comp_drop_ids & {s.id for s in siblings})
+                        print(f"  [SM] Q4 compression: parent {pid} gain={gain:.3f} < 0.3 — dropped {len(comp_drop_ids & {s.id for s in siblings})} kids (inflation)", flush=True)
                 if comp_drop_ids:
                     new_nodes = [nn for nn in new_nodes if nn.id not in comp_drop_ids]
 

@@ -125,6 +125,12 @@ class ObjectiveConfig:
     use_balanced_frontier: bool = False
     balanced_frontier_k: int = 12      # 每轮最多展开多少个候选（>0 才生效）
     balanced_gap_weight: float = 0.5   # 公式变量缺口在 score 里的权重
+    # TASK-SM-LEVERAGE (D 2026-12-20): 杠杆层保护——Q4 压缩门 (gain<0.3 丢子节点)
+    # 对 formula 含阈值/量化/条件结构的节点豁免。公式形状=敏感性函数形状:
+    # 条件式 x>=T / floor() 量化 / min-max / 分段 = 决策可达域内有悬崖,
+    # 局部增益低 ≠ 对决策不敏感 (微扰≠现实, 见 objfunc-signal-log 12-20)。
+    # 默认关 = 行为字节级不变。
+    use_leverage_protection: bool = False
     max_kids_per_parent: int = 8      # 单父节点子节点上限（正交维度数；2026-11-11 D 指出 18-21 是扁平化，正常应 ~6×6×6）
     redundancy_penalty_beta: float = 3.0   # 2026-11-11 标定：full-pair mean Jaccard≈0.015 @n=117，β=3 使罚项≈5（structural 的 5%）；旧值 0.3 罚项仅 0.5，形同虚设
     # ── T-PR-15 修法（2610.33512 F_β 证据）：recall 型 S_α → recall×precision 型 ──
@@ -966,6 +972,29 @@ def _bal_formula_gap(node, defined_syms: set) -> int:
     syms = {s for s in re.findall(r"[A-Za-z][A-Za-z0-9_]*", f.split("=", 1)[1])
             if not re.fullmatch(r"[0-9.eE+-]+", s)}
     return len(syms - defined_syms - _BAL_PROSE_VARS)
+
+
+# ── TASK-SM-LEVERAGE (D 2026-12-20): 公式阈值结构检测 ──
+# 公式形状 = 敏感性函数形状。阈值/量化/条件结构 = 决策可达域内有悬崖
+# (微扰不敏感 ≠ 全域不敏感), 这类节点是"杠杆层", Q4 增益压缩门对其豁免。
+# 纯乘积/线性 = 光滑, 不豁免。零 NLP: 只读 formula 字符串结构。
+_LEVERAGE_PATTERNS = (
+    re.compile(r"\b(min|max)\s*\("),                       # min/max 屋顶/地板
+    re.compile(r"\bfloor\s*\(|\bceil\s*\(", re.I),          # 量化台阶 (离散 cliff)
+    re.compile(r">=?\s*[A-Za-z0-9]|<=?\s*[A-Za-z0-9]"),     # 条件式 x>=T
+    re.compile(r"(clamp|clip|roof|ceiling|saturation)", re.I),  # 饱和/钳制
+    re.compile(r"(分段|piecewise|if\s*\(|where\s*\(|\bstep\b)", re.I),  # 分段/指示
+    re.compile(r"(e\^|exp\s*\(|Weibull|weibull)", re.I),    # 指数尾 (磨损加速)
+    re.compile(r"(T_crit|D_crit|threshold|临界|阈值|拐点|knee)", re.I),  # 显式临界量
+)
+
+
+def formula_has_threshold_structure(formula: str) -> bool:
+    """formula 含阈值/量化/条件结构 → True (杠杆层, 豁免 Q4 增益压缩)。"""
+    f = (formula or "").strip()
+    if not f:
+        return False
+    return any(p.search(f) for p in _LEVERAGE_PATTERNS)
 
 
 def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
