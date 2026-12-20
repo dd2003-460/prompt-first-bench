@@ -646,7 +646,8 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     # 后续 T20 INST/工作点过滤照常生效。
                     frontier = balanced_frontier_select(
                         self.nodes, self.cfg.balanced_frontier_k,
-                        getattr(self.cfg, "balanced_gap_weight", 0.5))
+                        getattr(self.cfg, "balanced_gap_weight", 0.5),
+                        l1_quota=getattr(self.cfg, "l1_quota", 0))
                     print(f"  [SM] balanced-frontier r{rnd}: top-{len(frontier)} "
                           f"{[(n.id, n.level) for n in frontier][:12]}", flush=True)
                 else:

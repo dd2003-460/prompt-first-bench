@@ -272,6 +272,20 @@ class DecomposeMixin:
             anchor = "【已确认事实"
             idx = prompt.find(anchor)
             prompt = prompt[:idx] + recon_block + "\n\n" + prompt[idx:] if idx >= 0 else prompt + recon_block
+        # v3 (S57/S58, D 2026-12-21): 域 KB 注入 + 强制消费指令。
+        # 机制通用（生成前对照参考事实、相关必须引用并展开），内容在域文件
+        # （框架级、无答案，过 L2 换题门禁）。强制消费绕过生成空间缺口
+        # （D_crit 采访: 模型排 #1 但不自发产出, S58）。默认关 = 无行为变化。
+        if getattr(self.cfg, "use_domain_kb", False) and getattr(self.cfg, "kb_path", ""):
+            try:
+                _kb_txt = open(self.cfg.kb_path, encoding="utf-8").read()
+                prompt += (
+                    "\n\n【领域参考事实（框架级：方向性提示，不含具体数值答案）】\n"
+                    + _kb_txt
+                    + "\n\n【强制】生成每个子事实前，先逐条对照上方参考事实，"
+                      "凡与本节点相关的必须引用并展开，不允许只凭记忆生成。")
+            except Exception as e:
+                print(f"  [KB] 加载失败: {e}", flush=True)
         # 多父节点批次：要求模型给每个节点指定 parent 字段
         if len(parents) > 1:
             prompt += (

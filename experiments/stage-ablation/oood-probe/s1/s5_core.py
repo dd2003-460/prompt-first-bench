@@ -125,6 +125,17 @@ class ObjectiveConfig:
     use_balanced_frontier: bool = False
     balanced_frontier_k: int = 12      # 每轮最多展开多少个候选（>0 才生效）
     balanced_gap_weight: float = 0.5   # 公式变量缺口在 score 里的权重
+    # v3 (S56, D 2026-12-21): L1 配额制。v2 实测 62 个 L1 根中 60 个仅 1-2 节点、
+    # 永久饿死——绝对 deficit 不随候选数缩放，富分支 400+ 候选淹没穷分支 1-2 候选。
+    # 开时（>0）：每轮预留 l1_quota 个名额给最薄的 L1 分支（每分支 1 个，
+    # 按该分支总节点数升序取），其余名额照旧按 score 排序。0 = 关闭（行为不变）。
+    l1_quota: int = 0
+    # v3 (S57/S58, D 2026-12-21): 域 KB 注入 + 强制消费。机制通用（生成前对照
+    # 参考事实、相关必须引用），内容在域文件（框架级、无答案）——过 L2 换题门禁。
+    # 强制消费指令绕过生成空间缺口（D_crit 采访：模型排 #1 但不自发产出）。
+    # 默认关 = 行为字节级不变。
+    use_domain_kb: bool = False
+    kb_path: str = ""
     # TASK-SM-LEVERAGE (D 2026-12-20): 杠杆层保护——Q4 压缩门 (gain<0.3 丢子节点)
     # 对 formula 含阈值/量化/条件结构的节点豁免。公式形状=敏感性函数形状:
     # 条件式 x>=T / floor() 量化 / min-max / 分段 = 决策可达域内有悬崖,
@@ -997,8 +1008,13 @@ def formula_has_threshold_structure(formula: str) -> bool:
     return any(p.search(f) for p in _LEVERAGE_PATTERNS)
 
 
-def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
+def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5,
+                             l1_quota: int = 0):
     """分支均衡 frontier：返回按优先级排序的 top-k 开放节点（未展开叶子）。
+
+    l1_quota>0 时（v3, S56）：预留 l1_quota 个名额给最薄的 L1 分支
+    （每分支 1 个，按分支总节点数升序），其余名额按 score 排序。
+    治 v2 实测的 L1 饿死（62 根中 60 个 1-2 节点，绝对 deficit 竞争不过富分支）。
 
     候选 = 无子节点 且 非 degraded/wpoint 的节点；
     score = deficit + gap_weight * 公式变量缺口。
@@ -1089,6 +1105,25 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5):
         score = max(deficit_l1, deficit_l2) + gap_weight * _bal_formula_gap(n, defined)
         cands.append((score, n.id, n))
     cands.sort(key=lambda t: (-t[0], t[1]))
+    if l1_quota > 0 and cands:
+        # v3 配额制（S56）：预留 l1_quota 个名额给最薄的 L1 分支。
+        # 每分支取其 score 最高的 1 个候选（lst 已按 score 降序，取 [0]）；
+        # 分支按总节点数升序（最饿的先拿）。其余名额照旧按 score。
+        cand_by_l1 = {}
+        for t in cands:
+            l1 = l1_l2_of(t[1])[0]
+            if l1:
+                cand_by_l1.setdefault(l1, []).append(t)
+        thin_first = sorted(
+            cand_by_l1.items(),
+            key=lambda kv: (len(branch_depths.get(kv[0], [])), kv[0]))
+        picked, seen = [], set()
+        for _l1, lst in thin_first[:l1_quota]:
+            if lst[0][1] not in seen:
+                picked.append(lst[0])
+                seen.add(lst[0][1])
+        picked += [t for t in cands if t[1] not in seen][:k - len(picked)]
+        return [n for _, _, n in picked]
     return [n for _, _, n in cands[:k]]
 
 
