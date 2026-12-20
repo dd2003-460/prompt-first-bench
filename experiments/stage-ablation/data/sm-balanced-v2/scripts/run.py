@@ -47,7 +47,14 @@ def run_cell(arm: str, qid: str, rnd: int) -> dict:
               "source": n.source, "status": n.status,
               "edge_type": n.edge_type, "parent_ids": n.parent_ids,
               "formula": n.formula, "param_table": n.param_table,
-              "reasoning": n.reasoning}
+              "reasoning": n.reasoning,
+              # 2026-12-20: 投影补齐——旧版丢 evidence/retrieval_sources/
+              # search_query/corrected_claim，导致"检索没用上"误判
+              # （S57 修正: result 文件 10 字段 vs checkpoint 全字段）。
+              "evidence": n.evidence,
+              "retrieval_sources": n.retrieval_sources,
+              "search_query": n.search_query,
+              "corrected_claim": n.corrected_claim}
              for n in res.nodes]
     lv = dict(sorted(Counter(n["level"] for n in nodes).items()))
     print(f"[done] {arm} r{rnd}: {len(nodes)} nodes {lv}, "
