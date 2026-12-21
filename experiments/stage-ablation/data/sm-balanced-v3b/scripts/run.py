@@ -1,9 +1,13 @@
 """sm-balanced-v3b: v2 + KB+强制消费 (配额关, v3 回归修复) (S56/S57/S58 探针证据驱动).
 
 与 sm-balanced-v2 同题面同预算, 差异 =
-① l1_quota=0 (v3 实测配额被孤儿劫持, 真根没饿死=S56 误诊, 关闭)
+① l1_quota=0 (v3 实测配额被 gap_check ROOT 孤儿劫持: 43 个 source=search 的
+   叶子级 L1 根吃掉 56% 展开预算; 真根口径重算证明 S56 'L1 饿死' 是误诊)
 ② use_domain_kb=True + kb_path=框架级 KB (无答案, 过 L2 换题门禁)
 ③ 强制消费指令 (与 KB 同块注入, 治 D_crit 生成空间缺口)
+④ L1 骨架 seed = v2 的 4 个真根 (控制变量: v3 的可靠性链回归归因于 L1 采样
+   方差——KB 只注入 _decompose_layer, L1 阶段不碰, v2/v3 骨架差异纯 temp=0.7
+   采样。seed v2 骨架后唯一变量 = KB+强制消费, 干净隔离其净贡献)
 """
 import itertools, json, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +32,25 @@ from s5_state_machine import DecompStateMachine, ObjectiveConfig
 # 与 anti-r4 同题面 (从 anti run 产物取, 防漂移)
 _QUESTION = json.load(open(f"{S1}/runs-s5-sm-t0-anti.json"))["question"]
 
+# v3b 控制变量: L1 骨架 seed = v2 的 4 个真根 (source=given)。
+# v3 回归归因: 可靠性链 (N-1.1 系) 掉 7 节点源于 L1 采样方差 (v2 骨架 N4
+# '任务判定与重试动力学' 长出 55 个可靠性节点, v3 骨架 N5 '通过率修正' 只长
+# 13 个)——KB 不注入 L1 阶段, 骨架差异与 KB 无关。seed v2 骨架隔离 KB 净贡献。
+_V2_RESULT = "/Users/a1-6/Desktop/workspace/pfb/experiments/stage-ablation/data/sm-balanced-v2/result/t0-balv2-t0-r1.json"
+
+
+def _seed_l1(sm):
+    from s5_core import NodeRecord
+    v2 = json.load(open(_V2_RESULT))
+    roots = [n for n in v2["nodes"] if n.get("level") == "L1" and n.get("source") == "given"]
+    for n in roots:
+        sm.nodes.append(NodeRecord(id=n["id"], claim=n["claim"], level="L1",
+                                   source="given"))
+    sm._nid = max(int(n["id"][1:]) for n in roots)
+    sm._l1_fresh_this_run = False  # seed 不算本次新拆, 防 L1 门禁误动作
+    print(f"[seed] L1 骨架 = v2 的 {len(roots)} 个真根: "
+          f"{[n['id'] for n in roots]}", flush=True)
+
 
 def run_cell(arm: str, qid: str, rnd: int) -> dict:
     FIXED = MANIFEST["fixed"]
@@ -45,8 +68,9 @@ def run_cell(arm: str, qid: str, rnd: int) -> dict:
           f"(balanced_frontier k={cfg.balanced_frontier_k} + gain_depth_gate)",
           flush=True)
     sm = DecompStateMachine(_QUESTION, qid=f"{arm}-{qid}-r{rnd}", cfg=cfg)
+    _seed_l1(sm)
     t0 = time.time()
-    res = sm.run()
+    res = sm.run(skip_l1=True)
     from collections import Counter
     nodes = [{"id": n.id, "claim": n.claim, "level": n.level,
               "source": n.source, "status": n.status,
