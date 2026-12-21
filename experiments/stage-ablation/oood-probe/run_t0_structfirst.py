@@ -33,6 +33,7 @@ assert "【前提审计】" not in q, "must not contain audit warning"
 
 REPS = sys.argv[1:] or ["1"]
 MAX_NODES = 160
+MAX_DEPTH = 6
 _clean = []
 _i = 0
 while _i < len(REPS):
@@ -43,6 +44,10 @@ while _i < len(REPS):
         _i += 1; continue
     if _v.startswith("--max-nodes="):
         MAX_NODES = int(_v.split("=", 1)[1]); _i += 1; continue
+    if _v == "--max-depth" and _i + 1 < len(REPS):
+        MAX_DEPTH = int(REPS[_i + 1]); _i += 2; continue
+    if _v.startswith("--max-depth="):
+        MAX_DEPTH = int(_v.split("=", 1)[1]); _i += 1; continue
     _clean.append(_v); _i += 1
 REPS = _clean
 for REP in REPS:
@@ -52,7 +57,7 @@ for REP in REPS:
         continue
     qid = f"oood-s4-t0-structfirst-r{REP}"
     print(f"[start] rep {REP} {time.strftime('%H:%M:%S')} (structfirst: 符号公式树+参数表, 禁硬件物化)", flush=True)
-    sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=MAX_NODES, max_depth=6,
+    sm = DecompStateMachine(q, qid=qid, cfg=ObjectiveConfig(max_nodes=MAX_NODES, max_depth=MAX_DEPTH,
                                                              use_general_stages=True,
                                                              use_gate_split=True,
                                                              use_symbolic_purity=True))
@@ -80,7 +85,7 @@ for REP in REPS:
     res = sm.run()
     _stop_ckpt.set(); _t.join(timeout=2)
     out = {"qid": qid, "arm": "t0_structfirst", "audit_source": None,
-           "cfg": {"max_nodes": MAX_NODES, "max_depth": 6, "use_general_stages": True,
+           "cfg": {"max_nodes": MAX_NODES, "max_depth": MAX_DEPTH, "use_general_stages": True,
                    "use_gate_split": True,
                    "mech_patches": ["structfirst-symbolic-tree-param-table"]},
            "question": q,
