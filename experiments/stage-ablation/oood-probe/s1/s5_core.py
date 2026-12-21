@@ -1106,13 +1106,22 @@ def balanced_frontier_select(nodes, k: int, gap_weight: float = 0.5,
         cands.append((score, n.id, n))
     cands.sort(key=lambda t: (-t[0], t[1]))
     if l1_quota > 0 and cands:
-        # v3 配额制（S56）：预留 l1_quota 个名额给最薄的 L1 分支。
+        # v3b 配额制（S56, 12-21 v3 回归修复）：预留 l1_quota 个名额给最薄的
+        # **真根** L1 分支（source=="given" = 初始分解产物）。
+        # v3 实测教训: gap_check ROOT 会中途把叶子级事实误建成 L1 根
+        # (source=="search" 孤儿, v3 有 43 个), 它们 0 后代 = "最薄",
+        # 配额被孤儿劫持 → 56% 预算流向孤儿子树, 真根 N1(可靠性链) 饿死,
+        # gold 53→47 回归。孤儿仍可走下方 score 路径竞争 (与 v2 行为一致),
+        # 只是不再享受配额保底。
         # 每分支取其 score 最高的 1 个候选（lst 已按 score 降序，取 [0]）；
         # 分支按总节点数升序（最饿的先拿）。其余名额照旧按 score。
+        real_roots = {n.id for n in nodes
+                      if str(getattr(n, "level", "")) == "L1"
+                      and getattr(n, "source", "") == "given"}
         cand_by_l1 = {}
         for t in cands:
             l1 = l1_l2_of(t[1])[0]
-            if l1:
+            if l1 and l1 in real_roots:
                 cand_by_l1.setdefault(l1, []).append(t)
         thin_first = sorted(
             cand_by_l1.items(),
