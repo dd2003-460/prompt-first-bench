@@ -15,3 +15,7 @@
 | `information-theory/` / `interpretability/` | 信息论 / 可解释性（本目录下） |
 | l1-repro-probe.jsonl / l1-repro-probe-v2.jsonl | L1 复现探针数据 |
 | no-query-recall-search-log.json / reasoning-activation-search-log.json | T55 / T54 搜索日志 |
+| meta-elicitation-decomp-20261222.md | meta-elicitation 调研分解（S1-S5） |
+| arena-meta-elicitation-survey-20261222.md | meta-elicitation 调研任务卡（Q1-Q4 + 贝叶斯条款） |
+| meta-elicitation-survey-20261222-result.md | 调研回执（arXiv 一手源，12 ID 验真） |
+| meta-elicitation-improvement-verdict-20261223.md | 调研→27B 分解系统改进裁决（止损/加码/补实验） |
