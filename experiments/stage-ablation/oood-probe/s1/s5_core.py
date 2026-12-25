@@ -297,6 +297,10 @@ class ObjectiveConfig:
     # 正交+完备(含例外) → 不过则回退该父子节点 + 矫正反馈喂回下轮重拆。
     # 防死循环: 每父最多 2 次, 之后降级接受。默认关 = 既有臂行为不变。
     use_layer_gate: bool = False
+    # T27 (2026-12-25): gate 信息源单变量干预。开时 _layer_gate_verdict 把
+    # _recon_cache (L1 候选侦察弹药) 注入 gate prompt, 让 gate 的完备性例外
+    # 清单不只靠参数化知识。默认关 = 空串注入, 行为与改动前一致。
+    use_gate_recon: bool = False
 
 
 def _ngram_overlap(a: str, b: str, n: int = 3) -> float:

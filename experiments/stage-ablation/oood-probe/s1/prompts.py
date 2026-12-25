@@ -194,7 +194,7 @@ def parent_check_prompt(parent_claim, n_children, child_claims):
 _FALLBACK_TPL_LAYER_GATE = ('你是分解质量门禁。检查以下一层的分解是否正确：\n\n'
     '父节点：@@parent_claim@@\n\n'
     '本轮产出的子节点（共 @@n_children@@ 个）：\n@@child_claims_joined@@\n\n'
-    '请严格检查两项：\n'
+    '@@recon_block@@请严格检查两项：\n'
     '1. 正交性：仅以下情况判不正交——两个子节点描述同一件事的不同说法（同义变体），或一个是另一个的严格特例。以下情况不算不正交：(a) 流水线/依赖关系——一个子节点的输出是另一个的输入（需求→计算→筛选、建模→应用）；(b) 共同构成总量的不同可测分量（如固定开销 vs 随负载变化的开销）；(c) 定义/前提 vs 场景应用。拿不准时倾向判正交，把疑点写进 issues 作提醒（不要把 orthogonal 置 false）。\n'
     '2. 完备性（还有没有例外？）：先独立列出父节点 claim 可能存在的例外、边界条件、特殊场景——不只依赖父节点显式提到的，要自己想出来（父节点显式提到的"除了…之外"、"包括…和…"等结构必须有对应子节点承接，这只是下限）；再逐一检查每个列出的例外是否有子节点承接。有例外无子节点 = 不完备。\n'
     '   细节条款：不能解耦、不可测的量（经验量、实测值、经验系数）不必强行再分解——作为经验参数终止是合法的，不算不完备。\n'
@@ -242,14 +242,16 @@ def factor_gate_prompt(objective_text, n_l1, l1_claims):
                    objective=objective_text, n_l1=n_l1, l1_claims_joined=joined)
 
 
-def layer_gate_prompt(parent_claim, n_children, child_claims):
+def layer_gate_prompt(parent_claim, n_children, child_claims, recon_block=""):
     """g-layer 层门禁 (2026-12-13 D 指令): 层分解完成 → 正交+完备(含例外) 判定。
     与 parent_check_prompt 的区别: ① 完备性显式含例外/边界条件承接检查
-    ② 输出 issues+fix_hint 供回退重拆的矫正反馈 (parent_check 只出布尔)。"""
+    ② 输出 issues+fix_hint 供回退重拆的矫正反馈 (parent_check 只出布尔)。
+    T27 (2026-12-25): recon_block 非空时注入检索弹药 (gate 信息源单变量干预);
+    空串 = 占位符渲染为空, 行为与改动前一致。"""
     joined = "\n".join(f"  - {c}" for c in child_claims)
     return _render(_load_const("layer_gate", "layer_gate.tpl", _FALLBACK_TPL_LAYER_GATE),
                    parent_claim=parent_claim, n_children=n_children,
-                   child_claims_joined=joined)
+                   child_claims_joined=joined, recon_block=recon_block or "")
 
 
 def contradiction_adjudication_prompt(blocks, node_id, node_claim):

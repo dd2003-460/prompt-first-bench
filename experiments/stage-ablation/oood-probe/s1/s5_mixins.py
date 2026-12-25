@@ -656,8 +656,14 @@ class VerifyReworkMixin:
         """
         from prompts import layer_gate_prompt
         claims = [c.claim for c in children]
+        # T27 (2026-12-25): gate 信息源单变量干预——use_gate_recon 开时注入
+        # _recon_cache (L1 候选侦察弹药)。默认关 = 空串, 行为与改动前一致。
+        recon = ""
+        if getattr(self.cfg, "use_gate_recon", False):
+            recon = getattr(self, "_recon_cache", None) or ""
         try:
-            prompt = layer_gate_prompt(parent_claim, len(children), claims)
+            prompt = layer_gate_prompt(parent_claim, len(children), claims,
+                                       recon_block=recon)
             out, _ = call_llm(prompt, max_tokens=1024, temperature=0.0,
                               top_p=0.9, retries=2)
             d = _extract_json(out or "") or {}
