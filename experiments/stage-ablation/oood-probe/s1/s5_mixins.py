@@ -650,7 +650,8 @@ class VerifyReworkMixin:
         """单个父节点的层门禁 LLM 判定。
 
         返回 {"ok": bool, "orthogonal": bool, "complete": bool,
-              "issues": list, "fix_hint": str}。
+              "issues": list, "fix_hint": str,
+              "exceptions_considered": list}。
         LLM 失败/JSON 解析失败 → fail-open 返回 ok=True (gate 自身故障不阻塞主流程)。
         """
         from prompts import layer_gate_prompt
@@ -666,11 +667,13 @@ class VerifyReworkMixin:
                 "complete": bool(d.get("complete", True)),
                 "issues": d.get("issues", []) or [],
                 "fix_hint": str(d.get("fix_hint", "") or ""),
+                "exceptions_considered": d.get("exceptions_considered", []) or [],
             }
         except Exception as e:
             print(f"    [layer-gate] gate 自身故障 fail-open: {e}", flush=True)
             return {"ok": True, "orthogonal": True, "complete": True,
-                    "issues": [], "fix_hint": ""}
+                    "issues": [], "fix_hint": "",
+                    "exceptions_considered": []}
 
     def _gate_l1_layer(self) -> dict:
         """L1 顶层骨架门禁 (run 前, _decompose_l1 之后)。
@@ -691,7 +694,9 @@ class VerifyReworkMixin:
         # 顶层无父 claim, 用题面充当父节点 (L1 维度是对题面的顶层切分)。
         v = self._layer_gate_verdict(self.question, children)
         if v["ok"]:
-            print(f"    [layer-gate] L1: 正交✓ 完备✓ ({len(children)} 维)", flush=True)
+            _exc = "; ".join(str(e) for e in v.get("exceptions_considered", []))[:150]
+            print(f"    [layer-gate] L1: 正交✓ 完备✓ ({len(children)} 维) "
+                  f"[例外已想: {_exc or '无'}]", flush=True)
             return {"reverted": False, "attempts": 0}
         # 失败 → 清 L1 + 带反馈重拆 (最多 _LAYER_GATE_MAX_REWORK 次)
         attempts = 0
@@ -890,7 +895,9 @@ class VerifyReworkMixin:
                 continue  # 单子节点无正交性问题; 完备性由 verify 阶段兜底
             v = self._layer_gate_verdict(par.claim, kids)
             if v["ok"]:
-                print(f"    [layer-gate] {pid}: 正交✓ 完备✓ ({len(kids)} 子)", flush=True)
+                _exc = "; ".join(str(e) for e in v.get("exceptions_considered", []))[:150]
+                print(f"    [layer-gate] {pid}: 正交✓ 完备✓ ({len(kids)} 子) "
+                      f"[例外已想: {_exc or '无'}]", flush=True)
                 continue
             # 失败 → 回退 (从候选池移除, 尚未进树) + 矫正反馈喂下轮
             issues = v["issues"]
