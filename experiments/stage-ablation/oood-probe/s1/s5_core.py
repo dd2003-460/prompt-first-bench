@@ -143,6 +143,11 @@ class ObjectiveConfig:
     # 默认关 = 行为字节级不变。
     use_leverage_protection: bool = False
     max_kids_per_parent: int = 8      # 单父节点子节点上限（正交维度数；2026-11-11 D 指出 18-21 是扁平化，正常应 ~6×6×6）
+    # 2026-12-25 (D 问"只有 prompt gate 呢"): 防御层总开关——False 时跳过全部
+    # 分解后过滤器（贡献剪枝/扇出上限/Q2 正交判重/Q4 压缩/gap_check/去重/necessary），
+    # 只留 prompt gate (layer gate LLM 判正交+完备)。默认 True = 行为字节级不变。
+    # 用途：测量防御层边际价值（探针 A 全防御 vs 探针 B 纯 prompt gate 单变量对比）。
+    use_mechanical_filters: bool = True
     redundancy_penalty_beta: float = 3.0   # 2026-11-11 标定：full-pair mean Jaccard≈0.015 @n=117，β=3 使罚项≈5（structural 的 5%）；旧值 0.3 罚项仅 0.5，形同虚设
     # ── T-PR-15 修法（2610.33512 F_β 证据）：recall 型 S_α → recall×precision 型 ──
     fbeta_beta: float = 0.5          # β<1 偏向 precision（防同义变体刷分）

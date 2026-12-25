@@ -736,8 +736,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             else:
                 l1_frontier = [p for p in frontier if str(p.level) == "L1"]
             low_contrib_nodes = []  # idea #45: 贡献低于阈值的节点不展开
-            use_var = self.cfg.contrib_samples > 1  # E2: 多采样启用方差感知
-            for p in l1_frontier:
+            if self.cfg.use_mechanical_filters:
+              use_var = self.cfg.contrib_samples > 1  # E2: 多采样启用方差感知
+              for p in l1_frontier:
                 if use_var:
                     et, reason, contrib_mean, contrib_std, high_var = classify_edge_var(p.claim, [], self.cfg)
                     # E2 剪枝判据：mean + λ·std < θ → 即使最乐观估计也不够 → 才剪
@@ -793,23 +794,24 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                     #   cartesian: max_kids_per_parent (默认 8)
                     #   quotient:  min(4, cap) — frontier 采样只需 2-4 个代表工作点
                     #   stochastic: min(5, cap) — 1 个共享源 + ≤4 个下游投影
-                    base_cap = self.cfg.max_kids_per_parent
-                    for p in batch:
-                        if p.edge_type == "quotient":
-                            cap = min(4, base_cap)
-                        elif p.edge_type == "stochastic":
-                            cap = min(5, base_cap)
-                        else:
-                            cap = base_cap
-                        pk = [k for k in kids if p.id in (k.parent_ids or [])]
-                        if len(pk) > cap:
-                            base = [n.claim for n in self.nodes] + [p.claim]
-                            def dist(k):
-                                return min((_ngram_overlap(k.claim, c) for c in base), default=0.0)
-                            pk.sort(key=dist, reverse=True)
-                            dropped = pk[cap:]
-                            kids = [k for k in kids if k not in dropped]
-                            print(f"  [SM] fanout cap {cap}: parent {p.id} kept {cap}/{len(pk)+len(dropped)}, dropped {len(dropped)}", flush=True)
+                    if self.cfg.use_mechanical_filters:
+                      base_cap = self.cfg.max_kids_per_parent
+                      for p in batch:
+                          if p.edge_type == "quotient":
+                              cap = min(4, base_cap)
+                          elif p.edge_type == "stochastic":
+                              cap = min(5, base_cap)
+                          else:
+                              cap = base_cap
+                          pk = [k for k in kids if p.id in (k.parent_ids or [])]
+                          if len(pk) > cap:
+                              base = [n.claim for n in self.nodes] + [p.claim]
+                              def dist(k):
+                                  return min((_ngram_overlap(k.claim, c) for c in base), default=0.0)
+                              pk.sort(key=dist, reverse=True)
+                              dropped = pk[cap:]
+                              kids = [k for k in kids if k not in dropped]
+                              print(f"  [SM] fanout cap {cap}: parent {p.id} kept {cap}/{len(pk)+len(dropped)}, dropped {len(dropped)}", flush=True)
                     new_nodes.extend(kids)
                     # ── T20c 规则 M: per-SKU 兄弟归并（fanout cap 后、Q2 前）──
                     # 同父下 ≥2 个 W 工作点兄弟 + 同参数轴（量化档位分组 + 骨架 Jaccard ≥ 阈值）
@@ -844,7 +846,7 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 同一父节点下的子节点两两 n-gram 重叠 > 0.5 的对，调 LLM 判"B 能否从 A 推出"。
             # 能推出 → 丢弃 B（redundant）。防 Goodhart：拆出来的如果是同义变体，S_α 不涨。
             n_orthogonal_dropped = 0
-            if new_nodes:
+            if self.cfg.use_mechanical_filters and new_nodes:
                 # 按 parent 分组
                 by_parent: dict[str, list[NodeRecord]] = {}
                 for nn in new_nodes:
@@ -889,7 +891,7 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # 对每个父节点，算 marginal_gain(子节点 claims, [父节点 claim])。
             # gain < 0.3 → 子节点集合相对父节点几乎没有新信息 → 膨胀，丢弃所有子节点。
             n_compression_dropped = 0
-            if new_nodes:
+            if self.cfg.use_mechanical_filters and new_nodes:
                 by_parent2: dict[str, list[NodeRecord]] = {}
                 for nn in new_nodes:
                     for pid in (nn.parent_ids or []):
@@ -924,7 +926,9 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
             # (独立 copy), 不引入共享节点或链接。
             # 旧版挂本轮全部父 (广播) → 同一事实出现在多父下 → 破坏递归可达 + 污染
             # 逐父检查 (r5/r6 实证: L2 大半是 gap 广播节点)。
-            if new_nodes:
+            # 2026-12-25: gap_check 是 prompt gate 之外的自动完备补充（LLM 补漏），
+            # 归入防御层总开关——"只有 prompt gate" 臂里完备性由 gate 的想例外承担。
+            if self.cfg.use_mechanical_filters and new_nodes:
                 _par_nodes = [p for b in _all_batches for p in b]
                 added_extra, _miss, _rawb = gap_check(
                     self.question,
@@ -961,32 +965,38 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
                         parent_ids=[_pid]))
 
             # 去重（n-gram 相似度 > 0.7 = 重复）
+            # existing_claims 无条件定义：下游 J_decomp 边际增益计算（记录用）也要用
             existing_claims = [n.claim for n in self.nodes]
-            deduped = []
-            for nn in new_nodes:
-                is_dup = any(
-                    _ngram_overlap(nn.claim, ec) > 0.7
-                    for ec in existing_claims[-80:]
-                )
-                if not is_dup:
-                    deduped.append(nn)
+            if self.cfg.use_mechanical_filters:
+                deduped = []
+                for nn in new_nodes:
+                    is_dup = any(
+                        _ngram_overlap(nn.claim, ec) > 0.7
+                        for ec in existing_claims[-80:]
+                    )
+                    if not is_dup:
+                        deduped.append(nn)
+            else:
+                deduped = list(new_nodes)
 
             # ── J_precision: necessary 过滤（T-PR-15 修法核心，批量版）──
             # 每个候选节点必须通过"引入新变量/新约束/新可检索事实"裁决才进树。
             # 这是 recall 型 S_α 的 precision 项：不通过 = 同义变体，直接丢弃。
-            id2claim = {n.id: n.claim for n in self.nodes}  # parent_ids 是 "N5" 形式，直接查表
-            cand_list = []
-            for nn in deduped:
-                par_claims = [id2claim[pid] for pid in nn.parent_ids if pid in id2claim]
-                cand_list.append((nn.claim, par_claims))
-            verdicts = judge_necessary_batch(cand_list, self.confirmed, self.cfg)
-            necessary_nodes = []
-            for nn, v in zip(deduped, verdicts):
-                if isinstance(v, bool) and v:
-                    necessary_nodes.append(nn)
-                else:
-                    self.dropped_redundant += 1
-            deduped = necessary_nodes
+            # 2026-12-25: 防御层总开关关时直通（deduped 保持原样）。
+            if self.cfg.use_mechanical_filters:
+              id2claim = {n.id: n.claim for n in self.nodes}  # parent_ids 是 "N5" 形式，直接查表
+              cand_list = []
+              for nn in deduped:
+                  par_claims = [id2claim[pid] for pid in nn.parent_ids if pid in id2claim]
+                  cand_list.append((nn.claim, par_claims))
+              verdicts = judge_necessary_batch(cand_list, self.confirmed, self.cfg)
+              necessary_nodes = []
+              for nn, v in zip(deduped, verdicts):
+                  if isinstance(v, bool) and v:
+                      necessary_nodes.append(nn)
+                  else:
+                      self.dropped_redundant += 1
+              deduped = necessary_nodes
 
             # ── 硬预算钳制 (2026-11-23): max_nodes 逐轮强制 ──
             # 原 max_nodes 只在 route_after_checkpoint (轮后) 检查, 单轮 decompose 能
