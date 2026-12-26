@@ -54,3 +54,14 @@
 - **gate(h) 口径的 FP**："未赋值符号"判定可能误伤合法符号表达（如公式本就含自由变量）→ 缓解：gate(h) 只作 atomic 标签的必要条件之一，配合 LLM 二次确认；FP 率落盘（A2 附判据）。
 - **单变量污染**：定义检索新增 LLM/检索调用改变总时长 → A6 成本账显式分离"定义门禁开销"与"展开开销"。
 - **S88 纪律**：本卡验收=A1-A6 全集；汇报 PASS 必须带口径声明"对 A1-A6 各项分别成立/不成立"，禁止子集冒充全集。
+
+## v1 结果（r1/r2 已完成, r3 在跑时修出 v2）
+
+r1: 160 节点, stop_reason={unresolved 84, atomic 12, undefined 24, budget 1}, rework 2/4 ok, 5425s
+r2: 167 节点, stop_reason={unresolved 74, atomic 19, undefined 19, budget 2}, rework 1/1 ok, 5424s
+
+**v1 两个 bug（一手核出，v2 已修）**：
+1. **A1 静默泄漏**：主循环已用过 rework 预算（rework_count≥1）的 verified 缺定义叶子被 DEF_REWORK_MAX 跳过，跳过路径既不 rework 也不标 undefined-accepted → r1 有 2 个（n_verified_leaves_missing_def=2）静默留在 verified+缺定义。A1 降级条款要求显式标记 = r1 按 v1 口径 FAIL（2/121=1.7%）。
+2. **A3 结构性不可测**：run 末尾树必然撞预算（160/160、167/160），budget_exhausted 恒 True → 定向检索恒跳过（n_search=0）。当初"不烧额外预算"的理由搞错对象：max_nodes 是节点预算，检索是网络调用不耗节点。恰恰最需要查定义的 run 不做检索，A3 测成了纯 LLM 合成。
+v2 修复（单文件 def_closure.py，主循环零改动，现有臂仍字节级不变）：跳过路径显式降级 undefined-accepted；budget_exhausted 不再跳过检索；n_search_calls/n_search_hits 分开计数。离线测试全过（monkeypatch 检索+LLM，含 budget 顶场景）。
+**v1 数据口径声明**：r1/r2 是 v1 口径（检索未发生，A3 不可测；A1 按 v1 实现报，r1 含 2 个未标记泄漏）。r3 是 v1 代码跑的，不算 v2。v2 数据需新跑 n=3。

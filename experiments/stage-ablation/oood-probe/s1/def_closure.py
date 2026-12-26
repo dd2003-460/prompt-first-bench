@@ -105,18 +105,20 @@ def rework_definition(node, qid: str, budget_exhausted: bool) -> dict:
     ① 定向检索定义/测量方式 (复用 search_node 真网络, 非 LLM 相关性裁决)
     ② LLM 合成回填 formula/description (要求带来源锚点)
     返回事件 dict (落 rework_events, A3 判据: 回填后是否带锚点)。
-    budget_exhausted=True 时跳过检索 (不烧额外预算), 纯 LLM 合成。"""
+    v2 修复 (r1/r2 实证 n_search=0): 不再因 budget_exhausted 跳过检索——
+    max_nodes 是节点预算, 检索是网络调用不耗节点; run 末尾必然撞预算,
+    旧逻辑使 A3(检索消费) 结构性不可测。budget_exhausted 参数保留签名
+    (调用方不变), 不再影响检索。"""
     from s5_pipeline import search_node, _extract_json
     from harness_backend import call_llm
 
-    srcs, err = ([], "budget_exhausted: 跳过定向检索")
-    if not budget_exhausted:
-        try:
-            srcs, err = search_node(
-                {"id": node.id, "claim": node.claim,
-                 "search_query": node.search_query or node.claim}, qid=qid)
-        except Exception as e:  # 检索失败不阻塞, 降级纯 LLM 合成
-            srcs, err = [], f"search_failed: {e}"
+    srcs, err = ([], "search_skipped")
+    try:
+        srcs, err = search_node(
+            {"id": node.id, "claim": node.claim,
+             "search_query": node.search_query or node.claim}, qid=qid)
+    except Exception as e:  # 检索失败不阻塞, 降级纯 LLM 合成
+        srcs, err = [], f"search_failed: {e}"
     srcs = srcs if isinstance(srcs, list) else []
     src_lines = "\n".join(
         f"- {s.get('title', '')[:80]} ({s.get('url', '')})" for s in srcs[:6]) or "(无来源)"
@@ -167,11 +169,23 @@ def run_closure(sm, rnd: int = -1) -> dict:
     targets = collect_targets(nodes)
     for node, is_root in targets:
         if node.rework_count >= DEF_REWORK_MAX:
+            # v2 修复 (r1 实证): 跳过路径原来既不 rework 也不标记 →
+            # verified+缺定义静默放行, 违反 A1 降级条款"显式落盘"。
+            # 主循环已用过 rework 预算的 verified 缺定义叶子 → 显式降级。
+            node.status = "undefined-accepted"
+            node.evidence = (node.evidence + " [def-closure: 缺定义, rework 预算已用尽, undefined-accepted]").strip()
+            recv["targets"].append({"id": node.id, "ok": False,
+                                    "anchored": False,
+                                    "skipped": "rework_budget_used"})
+            recv["reworked_fail"] += 1
             continue
         ev = rework_definition(node, sm.qid, budget_exhausted)
         sm.rework_events.append(ev)
         recv["n_llm_calls"] += 1
-        recv["n_search_calls"] += 0 if budget_exhausted else 1
+        # v2: 按实际检索计数 (旧逻辑绑 budget_exhausted, run 末尾恒 True → 恒计 0, 虚报)
+        recv["n_search_calls"] += 1
+        if ev.get("n_sources", 0) > 0:
+            recv["n_search_hits"] = recv.get("n_search_hits", 0) + 1
         recv["targets"].append({"id": node.id, "ok": ev["ok"],
                                 "anchored": ev["anchored"]})
         if ev["ok"]:
