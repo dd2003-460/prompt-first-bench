@@ -154,6 +154,7 @@ for REP in REPS:
                       "evidence": getattr(n, "evidence", ""),
                       "corrected_claim": getattr(n, "corrected_claim", ""),
                       "rework_count": getattr(n, "rework_count", 0),
+                      "def_rework_count": getattr(n, "def_rework_count", 0),
                       "stop_reason": getattr(n, "stop_reason", "")}
                      for n in res.nodes],
            "rework_events": res.rework_events,

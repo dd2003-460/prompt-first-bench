@@ -65,3 +65,23 @@ r2: 167 节点, stop_reason={unresolved 74, atomic 19, undefined 19, budget 2}, 
 2. **A3 结构性不可测**：run 末尾树必然撞预算（160/160、167/160），budget_exhausted 恒 True → 定向检索恒跳过（n_search=0）。当初"不烧额外预算"的理由搞错对象：max_nodes 是节点预算，检索是网络调用不耗节点。恰恰最需要查定义的 run 不做检索，A3 测成了纯 LLM 合成。
 v2 修复（单文件 def_closure.py，主循环零改动，现有臂仍字节级不变）：跳过路径显式降级 undefined-accepted；budget_exhausted 不再跳过检索；n_search_calls/n_search_hits 分开计数。离线测试全过（monkeypatch 检索+LLM，含 budget 顶场景）。
 **v1 数据口径声明**：r1/r2 是 v1 口径（检索未发生，A3 不可测；A1 按 v1 实现报，r1 含 2 个未标记泄漏）。r3 是 v1 代码跑的，不算 v2。v2 数据需新跑 n=3。
+
+## v3 修复（12-26, r1-r3 混合产物一手核出第三层根因）
+
+**现有 n=3 是混合版本**：r1/r2=v1（12:24 前落盘），r3=v2（def_closure 是 lazy import，
+s5_state_machine.py:1313 run 末尾才首次 import；r3 主循环 10:54 启动但 def_closure
+~12:31:50 才 import，晚于 v2 commit 12:30:20 → 吃到 v2）。铁证：r3 receipt 带
+`skipped` 字段 + N749 标 undefined-accepted，v1 skip 分支是裸 continue 产生不了。
+混合版本不算单变量对照 → 全部归档 `archive-v1-mixed-20261226/`，v3 重跑干净 n=3。
+
+**第三层根因（比 v1/v2 更深）**：`rework_count` 是共享计数器——主循环 8 处递增
+（claim-rework/gs-g-quant/gs-g-sym/gs-g-enum/t26-formula-gate/closure-gate/
+tree-closure, s5_mixins.py），def-rework 却要求 `rework_count < 1` 才触发检索回填。
+真实树上几乎所有叶子 rc>=1 → **定义回填在真实树上结构性不可达**（r1 仅 2 个 rc=0
+幸运节点触发，r2/r3 为 0）。正交两个用途共享一个计数器 = 静默耦合，
+S90/S91 同族第三例（checker/资源存在 ≠ 该用途可用）。
+v3：def-rework 用独立计数器 `def_rework_count`（主循环 rework_count 语义不变，
+claim-rework 上限 max_rework 不受影响）；A1 指标改 collect_targets 同口径
+（排除 root/wpoint/T26 豁免叶子，另设 n_exempt_leaves_missing_def 单独计数）——
+旧指标把豁免节点算进去导致 r3 误报 2（实为 N11/N12 根节点 T26 纯维度声明）。
+离线测试全过（rc=1 触发回填 / 计数器正交 / A1 排除豁免 / wpoint 豁免 / budget 顶检索发生）。

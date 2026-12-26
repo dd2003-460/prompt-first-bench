@@ -25,6 +25,13 @@ DEF_ANCHOR_WORDS = ("测量", "实测", "查表", "knowledgebase", "来源", "so
 # 定义 rework 上限: 每节点 1 次定向检索 + 1 次 LLM 合成, 超限标 undefined-accepted
 DEF_REWORK_MAX = 1
 
+# v3 (2026-12-26, r1-r3 实证): 定义回填用独立计数器 def_rework_count,
+# 不复用主循环 rework_count。根因: rework_count 被主循环 8 处递增
+# (claim-rework/gs-g-quant/gs-g-sym/gs-g-enum/t26-formula-gate/
+# closure-gate/tree-closure, s5_mixins.py), 真实树上几乎所有叶子 rc>=1,
+# def-rework 要求 rc<1 → 结构性不可达 (r1 仅 2 个 rc=0 节点触发, r2/r3 为 0)。
+# 正交两个用途共享一个计数器 = 静默耦合 (S90/S91 同族第三例)。
+
 
 def has_definition(node) -> bool:
     """操作性定义存在性 (defgate missing_def 口径, K5 校准 precision/recall=1.0):
@@ -140,7 +147,8 @@ def rework_definition(node, qid: str, budget_exhausted: bool) -> dict:
     if ok:
         node.formula = formula or node.formula
         node.description = desc or node.description
-        node.rework_count = getattr(node, "rework_count", 0) + 1
+        # v3: 独立计数器, 不污染主循环 rework_count (8 处共享, 见 DEF_REWORK_MAX 注释)
+        node.def_rework_count = getattr(node, "def_rework_count", 0) + 1
     anchored = ok and any(a in (desc + src_tag) for a in DEF_ANCHOR_WORDS)
     return {"type": "def_closure_rework", "node_id": node.id, "ok": ok,
             "anchored": anchored, "n_sources": len(srcs),
@@ -168,15 +176,16 @@ def run_closure(sm, rnd: int = -1) -> dict:
     # ② 定义 rework (先补定义, ① 标签基于补后状态)
     targets = collect_targets(nodes)
     for node, is_root in targets:
-        if node.rework_count >= DEF_REWORK_MAX:
+        if getattr(node, "def_rework_count", 0) >= DEF_REWORK_MAX:
             # v2 修复 (r1 实证): 跳过路径原来既不 rework 也不标记 →
             # verified+缺定义静默放行, 违反 A1 降级条款"显式落盘"。
-            # 主循环已用过 rework 预算的 verified 缺定义叶子 → 显式降级。
+            # v3: 判据改用独立计数器 def_rework_count (主循环 rework_count
+            # 被 8 处共享, 真实树叶子普遍 rc>=1, 旧判据使定义回填结构性不可达)。
             node.status = "undefined-accepted"
-            node.evidence = (node.evidence + " [def-closure: 缺定义, rework 预算已用尽, undefined-accepted]").strip()
+            node.evidence = (node.evidence + " [def-closure: 缺定义, 定义rework预算已用尽, undefined-accepted]").strip()
             recv["targets"].append({"id": node.id, "ok": False,
                                     "anchored": False,
-                                    "skipped": "rework_budget_used"})
+                                    "skipped": "def_rework_budget_used"})
             recv["reworked_fail"] += 1
             continue
         ev = rework_definition(node, sm.qid, budget_exhausted)
@@ -209,10 +218,18 @@ def run_closure(sm, rnd: int = -1) -> dict:
         counts[sr] = counts.get(sr, 0) + 1
     recv["stop_reason_counts"] = counts
     recv["n_leaves"] = sum(counts.values())
+    # A1 指标 (v3 口径修正): 只数 collect_targets 同口径的叶子
+    # (verified ∧ 非根 ∧ 非 T26 豁免 ∧ 非 wpoint ∧ 缺定义)。
+    # 旧口径把 root/T26 纯维度声明也算进去 → r3 误报 2 (实为合法豁免)。
+    _tgt_ids = {n.id for n, _ in targets}
     recv["n_verified_leaves_missing_def"] = sum(
+        1 for n in nodes if n.id in _tgt_ids
+        and n.status == "verified" and not has_definition(n))
+    recv["n_exempt_leaves_missing_def"] = sum(
         1 for n in nodes if n.status == "verified" and not has_definition(n)
         and not any(n.id in (getattr(m, "parent_ids", None) or [])
-                    for m in nodes if m.id != n.id))
+                    for m in nodes if m.id != n.id)
+        and n.id not in _tgt_ids)  # 豁免 (root/wpoint/t26dim), 单独计数不计入 A1
     recv["wall_sec"] = round(time.time() - t0, 1)
     print(f"  [SM] def-closure r{rnd}: leaves={recv['n_leaves']} "
           f"stop_reason={counts} rework={recv['reworked_ok']}/{len(targets)} ok "
