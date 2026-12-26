@@ -1,0 +1,55 @@
+# T28 节点定义闭合与真叶子判定（12-26 立项）
+
+# origin: human（D 四问）+ ai（分解/验收）
+
+## 起源（D 2026-12-26 四问，一手事实已核）
+
+1. "结构和公式是一样的，这个不作为gate吗" → 公式=操作性定义，但 verify/layer gate 都不查定义存在性；defgate(missing_def, 校准 p/r=1.0) 未接执行环（s1/ 零 import）；lifecycle.py 的 DEFINED 态是事后分类器非拦截器。
+2. "总节点多少，末端节点不能分解是没有问题的" → gaindepth n=3 = 160/160/170 节点。末端本身合法。
+3. "但是是否末端的判定就很有问题" → 叶子判定是**结构时机**非语义原子性：frontier=本轮采样时最深层节点(s5_state_machine.py:654)、预算撞顶砍停、未选中即止。gate(h) 叶子审计(未赋值符号/纯定性→强制再拆)是唯一语义停止检查，但 use_leaf_audit 默认关 + 节点数≥max_nodes-30 时禁用（恰是假叶子最多的场景）。
+4. "检索本身也没有做到完整工作查定义" → recon=开局一次性候选枚举；verify 检索=事实核验非查定义；无"缺定义→定向检索定义"路径；P6 knowing-doing gap（检索到不消费）。
+
+## 问题分解树（正交四项 + ROI）
+
+| # | 问题 | 性质 | 缺口 | ROI |
+|---|---|---|---|---|
+| P1 | 定义/公式存在性不是 gate（verified 叶子 5-11% 缺定义） | 机制未接线 | defgate 已校准，差接线+rework 路径 | 高/低（复用已校准判据，~单变量） |
+| P2 | 叶子判定=结构时机，假叶子（预算/时机）与真叶子（原子）不可区分 | 判定缺失 | 无 stop_reason 标签；gate(h) 默认关且预算顶禁用 | 高/中（需新字段+判定逻辑） |
+| P3 | 检索不做查定义工作（核验检索≠定义检索） | 路径缺失 | 无"缺定义→定向检索定义→回填"闭环 | 中/中（P1 的 rework 路径内实现） |
+| P4 | 验收口径⊂设计要求（S88） | 流程缺陷 | 本 goal 验收=设计约束全集 | 已修（本卡即修正） |
+
+正交性核对：P1=节点是否**有**定义（存在性）；P2=节点是否**该停**（停止判定）；P3=定义从**哪来**（检索路径）。三者分别作用于节点生命周期的不同环节（closure/stop/retrieval），不共享底层判据。P4 是元层（本卡验收标准写法），不与前三项并列执行。
+
+## 目标
+
+把"定义闭合"和"真叶子判定"接进 s5 执行环，使：**verified 叶子 100% 有操作性定义（公式或 description），且每个叶子带停止原因标签（atomic/budget/inst/workpoint），假叶子显式计数不再伪装成原子**。单变量：`use_def_closure` flag（默认关，现有臂字节级不变）。
+
+## 验收标准（设计约束全集 · 全部机器可查 · n≥3 · q0 · 同族 judge temp0）
+
+| 项 | 判据 | 基线（gaindepth n=3 已测） |
+|---|---|---|
+| A1 定义闭合 | 收口硬门禁：verified 叶子 missing_def=0（defgate 机械计数，precision/recall=1.0 已校准）；缺定义叶子不得标 verified，触发 rework | 89-95%（missing_def 5-11%） |
+| A2 真叶子判定 | 每个叶子带 stop_reason 标签 ∈ {atomic, budget, inst, workpoint}；atomic 叶子必须通过语义停止检查（gate(h) 口径：公式 RHS 无未赋值符号 ∧ 非纯定性）；**budget 假叶子单独计数并报告**（不再混入"叶子"总数） | 0% 有标签（现状不可区分） |
+| A3 定义检索消费 | rework 路径含定向定义检索（缺定义节点 → 检索定义/测量方式 → 回填 formula/description 且带 source 锚点）；判据：经 rework 补齐定义的节点中 ≥50% 带 search/knowledgebase 锚点（defgate anchor 口径，咨询级不作硬拦） | 0%（无此路径） |
+| A4 覆盖不退化 | gold 复现率三口径（稳定/均值/最佳）≥ gaindepth 基线（26.9%/50.6%/63.5%）——定义闭合不得以牺牲覆盖为代价 | 26.9%/50.6%/63.5% |
+| A5 硬门禁 | 所有轮 LEAK-SCAN CLEAN；gold/judge 哈希锁定值一致；定义检索不引入 gold 内容 | T27 协议复用 |
+| A6 成本核算 | 每 rep wall time + LLM 调用数 Δ 落盘（定义门禁的成本必须可见，不许只报收益） | gaindepth: 3204-4527s/rep |
+
+【失败降级】
+- A1 硬门禁导致 rework 不收敛（每节点 2 次上限后仍缺定义）→ 该节点标 `undefined-accepted` 显式落盘（不静默放行），A1 降级为"undefined-accepted 比例 ≤10% 且全部显式标记"
+- A4 覆盖退化 >5pp → 定义门禁与展开竞争预算的证据成立，结论"定义闭合需独立预算通道（不计入 max_nodes）"，goal 仍完成（有效结论）
+- 服务挂 → 续跑不重跑
+
+## 执行计划
+
+1. **接线（单变量）**：`use_def_closure` flag（s5_core.py ObjectiveConfig，默认关）。开启时：① verify 收口前跑 defgate missing_def 机械计数（纯 Python 零 LLM 成本），缺定义叶子 → 进 rework 队列；② rework prompt 含定向定义检索（复用 research_hook，query 由节点 claim 生成，检索目标=定义/测量方式而非事实支持）；③ 叶子停止时打 stop_reason 标签（atomic=通过 gate(h) 口径检查；budget=预算撞顶时刻的 frontier 叶子；inst/workpoint=T20 既有分类）。
+2. **n=3 跑**：q0，其余口径与 gaindepth 臂逐字一致（题面/模板/深度/预算/检索/verify/综合）。
+3. **判分**：defgate 机械计数（A1/A2）+ 同族 gold-coverage（A4）+ 泄漏扫描（A5）+ 成本账（A6）。
+4. **交付**：t28-a1..a6 回执 JSON + 假叶子比例报告 + 定义闭合前后对比。
+
+## 风险
+
+- **rework 风暴**：定义门禁触发过多 rework 烧预算 → 缓解：每节点 rework 上限 2 次（复用 _LAYER_GATE_MAX_REWORK 机制）+ undefined-accepted 逃生门（A1 降级条款）。
+- **gate(h) 口径的 FP**："未赋值符号"判定可能误伤合法符号表达（如公式本就含自由变量）→ 缓解：gate(h) 只作 atomic 标签的必要条件之一，配合 LLM 二次确认；FP 率落盘（A2 附判据）。
+- **单变量污染**：定义检索新增 LLM/检索调用改变总时长 → A6 成本账显式分离"定义门禁开销"与"展开开销"。
+- **S88 纪律**：本卡验收=A1-A6 全集；汇报 PASS 必须带口径声明"对 A1-A6 各项分别成立/不成立"，禁止子集冒充全集。
