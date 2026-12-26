@@ -29,7 +29,7 @@
 | 项 | 判据 | 基线（gaindepth n=3 已测） |
 |---|---|---|
 | A1 定义闭合 | 收口硬门禁：verified 叶子 missing_def=0（defgate 机械计数，precision/recall=1.0 已校准）；缺定义叶子不得标 verified，触发 rework | 89-95%（missing_def 5-11%） |
-| A2 真叶子判定 | 每个叶子带 stop_reason 标签 ∈ {atomic, budget, inst, workpoint}；atomic 叶子必须通过语义停止检查（gate(h) 口径：公式 RHS 无未赋值符号 ∧ 非纯定性）；**budget 假叶子单独计数并报告**（不再混入"叶子"总数） | 0% 有标签（现状不可区分） |
+| A2 真叶子判定 | 每个叶子带 stop_reason 标签 ∈ {atomic, budget, wpoint, undefined, unresolved}：atomic=有定义∧过 gate(h) 语义谓词（claim 无未赋值符号 ∧ 非纯定性）；undefined=缺定义（A1 目标）；wpoint=T20c 工作点；budget=语义检查未过 ∧ 收口时预算耗尽 ∧ 最深层（结构时机假叶子）；unresolved=语义检查未过但非预算顶时机。**budget/unresolved 假叶子单独计数并报告**（不再混入"叶子"总数） | 0% 有标签（现状不可区分） |
 | A3 定义检索消费 | rework 路径含定向定义检索（缺定义节点 → 检索定义/测量方式 → 回填 formula/description 且带 source 锚点）；判据：经 rework 补齐定义的节点中 ≥50% 带 search/knowledgebase 锚点（defgate anchor 口径，咨询级不作硬拦） | 0%（无此路径） |
 | A4 覆盖不退化 | gold 复现率三口径（稳定/均值/最佳）≥ gaindepth 基线（26.9%/50.6%/63.5%）——定义闭合不得以牺牲覆盖为代价 | 26.9%/50.6%/63.5% |
 | A5 硬门禁 | 所有轮 LEAK-SCAN CLEAN；gold/judge 哈希锁定值一致；定义检索不引入 gold 内容 | T27 协议复用 |
@@ -42,8 +42,9 @@
 
 ## 执行计划
 
-1. **接线（单变量）**：`use_def_closure` flag（s5_core.py ObjectiveConfig，默认关）。开启时：① verify 收口前跑 defgate missing_def 机械计数（纯 Python 零 LLM 成本），缺定义叶子 → 进 rework 队列；② rework prompt 含定向定义检索（复用 research_hook，query 由节点 claim 生成，检索目标=定义/测量方式而非事实支持）；③ 叶子停止时打 stop_reason 标签（atomic=通过 gate(h) 口径检查；budget=预算撞顶时刻的 frontier 叶子；inst/workpoint=T20 既有分类）。
+1. **接线（单变量）**：`use_def_closure` flag（s5_core.py ObjectiveConfig，默认关，`s1/def_closure.py` 机械层）。开启时 run 末尾（final-verify-drain + tier-gate 之后）：① verified 缺定义叶子（非根/非 T26 豁免/非 wpoint）→ 定向检索定义（复用 search_node 真网络）+ LLM 合成回填 formula/description（每节点 ≤1 次，失败降级 undefined-accepted 显式落盘）；② 全叶子打 stop_reason 五分类标签（atomic/undefined/wpoint/budget/unresolved，gate(h) 口径语义谓词，零 LLM）。
 2. **n=3 跑**：q0，其余口径与 gaindepth 臂逐字一致（题面/模板/深度/预算/检索/verify/综合）。
+   - 豁免口径（S88 声明）：T20c 工作点叶子（wpoint）设计内不强制补定义（工作点=具体锚定值非未定义量），stop_reason=wpoint 单独计数；T26 维度动词开头的纯维度声明豁免（复用 _t26_exempt）。
 3. **判分**：defgate 机械计数（A1/A2）+ 同族 gold-coverage（A4）+ 泄漏扫描（A5）+ 成本账（A6）。
 4. **交付**：t28-a1..a6 回执 JSON + 假叶子比例报告 + 定义闭合前后对比。
 

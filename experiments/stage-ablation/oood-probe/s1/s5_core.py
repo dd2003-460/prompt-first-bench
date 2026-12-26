@@ -117,6 +117,12 @@ class ObjectiveConfig:
     # 开时：lv_max >= max_depth 不再 break；frontier 中增益 < gain_threshold 的节点
     # 自然退出（不再生子），增益高的继续深挖。默认关 = 行为字节级不变。
     use_gain_depth_gate: bool = False
+    # T28 (2026-12-26, D 四问): 节点定义闭合 + 真叶子判定。
+    # 开时 run 末尾 (final-verify-drain + tier-gate 之后): ① verified 缺定义叶子
+    # 定向检索+LLM 合成回填 (每节点 ≤1 次, 失败降级 undefined-accepted 显式落盘);
+    # ② 全叶子打 stop_reason 标签 (atomic/undefined/wpoint/budget/unresolved)。
+    # 默认关 = 行为字节级不变。
+    use_def_closure: bool = False
     # TASK-SM-GOLD-FULL-DESIGN #3 (D 2026-12-20): 分支均衡 frontier 选择。
     # 开时正常路径 frontier 不再取"最大层全展开"，改用 balanced_frontier_select
     # （分支深度 deficit + 公式变量缺口排序取 top-k）。治 anti-r4 实测病灶：

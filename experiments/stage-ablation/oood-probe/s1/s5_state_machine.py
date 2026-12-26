@@ -1304,6 +1304,18 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         except Exception as _se:
             print(f"  [SM] stale-value scan failed (ignored): {_se}", flush=True)
 
+        # T28 (2026-12-26, D 四问): 定义闭合 + 真叶子判定 (cfg.use_def_closure 开时)。
+        # 收口硬门禁: verified 缺定义叶子 → 定向检索+LLM 合成回填 (失败降级
+        # undefined-accepted 显式落盘); 全叶子打 stop_reason 标签。
+        # 失败静默降级, 不影响主流程 (与 stale-value 同级)。
+        if getattr(self.cfg, "use_def_closure", False):
+            try:
+                import def_closure as _dc
+                self.def_closure_receipt = _dc.run_closure(self, rnd=-1)
+            except Exception as _dc_e:
+                print(f"  [SM] def-closure failed (ignored): {_dc_e}", flush=True)
+                self.def_closure_receipt = {"enabled": True, "error": str(_dc_e)}
+
         return SMResult(
             nodes=self.nodes,
             rounds_log=self.rounds_log,
