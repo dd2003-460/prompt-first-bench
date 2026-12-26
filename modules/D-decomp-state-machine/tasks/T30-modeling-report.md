@@ -73,21 +73,25 @@ T30 建模报告完整性
 │   └─ B5b B3 容差用 t0 实测分布标定（不拍脑袋）
 │   ROI: 高/低——判据未校准不得写成硬门禁（K5 先例）
 └── B6 覆盖门禁进状态机（D 12-27 架构指令: 验收=环内 rework 触发器, 不是事后分析）
-    ├─ B6a coverage_gate hook（仿 _maybe_closure_gate 接 s5_mixins）
+    ├─ B6a coverage_gate hook ✅ 已接线（e92f20b83, 12-27）
     │     合成前跑 **B2c 概念级语义覆盖判据**（12-27 修订: B2b 公式级被证为坏仪器, 弃用）
     │     → 输出"未覆盖 gold 量清单" → 覆盖<阈值 则拦合成
     │     阈值（12-27 裁决, 见 T30-verify.md）: 按**组合量覆盖**计, 不硬套 50% 总量门
     │     （40% 总量 miss 全集中在组合层 = B6b 的靶子, 硬套总量门会误杀）
     │     环内调用防御: LLM content 空(MTP reasoning 烧满) → 判 unknown, 不计 miss 也不计 covered
-    ├─ B6b 定向 rework: 未覆盖清单 → 定向 prompt 扩公式树
+    │     实测: 真树 r1 (160 节点) 0/3 BLOCK → +2 组合节点 → 2/3 PASS 放行 (1 轮收敛)
+    ├─ B6b 定向 rework ✅ 已接线（e92f20b83）
     │     独立性约束: prompt 只给语义缺口描述(哪个量没建模/没组合), 不给 gold 公式本体
     │     (gold 只在环外做验收参照; 环内生成保持纯 prompt 无 gold 输入)
     │     靶子（12-27 B2c 实测）: 组合层缺口——模型有分量(电费/摊销/吞吐)但无节点组合成
     │     最终量(c_hour/c_pass/λ_raw), rework prompt 指向"把这些分量组合起来"
-    └─ B6c 停机条件改: 合成放行 = B2 覆盖≥阈值 ∧ B3 数值验证通过
+    │     独立性验证: t30-b6a-gate-test.py 3/3 PASS (prompt grep 无 gold 公式本体)
+    └─ B6c 停机条件 ✅ 已接线（e92f20b83）: 合成放行 = B2 覆盖≥阈值 ∧ B3 数值验证通过
           rework 上限: 至收敛或显式放弃(S95, 无硬顶, 每轮记 cost 账)
+          实测: 持续 miss → 连续 3 轮无提升 → ABANDON event + 放行标 degraded (不死循环)
     ROI: 高/高——D 点名终局形态; 判据=B2c(fixture 5/5+5/5 自证, 同族 judge 置信封顶中,
     达标判决需环外抽核 ≥3 对)
+    测试: analysis/t30-b6a-gate-test.py 10/10 PASS (全 mock 0 网络)
 ```
 
 **正交性核对**：B1（规范化）/B2（符号）/B3（数值）/B4（装配）/B5（校准）各管一层，无共享物理量；B2 与 B3 的边界=代数可消 vs 需数值（D 原话的交界）。

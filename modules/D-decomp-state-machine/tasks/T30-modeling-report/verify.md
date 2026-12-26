@@ -30,6 +30,19 @@
 - [残留] B3 数值验证未跑（design 改动项 2）：组合量缺失意味着根量 c_pass 无法从模型树推出，B3 在 B6 rework 收口前无输入。
 - [残留] 2 个 gold parse_fail 伪影（N-3.1/N-3.2.8.3 中文归一化）：B2c 走 LLM 语义路径绕开了，但 B3 数值路径仍需修。
 
+## B6 接线对照（12-27, e92f20b83, 追加于 04 执行轮 2）
+
+| 验证项 | 改前（无门禁） | 改后（flag ON 实测） | 判定 |
+|--------|--------------|---------------------|------|
+| flag OFF 行为 | — | 零副作用（0 节点增减/0 event/0 LLM 调用, t30-b6a-gate-test 1/1） | PASS |
+| 组合量不达标 | 合成直接放行（无拦截） | r1 真树 0/3 BLOCK → +2 组合节点 → 2/3 PASS 放行（1 轮收敛, cost 账 999 tok 落盘） | PASS |
+| 独立性（ring 内无 gold 泄漏） | — | rework prompt grep 无 gold 公式本体（3 量全查, leaked=[]） | PASS |
+| 死循环防御 | — | 持续 miss → 3 轮无提升 → ABANDON event + 放行标 degraded（judge_calls=12 有界） | PASS |
+| 测试 | — | t30-b6a-gate-test.py 10/10 PASS（全 mock 0 网络） | PASS |
+
+[残留] B6 达标判决（2/3 PASS）的 judge 仍是同族 27b 自指环——放行判决需环外抽核 ≥3 对后才算 S88 口径达标。
+[残留] B6c 停机条件的第二支（B3 数值验证通过）尚未接线——B3 未跑前 gate 只按覆盖判。
+
 ## 勘误（12-27, B6 接线前复核）
 
 - 上文"c_hour 0/3、c_pass 0/3、λ_raw 0/3、t_prefill 0/3"有误（复核 t30-b2c-semantic-coverage.json 一手）：
