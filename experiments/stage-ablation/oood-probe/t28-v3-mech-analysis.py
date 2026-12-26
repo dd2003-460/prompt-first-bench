@@ -31,9 +31,20 @@ def analyze(rep):
         return not any(nid in (m.get("parent_ids") or []) for m in nodes if m["id"] != nid)
     leaves = [n for n in nodes if is_leaf(n["id"])]
     # A1: verified+缺定义+叶子 (v3 receipt 已同口径, 这里独立复算交叉验)
+    # 口径 (S88 声明): 排除 root (source=given 且无父) / wpoint / T26 维度动词豁免
     def has_def(n):
         return bool((n.get("formula") or "").strip() or (n.get("description") or "").strip())
-    a1_leak = [n for n in nodes if n.get("status") == "verified" and not has_def(n) and is_leaf(n["id"])]
+    def is_exempt(n):
+        if not (n.get("parent_ids") or []) and n.get("source") == "given":
+            return True  # root
+        claim = (n.get("claim") or "") + (n.get("description") or "")
+        if "wpoint" in claim or "workpoint" in claim.lower():
+            return True
+        return False
+    a1_leak = [n for n in nodes if n.get("status") == "verified" and not has_def(n)
+               and is_leaf(n["id"]) and not is_exempt(n)]
+    a1_exempt_missing = [n for n in nodes if n.get("status") == "verified" and not has_def(n)
+                         and is_leaf(n["id"]) and is_exempt(n)]
     # 占位定义 (软口径, S89 二级统计)
     placeholder = [n for n in leaves if has_def(n) and
                    (PLACEHOLDER_RE.search(n.get("formula") or "") or
@@ -49,19 +60,24 @@ def analyze(rep):
     n_search = recv.get("n_search_calls", 0)
     n_search_hits = recv.get("n_search_hits", 0)
     # 假叶子比例 (A2 核心: budget+unresolved 是结构时机假叶子)
-    fake = sr.get("budget", 0) + sr.get("unresolved", 0)
+    # 口径修正 (S89): 分子分母都用叶子 (原实现分子=全节点计数, 分母=叶子数, 口径错)
+    leaf_sr = collections.Counter(n.get("stop_reason") or "(none)" for n in leaves)
+    fake = leaf_sr.get("budget", 0) + leaf_sr.get("unresolved", 0)
     return {
         "rep": rep,
         "n_nodes": len(nodes),
         "status_dist": dict(st),
         "stop_reason_dist": dict(sr),
         "n_leaves": len(leaves),
+        "leaf_stop_reason_dist": dict(leaf_sr),
         "fake_leaf_ratio": round(fake / max(len(leaves), 1), 3),
         "a1": {
             "verified_leaves_missing_def_independent": len(a1_leak),
             "a1_leak_ids": [n["id"] for n in a1_leak],
             "receipt_n_verified_leaves_missing_def": recv.get("n_verified_leaves_missing_def"),
             "receipt_n_exempt_leaves_missing_def": recv.get("n_exempt_leaves_missing_def"),
+            "independent_exempt_missing": len(a1_exempt_missing),
+            "independent_exempt_ids": [n["id"] for n in a1_exempt_missing],
             "undefined_accepted": st.get("undefined-accepted", 0),
             "placeholder_def_leaves": len(placeholder),
             "placeholder_ids": [n["id"] for n in placeholder],
@@ -100,10 +116,11 @@ def main():
     print(f"[ok] 写入 {fp}")
     for r, a in out.items():
         print(f"\n=== {r} === nodes={a['n_nodes']} leaves={a['n_leaves']} 假叶子率={a['fake_leaf_ratio']}")
+        print(f"  leaf_stop_reason={a['leaf_stop_reason_dist']}")
         print(f"  stop_reason={a['stop_reason_dist']}")
         print(f"  A1: 独立复算泄漏={a['a1']['verified_leaves_missing_def_independent']} "
               f"receipt={a['a1']['receipt_n_verified_leaves_missing_def']} "
-              f"豁免={a['a1']['receipt_n_exempt_leaves_missing_def']} "
+              f"豁免={a['a1']['receipt_n_exempt_leaves_missing_def']}(独立:{a['a1'].get('independent_exempt_ids')}) "
               f"undefined-accepted={a['a1']['undefined_accepted']} 占位={a['a1']['placeholder_def_leaves']}")
         print(f"  A3: targets={a['a3']['n_targets']} reworked_ok={a['a3']['reworked_ok']} "
               f"anchored={a['a3']['anchored_after']} anchor_rate={a['a3']['anchor_rate']} "

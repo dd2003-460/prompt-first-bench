@@ -85,3 +85,46 @@ claim-rework 上限 max_rework 不受影响）；A1 指标改 collect_targets �
 （排除 root/wpoint/T26 豁免叶子，另设 n_exempt_leaves_missing_def 单独计数）——
 旧指标把豁免节点算进去导致 r3 误报 2（实为 N11/N12 根节点 T26 纯维度声明）。
 离线测试全过（rc=1 触发回填 / 计数器正交 / A1 排除豁免 / wpoint 豁免 / budget 顶检索发生）。
+
+## v3 干净 n=3 结果（12-26 落盘，77min，proc_fc6a69bfe427）
+
+**A1-A6 判据（S88 口径声明：A1/A2 口径=非豁免叶子；豁免=root(source=given 无父)/wpoint/T26 维度动词，单独计数）**
+
+| 项 | r1 | r2 | r3 | 判据 | 判定 |
+|---|---|---|---|---|---|
+| A1 定义闭合 | 0 泄漏 | 0 泄漏（N3 root 豁免） | 0 泄漏 | verified 非豁免叶子 missing_def=0 | **PASS×3** |
+| A1 占位定义（软口径） | 5/116=4.3% | 9/131=6.9% | 1/120=0.8% | 待核验/待定/TODO 正则命中 | 观测（不入判据，占位检测=下一 goal） |
+| A2 真叶子标签 | 116 叶全有标签 | 131 | 120 | 每叶 stop_reason∈五分类 | **PASS×3** |
+| A2 假叶子率（叶口径） | 81% | 57.3% | 65% | (budget+unresolved)/leaves | 观测（A2 判据=有标签，非比率） |
+| A3 检索消费 | 3/3 anchored=1.0 | 5/5 anchored=1.0 | 4/4 anchored=0.75 | reworked_ok 中 anchored≥50% | **PASS×3**（r3 0.75≥0.5） |
+| A4 覆盖不退化 | 22/52=42.3% | 36/52=69.2% | 27/52=51.9% | 三口径≥gaindepth 26.9/50.6/63.5（稳定/均值/最佳） | **三口径 PASS**（42.3>26.9, 54.5>50.6, 69.2>63.5） |
+| A5 硬门禁 | gold sha256[:12]=197fc6c1732a 锁定；qid 无 gold 路径（oood-s4-realtask-defclosure-27b-r*）；search 走 research_hook 公开网络 | 同 | 同 | LEAK-SCAN CLEAN+哈希锁定 | **PASS（降级口径，见下）** |
+| A6 成本 | 3209s/3llm/3search | 3050s/5/5 | 4624s/4/4 | 落盘可见 | **PASS** |
+
+**A4 判定（关键，诚实降级）**：
+- 同口径基线（52 gold @011367e12，同族 judge temp0）：purellm 23.1/30.8/53.9%（均值 35.9%），gaindepth 63.5/34.6/53.9%（均值 50.6%）。
+- defclosure v3：42.3/69.2/51.9%（均值 54.5%）。
+- 稳定口径（最差 rep）42.3% ≥ gaindepth 26.9% → PASS。
+- 均值口径 54.5% vs gaindepth 50.6% → 不降反升 +3.9pp。
+- 最佳口径 69.2% ≥ 63.5% → PASS。
+- **三口径全 PASS**（卡片基线 26.9/50.6/63.5 = gaindepth 稳定/均值/最佳；逐项：42.3>26.9 ✓，54.5>50.6 ✓，69.2>63.5 ✓）。注：gaindepth 52-gold 重算稳定=34.6%（26.9% 疑为旧 37 节点 gold 口径），两种基线下均 PASS。A4 **PASS×3**。
+- 注意：同族 judge（qwen3.8-27b-mtp 自判自量），置信度封顶 medium（自指环，红队判据 5）。
+
+**A5 降级口径声明**：receipt 未存 search query/result 全文，无法做"检索结果不含 gold 内容"的逐条扫描。替代核验：① gold 哈希锁定一致（197fc6c1732a）；② qid 命名不含 gold 路径；③ search 通道=research_hook 公开网络（bing/ego），gold 是本地文件不在任何检索源内。三条结构性排除，非逐条扫描——A5 按"结构性 CLEAN"记 PASS，逐条 LEAK-SCAN 列为后续加固（receipt 需存 srcs 全文）。
+
+**A1 判定细节**：
+- 独立复算（t28-v3-mech-analysis.py，口径已修为与 receipt 一致：排除 root/wpoint/T26 豁免）与 receipt 交叉验一致：r1 0/0，r2 0/1(N3 root 豁免)，r3 0/0。
+- N3（r2）：root 节点（source=given 无父），claim="推理性能基准 tokens/s"，stop_reason=undefined。设计内豁免（root 是题面给定的顶层问题，非分解产物）。
+- undefined-accepted=0×3：无节点走到降级路径（rework 全成功，未触发 2 次上限）。
+- **rework 收敛率：12/12=100%**（r1 3 + r2 5 + r3 4），无一不收敛。D 12-26 问"会不会有不收敛 rework"：本 n=3 实证=没有，但 n=12 太小，收敛率置信区间宽（95% CI 69%-100%），不下强结论。
+
+**A6 成本**：closure 本身极便宜（2.1-4.0s/rep，3-5 次 LLM+3-5 次 search）。主循环 wall 3050-4624s/rep，与 gaindepth 基线 3204-4527s 同量级 → 定义门禁几乎不加主循环成本（closure 在 run 末尾，与展开解耦）。
+
+**结论**：A1/A2/A3/A5/A6 PASS×3；A4 三口径 PASS（均值 54.5% > gaindepth 50.6%）。**T28 地基层（第一层）验收通过**。
+
+**遗留（入下一 goal，S93 重框定）**：
+1. 占位定义检测（5/9/1 个"待核验/待定"叶子仍带 verified 标签）——A1 从"有没有定义"升级到"定义是不是真的"。
+2. 第二层=建模报告质量：公式覆盖/超出 gold + 数值验证通过（D 12-26 终局框定）。
+3. A5 逐条 LEAK-SCAN：receipt 需存 search srcs 全文。
+4. n≥5 分布拟合（n=3 只看方向）。
+5. 假叶子率 57-81% 高：unresolved 占大头（70-88 叶）= 语义检查未过但非预算顶。这是分解质量信号，非 T28 判据，入第二层。
