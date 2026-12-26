@@ -30,6 +30,12 @@
 - [残留] B3 数值验证未跑（design 改动项 2）：组合量缺失意味着根量 c_pass 无法从模型树推出，B3 在 B6 rework 收口前无输入。
 - [残留] 2 个 gold parse_fail 伪影（N-3.1/N-3.2.8.3 中文归一化）：B2c 走 LLM 语义路径绕开了，但 B3 数值路径仍需修。
 
+## 可复现性核验（12-27, 冷缓存重跑）
+
+- 方法：删 `.b2c-semantic-cache.json` → 从零重跑（40 次 LLM 判断全重新生成, ~28 min）→ 与 HEAD 版本 JSON 数字层面比对（per_run / total / fixture P / fixture R / 30 行 (rep,qid,covered,node_id) 签名）。
+- 结果：**全一致**（r1 4/10, r2 6/10, r3 2/10, total 12/30, fixture 5/5+5/5, 30 行逐行同 node 映射；`git diff` 产物零变化）。
+- 含义：B2c 的 40% 读数不是单次 LLM 抖动的产物——同 prompt 重跑可复现。判据稳定性从"单点观测"升级为"两次独立采样一致"（n=2, 置信仍封顶"中", 同族 judge 自指环残留不变）。
+
 ## B6 接线对照（12-27, e92f20b83, 追加于 04 执行轮 2）
 
 | 验证项 | 改前（无门禁） | 改后（flag ON 实测） | 判定 |
