@@ -1260,6 +1260,11 @@ class DecompStateMachine(DecomposeMixin, VerifyReworkMixin, GatesSynthMixin, Gat
         self._maybe_formula_gate()
         # 2026-12-12: 闭合等价 hook 合成前最后一扫（同 T26 位置，默认关 = 行为不变）
         self._maybe_closure_gate()
+        # T30 (2026-12-27): 覆盖门禁 合成前最后判（cfg.use_coverage_gate 开时, 默认关 =
+        # 行为不变）。判 3 个顶层收口量覆盖, 不达标 → 定向 rework 补组合节点 → 重判,
+        # 至达标/显式放弃 (S95)。放闭合门禁后 (节点 claim/formula 已治理, 判据最准),
+        # 树级机械闭合前 (补的组合节点也要过闭合检查)。
+        self._maybe_coverage_gate()
         # T37-B (2026-12-12): 树级机械闭合合成前最后一扫（同 T26/T36 位置,
         # 默认关 = 行为不变）。此时子节点值已被 T26/T36 治理过, 组装最准。
         self._maybe_tree_closure()

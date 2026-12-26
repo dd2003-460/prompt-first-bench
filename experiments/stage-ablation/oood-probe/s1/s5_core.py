@@ -250,7 +250,19 @@ class ObjectiveConfig:
     #      → 下一轮 decompose 的 return_block 喂回分解 prompt（定向重拆）。
     # 默认关 = 既有臂行为字节级不变。
     use_structure_gate: bool = False
-    # ── gate(h) (2026-12-12): 叶子审计——"递归判断"（何时停）从 prompt 软规则升级为机械 gate ──
+    # ── T30 (2026-12-27): 覆盖门禁（D 12-27 架构指令: 验收=环内 rework 触发器, 不是事后分析）──
+    # 合成前判"模型公式树是否覆盖 3 个顶层收口量"(c_pass/c_hour/λ_raw, gold 组合层):
+    # 判据=B2c 概念级语义覆盖 (analysis/t30-b2c-semantic-coverage.judge_quantity,
+    # fixture 5/5+5/5, commit 25f506cf5); 组合量覆盖 < coverage_gate_min (默认 2/3,
+    # 基线 2/9 见 tasks/T30-modeling-report/verify.md 勘误) → 拦合成 + 定向 rework
+    # (补组合节点) → 重判, 至达标/显式放弃 (S95 无硬顶, 每轮记 cost 账)。
+    # 独立性约束: rework prompt 只给语义缺口(量名+物理含义+已匹配分量节点 id),
+    # 不给 gold 公式本体 (gold 只在环外做验收参照)。
+    # LLM content 空 (MTP reasoning 烧满) → 判 unknown, 不计 miss 不计 covered。
+    # 默认关 = 既有臂行为字节级不变; 与其他 gate 正交, 幂等 (rework_events 计数)。
+    use_coverage_gate: bool = False
+    coverage_gate_min: float = 2.0 / 3.0
+    # gate(h) (2026-12-12): 叶子审计——"递归判断"（何时停）从 prompt 软规则升级为机械 gate ──
     # 根因：BFS 主循环里浅层节点一旦没拆出孩子就永远是叶子，再不会被复查——
     # "停不停"完全靠生成者当场自觉。r10 机械模拟：45/99 叶子命中"停早了"信号
     # （44 个含定义式 X=f(A,B) 未展开 = 门禁(a) 漏网 + 7 个纯定性/待核验）。

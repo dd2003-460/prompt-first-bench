@@ -11,6 +11,7 @@ import re
 import sys
 import prompts
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from s5_core import NodeRecord, T27_MAX_GATE_ATTEMPTS, _t26_needs_formula_rework
 from s5_core import T26_FORMULA_MARKER_RE  # 2026-12-12 修: _t26_formula_rework 引用它但此前漏 import
                                           # (NameError 被内部 try/except 吞掉 → T26 公式门禁 rework 一直静默失败)
@@ -1738,6 +1739,173 @@ class GatesSynthMixin:
                     "old_claim": old[:80], "new_claim": "", "ok": False,
                 })
         print(f"  [closure-gate] {fixed}/{len(flagged)} node(s) closure-fixed", flush=True)
+
+    # ── T30 (2026-12-27): 覆盖门禁（D 12-27 架构指令: 验收=环内 rework 触发器）──
+    # 判"模型公式树是否覆盖 3 个顶层收口量"(c_pass/c_hour/λ_raw)。
+    # 判据单源: analysis/t30-b2c-semantic-coverage.judge_quantity (importlib 加载,
+    # 不复制代码); 独立性约束: rework prompt 只给语义缺口, 不给 gold 公式本体。
+    _COVERAGE_GOLD_QUANTITIES = (
+        ("N-0", "每个通过任务的总成本 c_pass",
+         "把每小时总成本和利用率/产出速率组合成'单个通过任务花多少钱'的最终成本量"),
+        ("N-1", "每小时持有成本 c_hour",
+         "把一次性(资本/摊销)成本和持续性(运营/电费)成本组合成'每小时总共花多少钱'的量"),
+        ("N-3", "原始产出速率 λ_raw",
+         "把 prefill 时间和 decode 时间组合成'每秒/每小时能产出多少个任务'的速率量"),
+    )
+    _COVERAGE_GOLD_REF = Path(__file__).resolve().parents[1] / "gold-52-011367e12.json"
+    _COVERAGE_B2C = Path(__file__).resolve().parents[1] / "analysis" / "t30-b2c-semantic-coverage.py"
+
+    def _coverage_load_b2c(self):
+        """importlib 加载 B2c 判据模块 (单源, 不复制)。失败返回 None。"""
+        import importlib.util
+        if not self._COVERAGE_B2C.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location("_t30_b2c_gate", self._COVERAGE_B2C)
+        if spec is None or spec.loader is None:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def _coverage_judge_tree(self, b2c) -> list:
+        """对 3 个组合量跑 B2c 判据。返回 [{qid, qlabel, covered, node_id, confidence, reason}]。
+        content 空/解析失败 → covered=None (unknown, 不计 miss 不计 covered)。"""
+        gold = json.loads(self._COVERAGE_GOLD_REF.read_text(encoding="utf-8"))["nodes"]
+        gold_by_id = {n["id"]: n for n in gold}
+        fnodes = [(n.id, (n.formula or "").strip()) for n in self.nodes
+                  if (n.formula or "").strip() and n.id != "ROOT"]
+        rows = []
+        for qid, qlabel, qsem in self._COVERAGE_GOLD_QUANTITIES:
+            gn = gold_by_id.get(qid)
+            if gn is None:
+                continue
+            try:
+                r = b2c.judge_quantity(qid, qlabel, gn["formula"], fnodes, "gate")
+            except Exception as e:
+                print(f"  [coverage-gate] judge {qid} error: {e}", flush=True)
+                rows.append({"qid": qid, "qlabel": qlabel, "covered": None,
+                             "node_id": None, "confidence": "", "reason": f"judge_error: {e}"})
+                continue
+            conf = (r.get("confidence") or "").lower()
+            nid = r.get("node_id")
+            if not conf:  # content 空 (MTP reasoning 烧满) → unknown
+                covered = None
+            else:
+                covered = nid is not None and conf in ("high", "medium")
+            rows.append({"qid": qid, "qlabel": qlabel, "covered": covered,
+                         "node_id": nid, "confidence": conf,
+                         "reason": (r.get("reason") or "")[:120]})
+        return rows
+
+    def _coverage_rework_prompt(self, rows: list) -> str:
+        """定向 rework prompt: 只给语义缺口 (量名+物理含义+已匹配分量), 不给 gold 公式本体。"""
+        lines = []
+        for r in rows:
+            if r["covered"] is True:
+                continue
+            status = "已覆盖" if r["covered"] is True else ("未知" if r["covered"] is None else "未覆盖")
+            lines.append(f"- {r['qlabel']}（{status}）: 语义={r['qlabel']}")
+        gap_lines = "\n".join(
+            f"- {r['qlabel']}" for r in rows if r["covered"] is not True)
+        matched = [f"{r['node_id']}（{r['qlabel']} 已建模）" for r in rows if r["covered"] is True]
+        matched_txt = "\n".join(matched) if matched else "（暂无）"
+        return (
+            "你在完善一个 LLM 生成的成本/性能建模树。机械审查发现以下顶层收口量"
+            "还没有被树中任何一个节点定义（它们是把已建模的分量组合起来的最终量）：\n"
+            f"{gap_lines}\n\n"
+            "树中已建模的相关分量/已覆盖量（可作为组合的输入）：\n{matched_txt}\n\n"
+            "请补上缺失的组合节点：用已建模的分量写出这些收口量的定义式"
+            "（例如 每小时总成本=一次性成本+持续性成本 这类把分量组合成最终量的等式，"
+            "按该问题的实际物理含义写，不要照抄我给的例子结构）。\n"
+            "输出 JSON：{\"claims\": [{\"claim\": \"<量名 = 表达式, 含物理含义说明>\", "
+            "\"formula\": \"<量名 = 表达式, 纯公式形式>\", "
+            "\"parent_hint\": \"<该组合节点应挂在哪个已有节点附近, 节点 id 或 'root'>\"}]}\n"
+            "【输出】"
+        )
+
+    def _maybe_coverage_gate(self):
+        """T30 覆盖门禁 hook（cfg.use_coverage_gate 开时, 默认关 = 行为不变）。
+
+        合成前判 3 个顶层收口量覆盖 (B2c 概念级语义判据)。覆盖 < coverage_gate_min
+        → 定向 rework (补组合节点) → 重判, 至达标或显式放弃 (S95 无硬顶, 每轮记 cost 账)。
+        幂等: rework_events type=coverage_rework 计数, 连续 3 轮覆盖无提升 → 写放弃记录停。
+        """
+        if not getattr(self.cfg, "use_coverage_gate", False):
+            return
+        b2c = self._coverage_load_b2c()
+        if b2c is None:
+            print("  [coverage-gate] B2c 判据模块不可用, 跳过 (不静默)", flush=True)
+            return
+        min_cov = float(getattr(self.cfg, "coverage_gate_min", 2.0 / 3.0))
+        prev_best = None
+        abandoned = False
+        for rnd in range(1, 100):  # S95 无硬顶; 100 是防失控的保险丝, 不是 rework 上限
+            rows = self._coverage_judge_tree(b2c)
+            known = [r for r in rows if r["covered"] is not None]
+            n_cov = sum(1 for r in rows if r["covered"] is True)
+            denom = len(known) or len(rows)
+            frac = n_cov / denom
+            print(f"  [coverage-gate] r{rnd}: {n_cov}/{denom} 收口量覆盖 "
+                  f"({'PASS' if frac >= min_cov else 'BLOCK'}) "
+                  f"{[(r['qid'], r['node_id']) for r in rows]}", flush=True)
+            if frac >= min_cov:
+                print(f"  [coverage-gate] 达标 (>= {min_cov:.2f}), 放行合成", flush=True)
+                return
+            # 显式放弃: 连续 3 轮覆盖无提升
+            if prev_best is not None and n_cov <= prev_best:
+                self._coverage_no_gain = getattr(self, "_coverage_no_gain", 0) + 1
+            else:
+                self._coverage_no_gain = 0
+            prev_best = max(prev_best or 0, n_cov)
+            if self._coverage_no_gain >= 3:
+                self.rework_events.append({
+                    "type": "coverage_rework", "node_id": "ABANDON",
+                    "old_claim": "", "new_claim": "", "ok": False,
+                    "note": f"连续 3 轮覆盖无提升 ({n_cov}/{denom}), 显式放弃 (S95), "
+                            f"cost 账见 coverage_rework events",
+                })
+                print(f"  [coverage-gate] 显式放弃: 连续 3 轮无提升, 放行合成 (回执标 degraded)",
+                      flush=True)
+                abandoned = True
+                break
+            # 定向 rework (独立性约束: 只给语义缺口, 不给 gold 公式本体)
+            prompt = self._coverage_rework_prompt(rows)
+            try:
+                from harness_backend import call_llm as _cll
+                out, usage = _cll(prompt, max_tokens=2000, temperature=0.2, retries=2)
+                d = _extract_json(out or "") or {}
+                claims = d.get("claims") or []
+                added = 0
+                for c in claims:
+                    claim = str(c.get("claim") or "").strip()
+                    if not claim:
+                        continue
+                    formula = str(c.get("formula") or "").strip()
+                    self._nid += 1
+                    rec = NodeRecord(
+                        id=f"N{self._nid}", claim=claim, level="L2",
+                        source="coverage_rework",
+                        formula=formula,
+                        parent_ids=["ROOT"],
+                    )
+                    self.nodes.append(rec)
+                    added += 1
+                self.rework_events.append({
+                    "type": "coverage_rework", "node_id": f"gate-r{rnd}",
+                    "old_claim": f"coverage {n_cov}/{denom}",
+                    "new_claim": f"+{added} nodes", "ok": added > 0,
+                    "tokens": (usage or {}).get("total_tokens", 0) if isinstance(usage, dict) else 0,
+                })
+                print(f"  [coverage-gate] r{rnd}: +{added} 组合节点, 重判", flush=True)
+            except Exception as e:
+                print(f"  [coverage-gate] r{rnd} rework error: {e}", flush=True)
+                self.rework_events.append({
+                    "type": "coverage_rework", "node_id": f"gate-r{rnd}",
+                    "old_claim": "", "new_claim": "", "ok": False,
+                    "note": f"rework_error: {e}",
+                })
+        if abandoned:
+            self.state = getattr(self, "state", None)  # 不改状态, 放行合成, 回执标 degraded
 
     # ── T37-B (2026-12-12): 树级机械闭合（结构门禁）──
     # 从子节点值 + op_relation 组装父节点公式, 机械求值 vs 父节点写值。

@@ -29,3 +29,11 @@
 - [残留] r3 仅 2/10 且 7 行 confidence 为空（reason 缺失）——疑似个别调用再次 reasoning 烧满；B6 接线前需确认 B2c 判据在环内调用时的 max_tokens 防御（content 空 → 判 unknown 不计 miss 也不计 covered）。
 - [残留] B3 数值验证未跑（design 改动项 2）：组合量缺失意味着根量 c_pass 无法从模型树推出，B3 在 B6 rework 收口前无输入。
 - [残留] 2 个 gold parse_fail 伪影（N-3.1/N-3.2.8.3 中文归一化）：B2c 走 LLM 语义路径绕开了，但 B3 数值路径仍需修。
+
+## 勘误（12-27, B6 接线前复核）
+
+- 上文"c_hour 0/3、c_pass 0/3、λ_raw 0/3、t_prefill 0/3"有误（复核 t30-b2c-semantic-coverage.json 一手）：
+  实际 **c_hour 0/3、c_pass 1/3、λ_raw 1/3**；t_prefill 是分量（prefill_FLOPs/算力）不是组合量，不应列入组合层。
+- 组合量精确定义 = 3 个顶层收口量（把子量组合成最终答案的量）：N-0 c_pass / N-1 c_hour / N-3 λ_raw。
+  组合量覆盖 = **2/9**（r1 0/3, r2 1/3, r3 1/3）——比总量 40% 更低的数字才是 B6 阈值的真实基线。
+- 结论方向不变（gap 在组合层），但 B6 阈值初值按 2/9 基线定：组合量覆盖 < 2/3 → 拦合成触发 rework。
